@@ -6,7 +6,7 @@ the wire:
 | What | Route | Default | Code |
 | --- | --- | --- | --- |
 | Everything the phone plays (music, podcasts, calls, other apps' navigation, alarms) | Ordinary Bluetooth A2DP (and HFP for calls), set up by Android | Always | None in this project |
-| HeadLink's spoken output: read-aloud notifications, turn prompts, weather alerts, search-ahead results | Android `TextToSpeech`, played over the A2DP route | On, Bluetooth only | `Speaker.kt`, `SpeechRules.kt`, `VoicePrompts.kt`, `SpokenText.kt` |
+| HeadLink's spoken output: read-aloud notifications, turn prompts, weather alerts, search-ahead results, the voice assistant's questions and answers | Android `TextToSpeech`, played over the A2DP route | On, Bluetooth only | `Speaker.kt`, `SpeechRules.kt`, `VoicePrompts.kt`, `SpokenText.kt` |
 | Audio HeadLink generates itself, sent inside the Android Auto session | The projection's PCM `MEDIA` channel over USB or Wi-Fi | **Off** ("Audio out over USB") | `AudioSource.kt`, `core/aap-session` |
 
 The rule is in spec.md §2.2: the projection audio channel is not the route for the
@@ -430,16 +430,16 @@ destination or speed. The event log says only "notification read aloud" or "voic
 - **Synthesis to PCM played through HeadLink's own `AudioTrack`** pinned to the A2DP
   device. This is the fallback if default routing ever misbehaves, and it would be the
   first half of speech-channel work. Not needed so far.
-- **Voice input** beyond its microphone and recognizer (both below): the spoken
-  conversation, texting, replies and destinations. The head unit's `av_input` microphone channel is not
-  opened. Spec.md §2.1, §5.2 and §8.1 were amended on 11 November 2026 to allow it.
+- **The head unit's `av_input` microphone channel.** Voice input listens over the
+  phone's Bluetooth hands-free link instead (below). Spec.md §2.1, §5.2 and §8.1 were
+  amended on 11 November 2026 to allow it; it is not opened.
 
 ## Voice input: the car's microphone
 
 `BluetoothMic` captures one push-to-talk utterance from the car's hands-free microphone,
 over the phone's ordinary Bluetooth link to the car (HFP/SCO), the path a hands-free call
-uses (spec.md §2.1 and §5.2 as amended 11 November 2026). It is the first piece of voice
-input; recognition (whisper.cpp) and the conversation around it are separate.
+uses (spec.md §2.1 and §5.2 as amended 11 November 2026). Recognition (whisper.cpp) and
+the assistant around it are described below.
 
 - **Never the phone's microphone.** The route is chosen only among SCO ports. If there is
   none (Bluetooth off, the car not linked for calls), capture fails with
@@ -476,10 +476,10 @@ input; recognition (whisper.cpp) and the conversation around it are separate.
   and Microphone is granted, so listening works with the screen off. Android refuses that
   type for a session started from the background (a wireless start); the session then runs
   without it and the event log says `foreground microphone type not held`.
-- **Settings → Voice input.** Off by default; turning it on asks for Microphone. Until the
-  rest of voice input lands, its only action is **Test car microphone**: one capture, then
-  how long it heard, how much was speech, how fast the link opened, and the levels. The
-  audio is dropped once those numbers are taken.
+- **Settings → Voice input.** Off by default; turning it on asks for Microphone. Beside
+  the model rows and the assistant's part switches (below), **Test car microphone** runs
+  one capture, then shows how long it heard, how much was speech, how fast the link
+  opened, and the levels. The audio is dropped once those numbers are taken.
 
 Host-tested by `MicCaptureTest`: the route choice, the routed-device check, the clip format,
 levels, end of speech, no speech, road noise, and the report's contents. Not yet tried on
@@ -508,7 +508,9 @@ prompt)` blocks (call it off the main thread) and returns:
 - `Text`: the words, cleaned of Whisper's sound tags (`[BLANK_AUDIO]`, `(music)`,
   `*coughs*`, ♪) and stray spaces, with the utterance's length and how long recognising it
   took;
-- `Silence`: it ran and heard no words;
+- `Silence`: it heard no words. Audio whose peak stays under −50 dBFS (the capture's
+  speech floor) is `Silence` at once, without running whisper, which otherwise invents a
+  word for silence (tiny.en wrote three characters, likely "you", for 5 s of zeros);
 - `Cancelled`: `cancel()` stopped it (whisper.cpp's abort callback);
 - `Failed`: under 0.3 s (`too_short`), over 30 s (`too_long`, refused rather than cut),
   used after `close()` (`closed`), or whisper.cpp failed (`engine`).
@@ -545,9 +547,10 @@ file that is not a whole, usable model, so a wrong pick is a message, not a cras
   file cut short is otherwise read past its end, and one with no weights at all would load
   as whisper.cpp's empty test model.
 
-**Check model** loads it and recognises 5 s of silence, then shows the size (whisper.cpp's
-own name: tiny, base, small, medium, large), whether it is English-only, the load time and
-the 5 s time. A model loaded only for the check is let go afterwards.
+**Check model** loads it and recognises 5 s of quiet noise (about −30 dBFS; silence would
+never reach whisper, and whisper takes as long whatever it hears), then shows the size
+(whisper.cpp's own name: tiny, base, small, medium, large), whether it is English-only,
+the load time and the 5 s time. A model loaded only for the check is let go afterwards.
 
 ### Processor
 
@@ -589,10 +592,223 @@ total and slowest recognition times. Never a word, a name or a sample.
   writes one: whisper.cpp's real file format and tensor set at tiny widths, with weights
   that make the decoder say one word whatever it hears and then stop. That runs the whole
   path (the descriptor loader, mel, encoder, decoder, prompt, text, cancel, free and
-  reload) and checks every refusal above. `WHISPER_MODEL=<a model file>` adds a real
-  model's load time and 5 s of silence.
+  reload) and checks every refusal above, and that silence never reaches the model.
+  `WHISPER_MODEL=<a model file>` adds a real model's load time, that 5 s of zeros is
+  `Silence`, and its time for 5 s of quiet noise.
 - **Emulated arm64**: the same sources and flags, built for aarch64 Linux and run under
   QEMU on the test model.
-- **Not yet**: a real model on the phone, real speech, and timings. Wiring `BluetoothMic`'s
-  `VoiceClip.samples` into `transcribe`, the conversation and the three uses are separate
-  work.
+- **Real synthesized speech**: see "Testing and verified state" under the voice assistant
+  below. **Not yet**: a real model on the phone, a real voice, and timings.
+
+## The voice assistant
+
+A press while a dashboard projects starts one spoken conversation (spec §2.1 as amended
+30 November 2026): navigate somewhere, text or call a contact, reply to a message, or
+control music. It is rule-based and English only. It hears through `BluetoothMic`,
+recognises with the speech model above, speaks through `Speaker`, and shows the
+conversation on the car's screen ([dashboard.md](dashboard.md), "Voice assistant").
+
+| Piece | Code |
+| --- | --- |
+| The glue: presses, listening, transcribing, searching, acting, the report section | `VoiceAssistant.kt` (`VoiceAssistant`, `VoiceSms`, `VoiceCalls`) |
+| The conversation: steps, what is said and shown, the counts (pure) | `VoiceDialog.kt` (`VoiceDialog`, `VoiceSay`, `VoiceTally`) |
+| Reading an utterance as a command or an answer, and the recognizer's prompt (pure) | `VoiceCommands.kt` (`VoiceCommands`, `VoiceAnswers`, `VoiceListenPrompt`) |
+| Contacts: matching a spoken name and choosing a number, then the loader | `VoiceContacts.kt` (`ContactMatch`, `VoiceContacts`) |
+| Settings → Voice input: the switch, the parts, the microphone test | `VoiceInputViews.kt` (`VoiceInputPrefs`, `VoiceInputCard`) |
+| A named town and road for a destination | `AddressSearch.town`, `AddressSearch.roadPoints` |
+| A notification's own reply action | `MediaAccessService.replyOf`, `NotificationFeed.offerReply` |
+| "Play <name>" | `MediaControl.playFromSearch` |
+
+### Starting it
+
+Any of these calls `VoiceAssistant.press` while Voice input is on:
+
+- the **mic bubble** on the map (shown only while Voice input is on);
+- the steering wheel's **search or voice-assist key** (`KEYCODE_SEARCH` 84,
+  `KEYCODE_VOICE_ASSIST`): a press on the down edge, and neither edge goes on to the
+  dashboard;
+- the head unit's **voice button** sent as `VOICE_SESSION_REQUEST` (start, or a type not
+  known). It is never answered on the wire; a stop is only noted.
+
+The key and the voice button are taken only while the head unit shows the projection (the
+last video focus event); when it takes its screen back, a conversation in progress ends
+silently (`cancelled`), since its panel and Cancel are no longer shown.
+
+With no conversation open, a press starts one. The speech model is loaded first (the
+panel says "Getting ready…"), so a file that is not a usable model is said at once
+(`model_failed`) rather than after the driver has spoken. While listening a press ends
+the utterance early; while a question is being said it skips to listening, but never a
+read-back or "Calling <name>", which must be heard. A press does nothing when Voice input
+is off. With no speech model chosen, the assistant says so and ends (`model_missing`).
+`VoiceAssistant.start` runs with each projection and loads a chosen model in the
+background, so the first press seldom waits for it; `stop` ends any conversation
+(`session_end`) and lets the model go.
+
+### The parts
+
+Settings → Voice input has one switch per part, all off by default. Each is usable only
+when it is on and what it needs is there; the card says what is missing under a part
+that is on.
+
+| Part | Setting | Needs |
+| --- | --- | --- |
+| Say a destination | `destinations` | The OsmAnd maps folder |
+| Text a contact by voice | `text_contacts` | Contacts and SMS |
+| Call a contact by voice | `call_contacts` | Contacts and Phone |
+| Reply to messages by voice | `reply_messages` | Notification access and Notifications on the dashboard |
+| Media by voice | `media` | Nothing; "Play <name>" needs Notification access to reach the player |
+
+A command for a part that is off, or missing what it needs, is answered with one sentence
+saying which switch or permission, and ends (`part_off`, `part_no_permission`). The part is
+checked again just before its action, so one switched off on the phone mid-conversation
+does nothing (`part_off`); turning Voice input itself off ends a conversation at once.
+
+### The conversation
+
+`VoiceDialog` decides every turn; `VoiceAssistant` does what the turn says: speak it,
+show the panel, then listen, search, act or end. The first turn says nothing: the panel
+opens with "What can I do?" and the assistant listens for a command.
+
+- **Commands** (`VoiceCommands.parse`). Leading fillers ("hey", "okay", "can you") and a
+  trailing "please" are stripped, then the words are read in this order: cancel or a media
+  word as the whole utterance (play, pause, next, previous), "play <name>", navigate
+  ("navigate to", "take me to"), text, call, reply. Anything else is unknown.
+- **Navigate.** The words split into what, an optional road ("on 79") and an optional
+  town ("in Rockdale"). A favourite of that exact name is offered first. Otherwise
+  `AddressSearch` searches: a named town (`town`, the exact city or village, the best
+  kind and then the nearest) becomes the search's centre wherever the car is, since POIs
+  are found only around the centre. A named road re-ranks what was found: results within
+  1.5 km of a point of that road (`roadPoints`, streets of that name in cities within
+  15 km; all-digit words compare whole, so "79" never matches "179") come first, nearest
+  first. One result is asked as "<place>, <distance>. Go there?"; two or three are read
+  out with their distances; four or five are said as "numbered on the map" and shown as
+  numbered pins. A pick routes at once, the pick being the confirmation. Routes start
+  through `Navigation.set` with the voice source (`routing_origin=voice`).
+- **Text.** The contact's name, then perhaps the message. Several matches are asked
+  between (at most three); several numbers use the primary, else the only mobile. With
+  no message yet it asks for one (dictation, the recognizer not steered). Then "I heard:
+  <message>. Ready to send to <name>?": yes sends, "change it" asks again, cancel ends.
+  The read-back must be heard to the end: until then the panel has no Send and a press
+  cannot skip it, and one cut off or never said (no engine, no Bluetooth, a call) sends
+  nothing (`not_read_back`). One trailing `.`, `!` or `,` is trimmed before it is read back
+  or sent. The SMS goes through `SmsManager` and counts as sent only when the radio
+  confirms every part (`VoiceSms`, 20 s; `sms_sent`, `sms_failed`, `sms_unconfirmed`).
+- **Call.** The same matching. A trailing number kind ("on mobile") picks the number;
+  with several numbers and none primary or asked for, it asks which, since a wrong call
+  can't be taken back. It says "Calling <name>, <kind>." and places the call through
+  Telecom (`VoiceCalls`) with no yes asked, only once that sentence has been heard to the
+  end: not heard, no call (`call_not_announced`). Cancel on the panel while it speaks stops it.
+- **Reply.** To the newest repliable notification, or "reply to <sender>". The message is
+  confirmed like a text, then sent through that notification's own reply action. The
+  action is kept only while the part is usable and the feed is active, in memory, until
+  its row goes; never the notification's words. Each offer of an action has a revision,
+  and the reply goes only through the one the driver confirmed: if the notification was
+  updated or left the tile meanwhile, nothing is sent (`reply_failed`).
+- **Media.** Play, pause, next and previous go to `MediaControl.transport`; "play <name>"
+  asks the active player to search for it.
+- **Retries.** An answer not understood, or silence, is asked again once with a retry
+  line ("Sorry, which one? Say first or second."); a second one gives up (`gave_up`).
+- **Prompts.** Each listen primes the recognizer with the words it expects: the contact
+  names then the commands, or the names or places being chosen between then the answers.
+  Names go first: with tiny.en, a prompt that ended in names made whisper drop the first
+  words heard ("Text John, I'm on my way" came back as "I'm on my way"). Dictation is not
+  primed. Answers allow for what whisper tends to write: "Cancelled." is a cancel, and a
+  reply that starts with yes followed only by words like "send it", "go ahead" or what
+  whisper makes of them ("Yes, and this.") is a yes; "Yes, hold off" is not understood and
+  is asked again, since a yes sends a message.
+- **Taps.** A row or pin on the panel picks it; Send or Go confirms; Done ends listening;
+  Cancel ends the conversation silently (`cancelled`).
+- **The end.** The last sentence stays on the panel for 2 s, then it closes. A press in
+  those 2 s starts a new request at once (the lab's first run lost one there).
+
+Contacts are read on the phone for one request, held in memory only, and never saved,
+logged or reported.
+
+### Speaking and listening around other speech
+
+The assistant's sentences are their own speech kind, `ASSISTANT`, through `Speaker.assistant`
+and the same `SpeechRules` queue as everything else:
+
+- skipped during a call (`in_call`) and by the gate (no engine, no Bluetooth, and so on);
+- **not** gated by the trip panel's voice toggle, since the driver has just pressed the
+  voice button;
+- it cuts off a notification being read (`interrupted_by_assistant`), and a notification
+  tapped while it speaks is dropped (`assistant_playing`);
+- a turn prompt is never cut off: `Speaker.assistant` waits for one being said, then
+  speaks. A turn prompt due while the assistant speaks cuts it off as it would anything;
+- listening also waits, up to 10 s, for a turn prompt to finish (`Speaker.speakingGuidance`),
+  so the microphone does not hear the car's own voice.
+
+The report's speech section carries `assistant_requests`, `assistant_started` and the
+outcomes on a line of their own.
+
+### Report and privacy
+
+`[voice_assistant]` in the session report holds `voice_parts` (each part on, off or
+no_permission), `voice_conversations`, `voice_listens`, `voice_retries`, the last and
+slowest place search in ms, `voice_commands` (counts by kind: navigate, text, call, reply,
+media, play_search, cancel, unknown) and `voice_outcomes` (counts by kind: routed,
+sms_sent, called, replied, cancelled, gave_up, mic_failed, no_contact, no_match and the
+rest). The event log says `voice: command <kind>`, `voice: step <step>` and
+`voice: outcome <kind>`.
+
+No words, names, numbers or places go into the report or the event log: not the
+transcript, the message, the contact, the phone number, the notification's sender or the
+place searched for or picked. Every `toString` of the dialog's types names kinds and
+counts only. The words are drawn on the car's screen and nowhere else. Audio is zeroed
+once transcribed.
+
+### Lab hooks (debug builds only)
+
+The emulator has no Bluetooth microphone and no model file grant. These hooks stand in
+for them, each only when `applicationInfo.flags` has `FLAG_DEBUGGABLE`:
+
+- **Lab speech model.** With no model chosen and `files/lab-speech-model.bin` present,
+  `SpeechModel.file` returns that file's URI, opened like any grant.
+- **Lab microphone clips.** When `files/lab-voice/` holds any `*.pcm` (16 kHz mono 16-bit
+  little-endian), `BluetoothMic.start` takes the first by name, deletes it, and plays it in
+  place of the car's link: in real time, 20 ms frames, through the real
+  `UtteranceDetector`, ending where the detector ends it. The note is
+  `voice mic: lab clip` and `[voice_mic]` counts `mic_lab_clips`. With no clip queued,
+  capture goes the real way (in the emulator, `no_bluetooth_mic`).
+- **Lab voice switches.** The lab intent's `lab_voice_parts` extra (a comma list from
+  `destinations,text,call,reply,media`, or empty) turns Voice input on and sets exactly
+  those parts. The note is `lab voice parts: <list> (debug build)`.
+- **whisper for the emulator.** `tools/whisper-build.sh x86_64-linux-android` builds
+  `libwhisper_jni.so` for x86_64 Android (`-march=x86-64-v2`: the emulator's CPU model hides
+  AVX2, FMA and F16C from its guest even when the host has them); the processor check there
+  needs `ssse3 sse4_1 sse4_2 popcnt` on every `flags` line, as arm64 needs `asimdhp asimddp`.
+
+### Testing and verified state
+
+- **Host tests.** `VoiceCommandsTest` (commands, answers, contact matching, prompts),
+  `VoiceDialogTest` (every step, retry, give-up and outcome, and that no `toString` holds
+  words) and `DashboardVoiceTest` (the mic bubble, panel and pins).
+- **Real speech, host (`VoiceAudioTest`).** eSpeak NG clips of the phrases in
+  `tools/voice-clips/phrases.tsv` go through the real `UtteranceDetector`, the real
+  whisper model and the dialog. Make the clips once, then pass the model and clips to the
+  build:
+
+  ```sh
+  ./tools/voice-clips.sh    # writes ~/.cache/openauto-android/voice-clips
+  WHISPER_MODEL=~/.cache/openauto-android/whisper/ggml-tiny.en.bin \
+  VOICE_CLIPS=~/.cache/openauto-android/voice-clips ./tools/android-build.sh
+  ```
+
+  Without either variable the test is skipped with a summary line. Every row must be
+  understood except those `phrases.tsv` marks as known misses, which are run, printed and
+  named in the summary. With tiny.en (1 December 2026) those are "Navigate to the Walmart
+  on 79 in Rockdale" (eSpeak's "79" heard as "17") and "Call mom on mobile" (written "Call
+  my mobile"). The run also showed whisper hearing "Text John" as "Next, John", which the
+  dialog reads as a text when a contact's name follows. Whisper takes about 5 s per
+  utterance on the host whatever its length, since it always reads a 30 s window. The
+  same clips mixed with synthetic brown noise are printed but not asserted.
+- **Real speech, emulator** (`LAB_REGION=austin ./tools/emulator-lab.sh assistant`). The
+  same clips are queued in `files/lab-voice/` and spoken to the app through the hooks
+  above, with the tiny.en model and lab contacts: a voice route to the Walmart in
+  Rockdale, a pick from five numbered pins in Round Rock, an unknown request retried then
+  cancelled, a text confirmed by the emulator's modem, a call to Mom at home, and a press with no clip
+  (`mic_failed`). It checks the outcome counts and that no name, number, message, place or
+  transcript reaches the report or event log. Details: [verification.md](verification.md).
+- **Not yet**: a real voice, a real phone, the car's microphone, and the head unit's voice
+  button on the truck.

@@ -4,9 +4,12 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
@@ -43,6 +46,10 @@ import android.service.notification.StatusBarNotification
  *    [CallControl.fallbackWanted] — Call controls on, and Telecom has not bound the
  *    companion in-call service — a call notification's caller and its Answer, Decline and
  *    Hang up intents go to [CallControl]. Nothing else is taken from it.
+ *  * **A shown notification's reply action, for voice replies** (off by default). While
+ *    [NotificationFeed.repliesWanted] and the feed is active, the reply action of a
+ *    notification the feed shows goes to [NotificationFeed.offerReply]; only the action
+ *    is kept, in memory, until its row goes.
  *
  * With both off, every callback returns before looking at the notification, which is what
  * this service did before P7.8 by not implementing them. Keep it that way: the only
@@ -88,7 +95,9 @@ class MediaAccessService : NotificationListenerService() {
         if (!feed && !calls) return
         val facts = describe(sbn, rankingMap)
         if (calls && NotificationRules.isCall(facts)) forwardCall(sbn, facts)
-        if (feed) NotificationFeed.posted(facts)
+        if (feed && NotificationFeed.posted(facts) == NotificationVerdict.SHOWN && NotificationFeed.repliesWanted) {
+            NotificationFeed.offerReply(sbn.key, replyOf(sbn))
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
@@ -114,7 +123,10 @@ class MediaAccessService : NotificationListenerService() {
         val ranking = currentRanking
         val all = active.map { it to describe(it, ranking) }
         if (calls) all.filter { NotificationRules.isCall(it.second) }.forEach { (sbn, facts) -> forwardCall(sbn, facts) }
-        if (feed) NotificationFeed.replaceAll(all.map { it.second })
+        if (feed) {
+            NotificationFeed.replaceAll(all.map { it.second })
+            if (NotificationFeed.repliesWanted) active.forEach { NotificationFeed.offerReply(it.key, replyOf(it)) }
+        }
     }
 
     /**
@@ -200,6 +212,32 @@ class MediaAccessService : NotificationListenerService() {
             decline = extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java),
             hangUp = extras.getParcelable(Notification.EXTRA_HANG_UP_INTENT, PendingIntent::class.java),
         )
+    }
+
+    /**
+     * The notification's own reply action, for a voice reply: the first action marked as a
+     * reply with a free-form input, else the first with any free-form input. Null when it
+     * has none. Only the action is kept, never the notification's words.
+     */
+    private fun replyOf(sbn: StatusBarNotification): NotificationReply? {
+        val actions = sbn.notification.actions.orEmpty()
+        fun freeForm(a: Notification.Action): RemoteInput? = a.remoteInputs?.firstOrNull { it.allowFreeFormInput }
+        val action = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY && freeForm(it) != null }
+            ?: actions.firstOrNull { freeForm(it) != null }
+            ?: return null
+        val input = freeForm(action) ?: return null
+        val pending = action.actionIntent ?: return null
+        return NotificationReply { text ->
+            val intent = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            RemoteInput.addResultsToIntent(arrayOf(input), intent, Bundle().apply { putCharSequence(input.resultKey, text) })
+            RemoteInput.setResultsSource(intent, RemoteInput.SOURCE_FREE_FORM_INPUT)
+            try {
+                pending.send(applicationContext, 0, intent)
+                true
+            } catch (e: PendingIntent.CanceledException) {
+                false
+            }
+        }
     }
 
     /**

@@ -50,7 +50,7 @@ line "native-code: 'arm64-v8a'"
 # Standby adds WAKE_LOCK (normal; spec §5.2, the standby amendment): held only while the
 # linked truck's own start request sets up (at most 90 s), and 5 s per Bluetooth frame from
 # the truck while waiting for one.
-# Voice input (spec §2.1, §5.2 as amended 11 November 2026) permits five more, which its
+# Voice input (spec §2.1, §5.2 as amended 11 November and 30 November 2026) permits six more, which its
 # feature streams add to the manifest one by one with their code, so each may be present
 # or absent here; nothing else may:
 #   RECORD_AUDIO (dangerous): push-to-talk capture from the car's hands-free link only.
@@ -58,7 +58,8 @@ line "native-code: 'arm64-v8a'"
 #   FOREGROUND_SERVICE_MICROPHONE (normal): the microphone type on ProjectionService.
 #   READ_CONTACTS (dangerous): names and numbers for "Text John", memory only.
 #   SEND_SMS (dangerous): one confirmed text. No READ_SMS, RECEIVE_SMS or MMS permission.
-voice_permissions="android.permission.FOREGROUND_SERVICE_MICROPHONE android.permission.MODIFY_AUDIO_SETTINGS android.permission.READ_CONTACTS android.permission.RECORD_AUDIO android.permission.SEND_SMS"
+#   CALL_PHONE (dangerous): one call to the matched contact, after "Calling <name>".
+voice_permissions="android.permission.FOREGROUND_SERVICE_MICROPHONE android.permission.MODIFY_AUDIO_SETTINGS android.permission.READ_CONTACTS android.permission.RECORD_AUDIO android.permission.SEND_SMS android.permission.CALL_PHONE"
 has_permission() { printf '%s\n' "$badging" | grep -q "^uses-permission: name='$1'"; }
 permissions=$(printf '%s\n' "$badging" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | LC_ALL=C sort | tr '\n' ' ')
 for voice in $voice_permissions; do
@@ -70,13 +71,13 @@ done
 if has_permission android.permission.FOREGROUND_SERVICE_MICROPHONE && ! has_permission android.permission.RECORD_AUDIO; then
     fail "FOREGROUND_SERVICE_MICROPHONE without RECORD_AUDIO"
 fi
-# RECORD_AUDIO and SEND_SMS imply required microphone and telephony features, which would
+# RECORD_AUDIO and SEND_SMS (or CALL_PHONE) imply required microphone and telephony features, which would
 # stop the app installing on a phone without them; the manifest must mark both optional.
 if has_permission android.permission.RECORD_AUDIO \
     && printf '%s\n' "$badging" | grep -q "^ *uses-feature: name='android.hardware.microphone'"; then
     fail "android.hardware.microphone must be declared required=false"
 fi
-if has_permission android.permission.SEND_SMS \
+if { has_permission android.permission.SEND_SMS || has_permission android.permission.CALL_PHONE; } \
     && printf '%s\n' "$badging" | grep -q "^ *uses-feature: name='android.hardware.telephony'"; then
     fail "android.hardware.telephony must be declared required=false"
 fi

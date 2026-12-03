@@ -15,7 +15,7 @@ use aap_session::{
     media::{self, BufferFlags, Submit},
     navigation::{Guidance, Leg, RouteState, Script, Source as NavSource},
     now_playing::{NowPlaying, PlaybackState},
-    projection::{AppEvent, AudioStart, SensorSet, SetupField},
+    projection::{AppEvent, AudioStart, SensorSet, SetupField, VoiceSessionKind},
     Category, Config, Session, Stage, StopAfter,
 };
 use aap_tls::{Identity, PeerPolicy, ServerConfig, TlsProfile};
@@ -2114,6 +2114,43 @@ fn the_report_names_each_keycode_including_ones_sent_without_focus() {
         ),
         "{text}"
     );
+}
+
+/// The steering-wheel voice button reaches the app as a press while projecting; the
+/// request is still counted and never answered.
+#[test]
+fn voice_session_requests_become_press_events_during_projection() {
+    let (mut s, mut hu, t0) = start(small_frame_hu(), |c| c.projection.media_info = true);
+    let link = s.media();
+    let mut source = Source::new(800, 480);
+    link.submit(CONFIG, 0, &source.config());
+    let (frame, flags) = source.frame(true);
+    link.submit(flags, 1_000, &frame);
+    pump(&mut s, &mut hu, t0);
+    s.take_app_events();
+
+    hu.send_raw(0, false, true, vec![0x00, 0x11, 0x08, 0x01]);
+    hu.send_raw(0, false, true, vec![0x00, 0x11, 0x08, 0x02]);
+    hu.send_raw(0, false, true, vec![0x00, 0x11]);
+    pump(&mut s, &mut hu, t0);
+    let kinds: Vec<_> = s
+        .take_app_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::VoiceSession { kind } => Some(kind),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            VoiceSessionKind::Start,
+            VoiceSessionKind::Stop,
+            VoiceSessionKind::Unknown
+        ]
+    );
+    let text = s.report().to_string();
+    assert!(text.contains("voice_session_requests=3"), "{text}");
 }
 
 /// 0x8002 is the one message this channel carries head unit → phone. Nothing acts on it,

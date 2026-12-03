@@ -40,6 +40,8 @@ object DashboardDrawing {
         drawTiles(canvas, paint, layout, snapshot, palette)
         // P7.9: over the media pane and both tiles, and not the map, which stays in view.
         if (snapshot.keypadOpen) drawKeypad(canvas, paint, layout, snapshot, palette)
+        // The voice assistant's panel, over the same half, so its numbered pins stay in view.
+        snapshot.voicePanel?.let { drawVoicePanel(canvas, paint, layout, it, palette) }
 
         // Punched last so nothing drawn above can bleed into the pane, and so the map
         // texture underneath is what the head unit actually sees there.
@@ -1488,6 +1490,7 @@ object DashboardDrawing {
             paint.color = palette.attribution
             canvas.drawText(ATTRIBUTION, textX, textY, paint)
             drawAlternativeBubbles(canvas, paint, map, snapshot, palette)
+            drawVoicePins(canvas, paint, map, snapshot, palette)
             drawVehicle(canvas, paint, map, snapshot, palette)
             drawMapControls(canvas, paint, layout, snapshot, palette)
             snapshot.poiButtons?.let { drawPoiButtons(canvas, paint, layout, it, palette) }
@@ -1501,6 +1504,8 @@ object DashboardDrawing {
         snapshot.homeAssistant?.let {
             if (!layout.homeAssistantInHeader) drawHomeAssistant(canvas, paint, layout.homeAssistantBubble, it, palette, header = false)
         }
+        // The voice assistant's mic bubble, outside the `ok` branch for the same reason.
+        snapshot.voiceButton?.let { drawVoiceBubble(canvas, paint, layout.voiceBubble, it, palette) }
         // Outside the map's `ok` branch: guidance does not need a map, and a driver
         // following a route with no map data still needs to know the next turn.
         val offer = snapshot.offer
@@ -2079,6 +2084,160 @@ object DashboardDrawing {
             canvas.drawText(bubble.label, box.centerX - width / 2f, box.centerY + paint.textSize * 0.36f, paint)
         }
         canvas.restore()
+    }
+
+    /**
+     * The voice panel's numbered pins: the alternatives' plates, filled with the accent and
+     * numbered in [DashboardPalette.onAction] so they stand apart from a "+6 min"; pressed,
+     * the pressed fill. Clipped to the pane like the alternatives.
+     */
+    private fun drawVoicePins(
+        canvas: Canvas,
+        paint: Paint,
+        map: Box,
+        snapshot: Dashboard.Snapshot,
+        palette: DashboardPalette,
+    ) {
+        if (snapshot.voicePins.isEmpty()) return
+        canvas.save()
+        canvas.clipRect(rect(map))
+        val typeface = paint.typeface
+        for (pin in snapshot.voicePins) {
+            val box = pin.box
+            val radius = box.height / 2f
+            paint.style = Paint.Style.FILL
+            paint.color = if (pin.pressed) palette.bubblePressed else palette.accent
+            canvas.drawRoundRect(rect(box), radius, radius, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = maxOf(1f, radius / 8f)
+            paint.color = palette.bubbleRim
+            canvas.drawRoundRect(rect(box), radius, radius, paint)
+            paint.style = Paint.Style.FILL
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.color = if (pin.pressed) palette.text else palette.onAction
+            paint.textSize = box.height * 0.6f
+            val width = paint.measureText(pin.label)
+            canvas.drawText(pin.label, box.centerX - width / 2f, box.centerY + paint.textSize * 0.36f, paint)
+        }
+        paint.typeface = typeface
+        canvas.restore()
+    }
+
+    /**
+     * The voice assistant's mic bubble: a microphone, a capsule over a stand. While a
+     * conversation is open the bubble fills with the accent and the microphone takes
+     * [DashboardPalette.onAction], so a driver can see the assistant is listening or waiting.
+     */
+    private fun drawVoiceBubble(canvas: Canvas, paint: Paint, box: Box, button: VoiceButton, palette: DashboardPalette) {
+        drawBubble(canvas, paint, box, button.pressed, palette)
+        val cx = box.centerX.toFloat()
+        val cy = box.centerY.toFloat()
+        val radius = box.width / 2f
+        val lit = button.active && !button.pressed
+        if (lit) {
+            paint.color = palette.accent
+            canvas.drawCircle(cx, cy, radius * 0.94f, paint)
+        }
+        val r = radius * 0.5f
+        paint.color = if (lit) palette.onAction else palette.text
+        // The capsule.
+        val half = r * 0.42f
+        canvas.drawRoundRect(cx - half, cy - r, cx + half, cy + r * 0.25f, half, half, paint)
+        // The stand: a cradle round the capsule's lower half, a stem and a foot.
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = maxOf(2f, radius / 12f)
+        canvas.drawArc(cx - r * 0.75f, cy - r * 0.55f, cx + r * 0.75f, cy + r * 0.45f, 0f, 180f, false, paint)
+        canvas.drawLine(cx, cy + r * 0.45f, cx, cy + r * 0.85f, paint)
+        canvas.drawLine(cx - r * 0.4f, cy + r * 0.85f, cx + r * 0.4f, cy + r * 0.85f, paint)
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.style = Paint.Style.FILL
+    }
+
+    /**
+     * The voice assistant's conversation panel, over the media pane and both tiles like the
+     * keypad: the title, the status ("Listening…") in the accent, the message wrapped to four
+     * lines or the pick list, then the primary button in the accent and Cancel. The words
+     * are drawn here and nowhere else.
+     */
+    private fun drawVoicePanel(
+        canvas: Canvas,
+        paint: Paint,
+        layout: DashboardLayout,
+        view: VoicePanelView,
+        palette: DashboardPalette,
+    ) {
+        val panel = layout.voicePanel
+        if (panel.width <= 0 || panel.height <= 0) return
+        paint.style = Paint.Style.FILL
+        paint.color = palette.tile
+        canvas.drawRoundRect(rect(panel), CORNER, CORNER, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1f, panel.height / 300f)
+        paint.color = palette.bubbleRim
+        canvas.drawRoundRect(rect(panel), CORNER, CORNER, paint)
+        paint.style = Paint.Style.FILL
+
+        val content = view.content
+        val typeface = paint.typeface
+        val title = layout.voicePanelTitle
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = palette.text
+        paint.textSize = title.height * 0.55f
+        canvas.drawText(fit(paint, content.title, title.width.toFloat()), title.x.toFloat(), title.y + title.height * 0.72f, paint)
+        paint.typeface = typeface
+
+        content.status?.let { status ->
+            val box = layout.voicePanelStatus
+            paint.color = palette.accent
+            paint.textSize = box.height * 0.7f
+            canvas.drawText(fit(paint, status, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.8f, paint)
+        }
+
+        val body = layout.voicePanelBody
+        content.body?.let { text ->
+            paint.color = palette.text
+            paint.textSize = panel.height / 14f
+            val step = paint.textSize * 1.25f
+            var y = body.y + paint.textSize
+            for (line in WeatherDrawing.wrap(paint, text, body.width.toFloat(), 4)) {
+                canvas.drawText(line, body.x.toFloat(), y, paint)
+                y += step
+            }
+        }
+
+        val count = content.rows.size
+        for (index in 0 until minOf(count, DashboardLayout.VOICE_PANEL_ROWS)) {
+            val row = content.rows[index]
+            val box = layout.voicePanelRow(index, count)
+            if (index == view.pressedRow) {
+                paint.color = palette.tilePressed
+                canvas.drawRoundRect(rect(box), CORNER / 2, CORNER / 2, paint)
+            }
+            val left = (box.x + layout.margin / 2).toFloat()
+            val width = (box.width - layout.margin).toFloat()
+            val h = box.height.toFloat()
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.color = palette.text
+            paint.textSize = h * 0.38f
+            canvas.drawText(fit(paint, row.label, width), left, box.y + h * 0.44f, paint)
+            paint.typeface = typeface
+            paint.textSize = h * 0.28f
+            paint.color = palette.dim
+            canvas.drawText(fit(paint, row.detail, width), left, box.y + h * 0.86f, paint)
+        }
+        paint.typeface = typeface
+
+        content.primary?.let {
+            drawCallButton(
+                canvas, paint, layout, layout.voicePanelButton(0), it, palette.accent, palette.onAction,
+                view.pressedButton == "primary", palette, 0.42f,
+            )
+        }
+        drawCallButton(
+            canvas, paint, layout, layout.voicePanelButton(1), "Cancel", palette.button, palette.text,
+            view.pressedButton == "cancel", palette, 0.42f,
+        )
     }
 
     /**

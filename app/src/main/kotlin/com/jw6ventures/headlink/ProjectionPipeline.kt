@@ -631,6 +631,22 @@ class ProjectionPipeline(
         dashboard?.homeAssistantResult(ok)
     }
 
+    /** The voice assistant's mic bubble shown or hidden. */
+    fun voiceShown(on: Boolean) {
+        dashboard?.voiceShown(on)
+    }
+
+    /** What the voice assistant's conversation panel shows; null closes it. */
+    fun voicePanel(content: VoicePanelContent?) {
+        dashboard?.voicePanel(content)
+    }
+
+    /** Whether the mic bubble was pressed since the last call, once. */
+    fun takeVoicePress(): Boolean = dashboard?.takeVoicePress() ?: false
+
+    /** A tap on the conversation panel or one of its map pins since the last call, once, or null. */
+    fun takeVoicePanelAction(): VoicePanelAction? = dashboard?.takeVoicePanelAction()
+
     /** The notifications the flex tile lists (P7.8), newest first; replaces the list whole. */
     fun notifications(list: List<DashNotification>) {
         dashboard?.notifications(list)

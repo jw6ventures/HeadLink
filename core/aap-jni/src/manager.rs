@@ -115,6 +115,8 @@ pub enum EventKind {
     /// The source restarted the video stream itself because the head unit kept falling
     /// behind: rebuild the encoder as on a focus regain. `reason`.
     VideoRestart = 15,
+    /// The head unit's voice button: `type` = start | stop | unknown. Never answered.
+    VoiceSession = 16,
 }
 
 /// The payload delivered with an app event: one `key=value` field per line, like a
@@ -161,6 +163,9 @@ pub fn event_payload(event: &AppEvent) -> (EventKind, String) {
             EventKind::Transport,
             format!("action={}\nkeycode={keycode}\n", action.name()),
         ),
+        AppEvent::VoiceSession { kind } => {
+            (EventKind::VoiceSession, format!("type={}\n", kind.name()))
+        }
         AppEvent::Vehicle(state) => (EventKind::Vehicle, format!("{state}\n").replace(' ', "\n")),
         AppEvent::Restriction {
             driving_status,

@@ -55,6 +55,7 @@ public final class AddressSearchTest {
         theOrderIsThePlans();
         theStateDropsOtherStatesFiles();
         plainNamesFindPlaces();
+        aNamedTownAndRoad();
         aNewerKeystrokeCancels();
         aFileThatFailsIsCountedAndSkipped();
         theReportHasCountsOnly();
@@ -322,6 +323,15 @@ public final class AddressSearchTest {
         f.pois.add(new ObfPoi(2, 30.2591, -97.7117, "H-E-B", null, "shop", "supermarket", PoiKind.SHOP, "H-E-B", null, f.name));
         f.pois.add(new ObfPoi(3, 30.2394, -97.7546, "Oltorf (HEB)", null, "transportation", "bus_stop", null, null, null, f.name));
         f.pois.add(new ObfPoi(4, 32.0, -97.0, "Torchy's Tacos", null, "sustenance", "fast_food", PoiKind.FOOD, null, null, f.name));
+        // Rockdale, about 90 km from the phone, with US 79 through it and two Walmarts.
+        ObfCity rockdale = f.city("Rockdale", CityType.CITY, 30.6555, -97.0014);
+        f.street(rockdale, "US 79", 30.6510, -97.0010);
+        f.street(rockdale, "US 79", 30.6480, -96.9850);
+        f.street(rockdale, "Main Street", 30.6560, -97.0030);
+        f.pois.add(new ObfPoi(5, 30.6490, -96.9900, "Walmart Supercenter", null, "shop", "supermarket", PoiKind.SHOP,
+            "Walmart", null, f.name));
+        f.pois.add(new ObfPoi(6, 30.6700, -97.0200, "Walmart Neighborhood Market", null, "shop", "supermarket", PoiKind.SHOP,
+            "Walmart", null, f.name));
         return f;
     }
 
@@ -516,6 +526,32 @@ public final class AddressSearchTest {
         check(r.stream().noneMatch(x -> x.getKind() == SuggestionKind.POI), "a street found, no place search");
     }
 
+    /** Rockdale, about 90 km from the phone: the voice assistant's "in <town>" and "on <road>". */
+    private static void aNamedTownAndRoad() {
+        Fake f = texas();
+        AddressSearch s = new AddressSearch(() -> List.of(f));
+        ObfCity town = s.town("rockdale", NEAR_LAT, NEAR_LON);
+        check(town != null && town.getName().equals("Rockdale"), "town finds Rockdale: " + town);
+        check(s.town("rock", NEAR_LAT, NEAR_LON) == null, "a town is a whole name, not a prefix");
+        check(s.town("", NEAR_LAT, NEAR_LON) == null, "an empty town is none");
+        List<Suggestion> r = s.suggest("walmart", 30.6555, -97.0014, 10, () -> false);
+        check(labels(r).contains("Walmart Supercenter") && labels(r).contains("Walmart Neighborhood Market"),
+            "both Rockdale stores around Rockdale: " + show(r));
+        r = s.suggest("walmart", NEAR_LAT, NEAR_LON, 10, () -> false);
+        check(r.stream().noneMatch(x -> x.getLabel().startsWith("Walmart")), "neither from Austin: " + show(r));
+        List<kotlin.Pair<Double, Double>> pts = s.roadPoints("79", 30.6555, -97.0014);
+        check(pts.size() == 2 && hasPoint(pts, 30.6510, -97.0010) && hasPoint(pts, 30.6480, -96.9850),
+            "79 is the two US 79 points: " + pts);
+        check(s.roadPoints("179", 30.6555, -97.0014).isEmpty(), "179 is not 79");
+        pts = s.roadPoints("main", 30.6555, -97.0014);
+        check(pts.size() == 1 && hasPoint(pts, 30.6560, -97.0030), "main is Rockdale's Main Street: " + pts);
+        check(s.roadPoints("", 30.6555, -97.0014).isEmpty(), "an empty road has no points");
+    }
+
+    private static boolean hasPoint(List<kotlin.Pair<Double, Double>> pts, double lat, double lon) {
+        return pts.stream().anyMatch(p -> Math.abs(p.getFirst() - lat) < 1e-6 && Math.abs(p.getSecond() - lon) < 1e-6);
+    }
+
     private static void aNewerKeystrokeCancels() {
         Fake f = texas();
         AtomicBoolean stale = new AtomicBoolean();
@@ -537,7 +573,7 @@ public final class AddressSearchTest {
         AddressSearch w = new AddressSearch(() -> List.of(g));
         w.warm(NEAR_LAT, NEAR_LON, () -> false);
         int warmed = g.reads.get();
-        check(warmed == 1 + 3, "warming reads the cities and the nearest places' streets: " + warmed);
+        check(warmed == 1 + 4, "warming reads the cities and the nearest places' streets: " + warmed);
         check(ask(w, "Main St").get(0).getLabel().equals("Main Street, Austin"), "and a search after it answers as before");
     }
 

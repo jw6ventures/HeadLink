@@ -7,6 +7,7 @@
 # date, path or commit is compiled in, and the object order is fixed.
 #
 #   tools/whisper-build.sh aarch64-linux-android   -> target/whisper/aarch64-linux-android/
+#   tools/whisper-build.sh x86_64-linux-android    -> target/whisper/x86_64-linux-android/ (emulator lab)
 #   tools/whisper-build.sh x86_64-linux-gnu        -> target/whisper/x86_64-linux-gnu/ (host tests)
 #
 # The source is whisper.cpp 1.8.3 (ggml 0.9.5) as published inside the whisper-rs-sys
@@ -19,7 +20,7 @@ GGML_VERSION=0.9.5
 CRATE=whisper-rs-sys-0.15.0
 CRATE_SHA256=6986c0fe081241d391f09b9a071fbcbb59720c3563628c3c829057cf69f2a56f
 
-target=${1:?usage: tools/whisper-build.sh aarch64-linux-android|x86_64-linux-gnu}
+target=${1:?usage: tools/whisper-build.sh aarch64-linux-android|x86_64-linux-android|x86_64-linux-gnu}
 crate=/cache/sources/$CRATE.crate
 root=$PWD
 out=$root/target/whisper/$target
@@ -34,6 +35,18 @@ aarch64-linux-android)
     arch="-march=armv8.2-a+fp16+dotprod"
     arch_dir=arm
     # 16 KiB pages, as libaap_jni.so; liblog is not needed.
+    link="-static-libstdc++ -Wl,-z,max-page-size=16384"
+    ;;
+x86_64-linux-android)
+    # The debug lab APK on the x86_64 emulator only (tools/emulator-lab.sh assistant); never
+    # in a release. x86-64-v2 (SSSE3, SSE4.1, SSE4.2, POPCNT): the emulator's CPU model shows
+    # AVX but not AVX2, FMA or F16C to its guest even on a host that has them (lab run of
+    # 1 December 2026), so ggml's SSE kernels are used. SpeechCpu checks /proc/cpuinfo for
+    # those flags before loading the library.
+    cc=x86_64-linux-android33-clang cxx=x86_64-linux-android33-clang++
+    arch="-march=x86-64-v2"
+    arch_dir=x86
+    # 16 KiB pages, as the arm64 build and libaap_jni.so.
     link="-static-libstdc++ -Wl,-z,max-page-size=16384"
     ;;
 x86_64-linux-gnu)

@@ -2,9 +2,9 @@
 <!-- Voice input (spec.md 2.1 and 5.2 as amended 11 November 2026): Settings, Voice input,
      and the car microphone test. -->
 <resources>
-    <string name="voice_input_title">Voice input</string>
-    <string name="voice_input_caption">Speak through your car\'s hands-free microphone after pressing a button, turned into text on this phone with a speech model file you supply. Not finished yet: for now you can choose and check the model and test the microphone. Nothing is downloaded.</string>
-    <string name="voice_input_switch">Voice input</string>
+    <string name="voice_input_title">Voice input (experimental)</string>
+    <string name="voice_input_caption">Experimental: tested only in the lab with synthetic speech, not yet in a car. Press the mic on the car\'s screen or the steering-wheel voice button and speak: navigate somewhere, text or call a contact, reply to a message, or control music. Speech is turned into text on this phone with a speech model file you supply; nothing is downloaded.</string>
+    <string name="voice_input_switch">Voice input (experimental)</string>
     <string name="voice_input_switch_help">Listens through your car\'s hands-free microphone, the one calls use, only after you press a voice button, and stops when you finish speaking. Needs the Microphone permission, which is asked for when you turn this on. The phone\'s own microphone is never used: if the car\'s microphone is not connected, voice input says so and does not listen. Speech will be turned into text on the phone, with a speech model file you supply; nothing uses the network. Audio is held in memory only until it is turned into text, and is never saved or reported. Off, the app holds no microphone.</string>
     <string name="voice_input_car_mic_ready">Car microphone connected.</string>
     <string name="mic_test">Test car microphone</string>
@@ -23,4 +23,18 @@
     <string name="mic_fail_recorder">The microphone would not start.</string>
     <string name="mic_fail_busy">Already listening.</string>
     <string name="mic_fail_cancelled">Stopped.</string>
+    <string name="voice_part_destinations">Say a destination</string>
+    <string name="voice_part_destinations_help">Searches your OsmAnd maps for the place you name, such as \'Navigate to the Walmart in Rockdale\', and routes there once you pick or confirm it. No extra permission.</string>
+    <string name="voice_part_texting">Text a contact by voice</string>
+    <string name="voice_part_texting_help">Finds the contact you name and sends one SMS after reading it back and hearing yes or a tap on Send. Needs Contacts and SMS. Contacts are read on the phone, held only during the request, and never saved or reported.</string>
+    <string name="voice_part_calling">Call a contact by voice</string>
+    <string name="voice_part_calling_help">Finds the contact you name and calls them after saying who; tap Cancel on the car\'s screen while it speaks to stop it. Needs Contacts and Phone.</string>
+    <string name="voice_part_replies">Reply to messages by voice</string>
+    <string name="voice_part_replies_help">Sends your confirmed reply through a message notification\'s own reply button, for apps such as QUIK SMS and Element. Needs Notification access and Notifications on the dashboard.</string>
+    <string name="voice_part_media">Media by voice</string>
+    <string name="voice_part_media_help">Play, pause, next and previous for whatever is playing. \'Play\' and a name asks the playing app to search for it, which needs Notification access.</string>
+    <string name="voice_part_needs_maps">Needs the OsmAnd maps folder (Maps tab).</string>
+    <string name="voice_part_needs_contacts_sms">Needs Contacts and SMS. Turn the switch off and on to be asked, or allow them in the app\'s system settings.</string>
+    <string name="voice_part_needs_contacts_phone">Needs Contacts and Phone. Turn the switch off and on to be asked, or allow them in the app\'s system settings.</string>
+    <string name="voice_part_needs_notifications">Needs Notification access and Notifications on the dashboard.</string>
 </resources>

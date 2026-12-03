@@ -27,7 +27,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="encoder_fps_help">Encoder frame rate (negotiated by default; a lower rate also lowers the H.264 level and bitrate, which tells a decoder limit apart from a resolution limit)</string>
     <string name="encoder_fps_negotiated">negotiated</string>
     <string name="capture_unhandled_help">Keep bodies of messages we do not interpret (diagnostic; bytes are unexamined)</string>
-    <string name="capture_video_help">Save the encoded video stream for offline decoding (diagnostic; tens of MB)</string>
+    <string name="capture_video_help">Save the encoded video stream for offline decoding (diagnostic; tens of MB). Not saved while Voice input is on, since the voice panel would show messages and contact names in it</string>
     <string name="open_all_channels_help">Open every advertised channel, as Android Auto does (diagnostic)</string>
     <string name="resume_in_place_help">Resume the encoder instead of rebuilding it when focus returns (diagnostic)</string>
     <string name="wireless_keep_awake_help">Wireless only: ping the car over its Wi-Fi every 50 ms, so the phone\'s Wi-Fi does not doze while the screen is off. Cleared, it pings once a second, only to measure the delay</string>

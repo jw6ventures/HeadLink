@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -76,6 +77,11 @@ class ProjectionService : Service() {
         /** Lab transport for the emulator run; never used with a head unit. */
         var labSocket: LocalSocket? = null
         var pipeline: ProjectionPipeline? = null
+        /**
+         * Whether the head unit shows the projection now (the last video focus event). Voice
+         * requests are taken only while it does, since the panel and its Cancel are drawn there.
+         */
+        var focused = false
         /** Present only while the media integration is enabled for this attempt. */
         var media: MediaControl? = null
         /** Present between the audio start and stop events (P5.3). */
@@ -422,7 +428,12 @@ class ProjectionService : Service() {
     /** Main thread: projection events from the native session drive the app's encoder. */
     private fun projectionEvent(session: Running, kind: Int, fields: Map<String, String>) {
         when (kind) {
-            NativeBridge.EVENT_VIDEO_START -> startProjection(session, fields)
+            NativeBridge.EVENT_VIDEO_START -> {
+                // The native session starts video only once the head unit granted focus; later
+                // losses and regains come as EVENT_FOCUS.
+                session.focused = true
+                startProjection(session, fields)
+            }
             NativeBridge.EVENT_VIDEO_GEOMETRY -> {
                 val pipeline = session.pipeline
                 val updated = VideoStartParams.parse(fields)
@@ -438,6 +449,7 @@ class ProjectionService : Service() {
             }
             NativeBridge.EVENT_VIDEO_STOP -> {
                 SessionController.note("video stopped: ${fields["reason"] ?: "-"}")
+                session.focused = false
                 stopProjection(session)
             }
             NativeBridge.EVENT_KEYFRAME_REQUEST -> session.pipeline?.requestKeyframe()
@@ -450,7 +462,9 @@ class ProjectionService : Service() {
             NativeBridge.EVENT_FOCUS -> {
                 val projected = fields["projected"] == "true"
                 SessionController.note("video focus projected=$projected mode=${fields["mode"]}")
+                session.focused = projected
                 session.pipeline?.setFocused(projected)
+                if (!projected) VoiceAssistant.focusLost()
             }
             NativeBridge.EVENT_TOUCH -> {
                 val pipeline = session.pipeline ?: return
@@ -530,6 +544,10 @@ class ProjectionService : Service() {
                 // P7.8, P8.1: a notification row tapped to be read aloud, or stopped by a
                 // second tap. Speaker notes what it did, never which one or what it said.
                 pipeline.takeReadAloud()?.let { notification -> Speaker.read(notification) }
+                // Voice input: the mic bubble starts a conversation (or ends listening), and
+                // the panel's rows, pins and buttons answer it. VoiceAssistant notes kinds only.
+                if (pipeline.takeVoicePress()) VoiceAssistant.press()
+                pipeline.takeVoicePanelAction()?.let(VoiceAssistant::panelAction)
                 // P7.9: the call card and the keypad, in the order they were pressed (a
                 // keypad tap is a tone start, then its stop). Every control goes through
                 // CallControl from here, on main, never from the render thread; a key's
@@ -579,7 +597,22 @@ class ProjectionService : Service() {
             NativeBridge.EVENT_KEY -> {
                 val pipeline = session.pipeline ?: return
                 val keycode = fields["keycode"]?.toIntOrNull() ?: return
-                pipeline.key(keycode, fields["down"] == "true")
+                val down = fields["down"] == "true"
+                // The steering wheel's search and voice-assist keys are push-to-talk while
+                // voice input is on: a press on the down edge, and neither edge goes on.
+                if ((keycode == KeyEvent.KEYCODE_SEARCH || keycode == KeyEvent.KEYCODE_VOICE_ASSIST) && VoiceInputPrefs.enabled(this)) {
+                    if (down && session.focused) VoiceAssistant.press()
+                    return
+                }
+                pipeline.key(keycode, down)
+            }
+            // The head unit's voice button as a VOICE_SESSION_REQUEST, never answered on the
+            // wire (spec §2.1 as amended 30 November 2026). Stop is only noted.
+            NativeBridge.EVENT_VOICE_SESSION -> {
+                val type = fields["type"] ?: "unknown"
+                SessionController.note("head unit voice request $type")
+                val start = type == "start" || type == "unknown"
+                if (start && session.focused && VoiceInputPrefs.enabled(this)) VoiceAssistant.press()
             }
             NativeBridge.EVENT_VEHICLE -> {
                 val reading = VehicleReading.parse(fields)
@@ -632,9 +665,12 @@ class ProjectionService : Service() {
         val pipeline = ProjectionPipeline(
             session.handle, params, session.attempt.sessionUuid, session.attempt.settings.softwareEncoder,
             session.attempt.settings.encoderFps, session.attempt.settings.sceneArea,
-            if (session.attempt.settings.captureVideo) {
+            // Never with voice input on: the conversation panel draws message drafts and
+            // contact names into the frames a capture would keep in files/video/.
+            if (session.attempt.settings.captureVideo && !(dashboardScene && VoiceInputPrefs.enabled(this))) {
                 java.io.File(filesDir, "video/session-${session.attempt.generation}.h264")
             } else {
+                if (session.attempt.settings.captureVideo) SessionController.note("video capture off: voice input is on")
                 null
             },
             session.attempt.settings.keyframeSeconds,
@@ -656,6 +692,7 @@ class ProjectionService : Service() {
                 clockFormat = saved.clockFormat,
                 homeAssistant = dashboardScene && HomeAssistantPrefs.load(this).usable,
                 adaptiveZoom = saved.adaptiveZoom,
+                voiceInput = dashboardScene && VoiceInputPrefs.enabled(this),
             ),
             dashboardSaves(),
             java.time.ZoneId.systemDefault(),
@@ -681,6 +718,13 @@ class ProjectionService : Service() {
             session.poiExecutor = executor
             pipeline.poiFeed = PoiFeed({ ObfLibrary.sources(app) }, { PoiSettings.markersPerKind(app) }, executor)
             session.ahead = AheadSearcher(app, executor, session.attempt.settings.speedUnit, { pipeline.poiFeed }, { pipeline.dashboard })
+            // Voice input's assistant, for the length of the projection; its panel is drawn
+            // over the media pane and stopped in stopProjection before speech is released.
+            if (VoiceInputPrefs.enabled(this)) {
+                VoiceAssistant.start(app, session.attempt.settings.speedUnit, { session.media }) { content ->
+                    if (running === session) session.pipeline?.voicePanel(content)
+                }
+            }
             if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                 val lab = java.io.File(filesDir, LAB_POI_FILE)
                 val kinds = if (lab.isFile) PoiRules.parseKinds(runCatching { lab.readText() }.getOrNull()) else emptySet()
@@ -796,6 +840,9 @@ class ProjectionService : Service() {
             // the length of the projection; stopProjection turns it off again.
             NotificationFeed.exclusions = saved.notificationExclusions
             NotificationFeed.paused = saved.notificationsPaused
+            // Voice replies: the listener keeps a notification's reply action only while
+            // the part is usable, and only for the projection.
+            NotificationFeed.repliesWanted = VoiceAssistant.parts(this).reply == PartState.ON
             NotificationFeed.enabled = saved.notificationsOnDashboard
             // P8.1: the speech engine, bound for the length of the projection
             // and released in stopProjection. The row being read stays lit.
@@ -893,7 +940,10 @@ class ProjectionService : Service() {
         HomeAssistantPrefs.listener = null
         Weather.stop()
         // Speech first, so its report counts what projection's end cut off and shows the
-        // focus grant given back (P8.1). Its counts outlive the release.
+        // focus grant given back (P8.1). Its counts outlive the release. The voice assistant
+        // stops before it, so nothing it says outlives the session.
+        VoiceAssistant.stop()
+        NotificationFeed.repliesWanted = false
         Speaker.readingListener = null
         Speaker.release()
         session.speechCheck?.let(main::removeCallbacks)
@@ -1111,6 +1161,8 @@ class ProjectionService : Service() {
                 val media = session.media
                 val players = session.players
                 session.phone?.release()
+                VoiceAssistant.stop()
+                NotificationFeed.repliesWanted = false
                 Speaker.readingListener = null
                 Speaker.release()
                 Weather.listener = null

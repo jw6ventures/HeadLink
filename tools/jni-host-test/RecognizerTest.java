@@ -87,12 +87,25 @@ public final class RecognizerTest {
     private static void theProcessorIsChecked() {
         String modern = "processor\t: 0\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\n"
             + "processor\t: 1\nFeatures\t: fp asimd asimdhp asimddp\n";
-        check(SpeechCpu.INSTANCE.missing(modern).isEmpty(), "a Cortex-A55-class phone is supported");
+        check(SpeechCpu.INSTANCE.missing(modern, "aarch64").isEmpty(), "a Cortex-A55-class phone is supported");
         String a53 = "processor\t: 0\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 cpuid\n";
-        check(SpeechCpu.INSTANCE.missing(a53).equals(List.of("asimdhp", "asimddp")), "a Cortex-A53 phone lacks both");
+        check(SpeechCpu.INSTANCE.missing(a53, "aarch64").equals(List.of("asimdhp", "asimddp")), "a Cortex-A53 phone lacks both");
         String mixed = "Features\t: fp asimd asimdhp asimddp\nFeatures\t: fp asimd asimdhp\n";
-        check(SpeechCpu.INSTANCE.missing(mixed).equals(List.of("asimddp")), "every core must have them");
-        check(SpeechCpu.INSTANCE.missing("").size() == 2, "unreadable cpuinfo is unsupported");
+        check(SpeechCpu.INSTANCE.missing(mixed, "aarch64").equals(List.of("asimddp")), "every core must have them");
+        check(SpeechCpu.INSTANCE.missing("", "aarch64").size() == 2, "unreadable cpuinfo is unsupported");
+        // The emulator lab's x86_64 build is x86-64-v2; Intel's "vmx flags" line is not the flags line.
+        String emulator = "processor\t: 0\nflags\t\t: fpu sse2 ssse3 sse4_1 sse4_2 popcnt avx\n"
+            + "vmx flags\t: vnmi preemption_timer\n"
+            + "processor\t: 1\nflags\t\t: fpu sse2 ssse3 sse4_1 sse4_2 popcnt\n";
+        check(SpeechCpu.INSTANCE.missing(emulator, "x86_64").isEmpty(), "an x86-64-v2 emulator is supported");
+        String old = "flags\t\t: fpu sse2 ssse3\n";
+        check(SpeechCpu.INSTANCE.missing(old, "x86_64").equals(List.of("sse4_1", "sse4_2", "popcnt")), "an SSSE3-only CPU lacks the rest");
+        String vmxOnly = "processor\t: 0\nflags\t\t: fpu sse2\nvmx flags\t: ssse3 sse4_1 sse4_2 popcnt\n";
+        check(SpeechCpu.INSTANCE.missing(vmxOnly, "x86_64").size() == 4, "flags on the vmx line do not count");
+        check(SpeechCpu.INSTANCE.missing(emulator, "aarch64").size() == 2, "x86 flags are not arm64 features");
+        check(SpeechCpu.INSTANCE.missing(modern, "x86_64").size() == 4, "arm64 features are not x86 flags");
+        check(!SpeechCpu.INSTANCE.missing(modern, "armv7l").isEmpty(), "an architecture with no build is unsupported");
+        check(!SpeechCpu.INSTANCE.missing(emulator, "amd64").isEmpty(), "only Android's own arch names count");
     }
 
     private static void theModelIsDescribed() {
@@ -190,13 +203,27 @@ public final class RecognizerTest {
         Transcript nothing = silent.transcribe(samples, samples.length, null);
         check(nothing instanceof Transcript.Silence, "no words is heard-nothing, not empty text: " + nothing);
         silent.close();
+
+        // Silence never reaches whisper: zeros, and audio just under the floor, are heard-nothing
+        // at once; one sample at the floor goes to the model.
+        java.util.concurrent.atomic.AtomicLong tick = new java.util.concurrent.atomic.AtomicLong();
+        WhisperEngine gated = WhisperEngine.Companion.load(descriptor(new File(dir, "hello.bin")), 1, () -> tick.addAndGet(250));
+        Transcript zeros = gated.transcribe(new short[Recognizer.SAMPLE_RATE], Recognizer.SAMPLE_RATE, null);
+        check(zeros instanceof Transcript.Silence && ((Transcript.Silence) zeros).getElapsedMs() == 0
+                && ((Transcript.Silence) zeros).getAudioMs() == 1000, "zeros are heard-nothing without the model: " + zeros);
+        short[] under = new short[Recognizer.SAMPLE_RATE];
+        java.util.Arrays.fill(under, (short) 103); // -50.04 dBFS
+        check(gated.transcribe(under, under.length, null) instanceof Transcript.Silence, "just under -50 dBFS is heard-nothing");
+        under[500] = (short) -104; // -49.96 dBFS
+        check(gated.transcribe(under, under.length, null) instanceof Transcript.Text, "one sample at the floor reaches the model");
+        gated.close();
     }
 
     private static void theRefusals(File dir) throws IOException {
         WhisperEngine engine = WhisperEngine.Companion.load(descriptor(new File(dir, "hello.bin")), 1, System::currentTimeMillis);
         short[] tap = new short[Recognizer.MIN_SAMPLES - 1];
         check(failed(engine.transcribe(tap, tap.length, null), Transcript.TOO_SHORT), "a tap is too short");
-        short[] tooLong = new short[Recognizer.MAX_SAMPLES + 1];
+        short[] tooLong = tone(Recognizer.MAX_SAMPLES + 1);
         check(failed(engine.transcribe(tooLong, tooLong.length, null), Transcript.TOO_LONG), "over 30 s is refused, not cut");
         check(engine.transcribe(tooLong, Recognizer.MAX_SAMPLES, null) instanceof Transcript.Text, "exactly 30 s is taken");
         boolean threw = false;
@@ -231,8 +258,16 @@ public final class RecognizerTest {
         check(engine != null, "WHISPER_MODEL loads");
         Transcript silence = engine.transcribe(new short[5 * Recognizer.SAMPLE_RATE], 5 * Recognizer.SAMPLE_RATE, null);
         check(silence instanceof Transcript.Silence, "5 s of silence is heard-nothing: " + silence);
+        // Whisper's time for 5 s, on quiet noise that reaches it; whatever it makes of the noise.
+        short[] noise = new short[5 * Recognizer.SAMPLE_RATE];
+        java.util.Random random = new java.util.Random(5);
+        for (int i = 0; i < noise.length; i++) noise[i] = (short) Math.max(-32768, Math.min(32767, (int) (random.nextGaussian() * 1000)));
+        Transcript timed = engine.transcribe(noise, noise.length, null);
+        long elapsed = timed instanceof Transcript.Text ? ((Transcript.Text) timed).getElapsedMs()
+                : timed instanceof Transcript.Silence ? ((Transcript.Silence) timed).getElapsedMs() : -1;
+        check(elapsed > 0, "5 s of quiet noise goes through the model: " + timed);
         engine.close();
-        return engine.getModel().getKey() + " loaded in " + loadMs + " ms, 5 s silence in " + ((Transcript.Silence) silence).getElapsedMs() + " ms";
+        return engine.getModel().getKey() + " loaded in " + loadMs + " ms, 5 s of audio in " + elapsed + " ms";
     }
 
     private static boolean failed(Transcript t, String reason) {

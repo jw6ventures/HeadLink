@@ -561,7 +561,8 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     change on the phone shows at the next connection.
 - **Floating bubbles.** Each is an eighth of the pane:
   - bottom-left: **recentre**, and the **compass** above it, which flips north-up and
-    heading-up. The orientation is saved.
+    heading-up. The orientation is saved. While Voice input is on, the **mic bubble**
+    sits a margin above the compass (see "Voice assistant" below).
   - bottom-right: **+** above **−**, above the attribution. Zooming does not stop
     following, but holds adaptive zoom until recentre.
   - The top of the pane is kept for the turn card.
@@ -638,3 +639,50 @@ Verified:
   divided offer card, and adaptive zoom.
 - **Lab and host tests only:** the zoom buttons pressed through the lab receiver, and
   marker colours.
+
+## Voice assistant
+
+**Where:** `Dashboard.kt` (`VoiceButton`, `VoicePanelView`, `VoicePinView`,
+`Dashboard.voicePanel`, `takeVoicePress`, `DashboardLayout.voiceBubble`, `voicePanel*`,
+`voicePin`), `DashboardDrawing.drawVoiceBubble`, `drawVoicePanel`, `drawVoicePins`. The
+conversation itself, the parts and the privacy rules: [audio-and-speech.md](audio-and-speech.md),
+"The voice assistant".
+
+- **Mic bubble.** A bubble like the others, holding a microphone drawn from strokes, at
+  the top of the bottom-left stack, a margin above the compass. Gas, Food and Shop stop a
+  margin above it. It is not along the pane's bottom edge beside recentre or the Home
+  Assistant bubble: at Ford's 726x480 a third bubble there reaches the traffic credit.
+  - **Shown** only while Voice input is on.
+  - **Lit** (accent fill, microphone in the on-action colour) while a conversation is
+    open, so the driver can see the assistant is listening or waiting.
+  - **A tap** starts a conversation, ends listening early, or skips a question being
+    said, the same as the steering wheel's voice key. The press is taken by the service
+    through `takeVoicePress`, once.
+- **Conversation panel.** Over the same half as the keypad (the media pane and both
+  tiles), so the map and its pins stay in view beside it. Top to bottom:
+  - the **title** ("What can I do?", "Which one?", "Send to <name>?");
+  - the **status** in the accent: "Getting ready…", "Listening…", "One moment…";
+  - the **body**: a message wrapped to four lines, or the **pick list**, at most 5 rows
+    of a label and a second line (a contact's number kinds, a place's detail and
+    distance);
+  - the **buttons**: the primary in the accent (Send, Go or Done) when the step has one,
+    then Cancel.
+
+  A tap on a row picks it, the primary confirms or ends listening, and Cancel ends the
+  conversation silently. A press and release must land on the same row or button. The
+  panel closes 2 s after the last thing said.
+- **Numbered pins.** When a destination search finds several places, each is a numbered
+  pin ("1" to "5", matching the rows); one found place is one pin. They are the live
+  alternatives' plates, filled with the accent and numbered in the on-action colour so
+  they stand apart from a "+6 min". A tap on a pin picks it, like its row; a pin off the
+  pane is not drawn and takes no press. New pins frame the map on them alone, without
+  the vehicle, so a town far away is shown on its own; `MapControl.fit` never zooms in,
+  so one pin only re-centres. When the pins go, the map goes back as Routes' close does.
+- **Privacy.** The panel's words are drawn and never logged. `report()` adds
+  `dashboard_voice_presses`, `dashboard_voice_panel_taps`, `dashboard_voice_pin_taps` and
+  `dashboard_voice_pins_max` (the most pins drawn on the pane in one frame): counts only.
+
+Verified: `DashboardVoiceTest` (the bubble's fit and press, the panel's own taps, a pin
+acting as its row, and the report's counts, at 726x480, 800x480 and 1920x1080 with the
+map on either side) and the emulator lab (`tools/emulator-lab.sh assistant`, see
+[verification.md](verification.md)). Not yet seen on the truck.

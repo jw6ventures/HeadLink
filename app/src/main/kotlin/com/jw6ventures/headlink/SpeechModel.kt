@@ -2,6 +2,7 @@ package com.jw6ventures.headlink
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -33,11 +34,24 @@ object SpeechModel {
     /** Report counters: no words, no names, no audio (spec §10). */
     private val stats = SpeechStats()
 
-    /** The chosen model file, or null. */
-    fun file(context: Context): Uri? =
+    /**
+     * The chosen model file, or null. A debug build with none chosen takes the emulator
+     * lab's `files/lab-speech-model.bin` when it is there (tools/emulator-lab.sh assistant
+     * installs it); a release build never looks.
+     */
+    fun file(context: Context): Uri? = grant(context) ?: labFile(context)
+
+    /** The persisted read grant on the chosen document, or null. */
+    private fun grant(context: Context): Uri? =
         context.contentResolver.persistedUriPermissions
             .firstOrNull { ObfRules.isSpeechModelGrant(it.isReadPermission, DocumentsContract.isTreeUri(it.uri)) }
             ?.uri
+
+    private fun labFile(context: Context): Uri? {
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        val lab = File(context.filesDir, LAB_MODEL)
+        return if (lab.isFile) Uri.fromFile(lab) else null
+    }
 
     /**
      * Makes [document] the model file, giving up the previous one's grant, and lets go of
@@ -57,7 +71,7 @@ object SpeechModel {
     /** Forgets the model file and frees a loaded model. Main thread. */
     fun forget(context: Context) {
         val resolver = context.contentResolver
-        file(context)?.let { resolver.releasePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        grant(context)?.let { resolver.releasePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         releaseLater()
         SessionController.note("speech model removed")
     }
@@ -86,7 +100,9 @@ object SpeechModel {
             engine?.close()
             engine = null
             engineUri = null
-            if (SpeechCpu.missing(cpuinfo()).isNotEmpty()) return unavailable(SpeechProblem.CPU)
+            if (SpeechCpu.missing(cpuinfo(), System.getProperty("os.arch") ?: "").isNotEmpty()) {
+                return unavailable(SpeechProblem.CPU)
+            }
             if (WhisperNative.loadError != null) return unavailable(SpeechProblem.LIBRARY)
             val started = SystemClock.elapsedRealtime()
             val loaded = try {
@@ -126,8 +142,10 @@ object SpeechModel {
 
     /**
      * Settings → Voice input → Check model: loads the file and recognises [CHECK_SECONDS]
-     * of silence, so the card can say what the model is and how long a short message
-     * will take on this phone. Blocking; never on the main thread.
+     * of quiet noise, so the card can say what the model is and how long a short message
+     * will take on this phone. Noise, not silence: silence never reaches whisper
+     * ([Recognizer.SILENCE_DBFS]), and whisper takes as long whatever it hears. Blocking;
+     * never on the main thread.
      */
     fun check(context: Context): SpeechCheck {
         // A model loaded only for the check is let go after it, so Settings does not leave
@@ -136,8 +154,8 @@ object SpeechModel {
         val loaded = engine(context)
         if (loaded !is Loaded.Ready) return SpeechCheck.Unavailable((loaded as Loaded.Unavailable).problem)
         try {
-            val silence = ShortArray(CHECK_SECONDS * Recognizer.SAMPLE_RATE)
-            val elapsed = when (val outcome = loaded.engine.transcribe(silence)) {
+            val quiet = quietNoise(CHECK_SECONDS * Recognizer.SAMPLE_RATE)
+            val elapsed = when (val outcome = loaded.engine.transcribe(quiet)) {
                 is Transcript.Text -> outcome.elapsedMs
                 is Transcript.Silence -> outcome.elapsedMs
                 else -> return SpeechCheck.Failed(loaded.engine.model)
@@ -164,7 +182,16 @@ object SpeechModel {
             ""
         }
 
+    /** Quiet noise at about −30 dBFS, fixed by its seed: enough to reach whisper, and never speech. */
+    private fun quietNoise(count: Int): ShortArray {
+        val random = java.util.Random(CHECK_SECONDS.toLong())
+        return ShortArray(count) { (random.nextGaussian() * 1000.0).toInt().coerceIn(-32768, 32767).toShort() }
+    }
+
     const val CHECK_SECONDS = 5
+
+    /** The debug lab's model file, in the app's files directory. */
+    private const val LAB_MODEL = "lab-speech-model.bin"
 }
 
 /** What Check model found. */

@@ -1,0 +1,46 @@
+# The voice assistant's test phrases: tools/voice-clips.sh speaks each row with eSpeak NG
+# into <id>.pcm; VoiceAudioTest and the emulator lab's assistant script read them. The ids
+# are fixed: the lab pushes clips by id.
+#
+# Columns, tab separated: id<TAB>text<TAB>expect. id is [a-z0-9-]+; text is what is said.
+# expect is what the assistant must make of whisper's transcript. Words are compared the
+# way VoiceWords normalizes them (case, accents and punctuation dropped); in messages a
+# number word and its digits are the same ("ten" and "10"). "-" is none.
+#   navigate:<what>|<road>|<town>   VoiceCommands reads Navigate with these three
+#   text:<contact>|<message>        Text: the contact (John Smith or Mom) and the message
+#   call:<contact>|<kind>           Call: the contact, and mobile, home, work or -
+#   reply:<message>                 Reply: the words after the command word
+#   media:<action>                  Media: play, pause, next or previous
+#   play:<query>                    PlaySearch with this query
+#   cancel, unknown                 the Cancel or Unknown command
+#   yes, change                     VoiceAnswers reads Yes or Change
+#   pick:<index>                    VoiceAnswers reads Pick(index), counted from 0
+#   number:<kind>                   an answer naming exactly one number kind
+#   dictate:<message>               the whole transcript, as a message
+# The question each clip answers follows from expect: yes, change, pick and number are
+# answers, dictate is dictation, the rest are commands.
+#
+# An optional fourth column marks a known miss: the row is still run and printed, but not
+# asserted, and the column says why. Each was measured with ggml-tiny.en.bin on these
+# eSpeak clips (1 December 2026); a larger model may pass them, and the summary says so.
+# The lab uses the asserted rows beside them (nav-walmart-rockdale-town, call-mom-home).
+nav-walmart-rockdale	Navigate to the Walmart on 79 in Rockdale	navigate:Walmart|79|Rockdale	tiny.en hears eSpeak's "79" as "17" whatever the prompt, and garbles the rest with the command prompt
+nav-walmart-rockdale-town	Navigate to the Walmart in Rockdale	navigate:Walmart|-|Rockdale
+nav-walmart-round-rock	Navigate to the Walmart in Round Rock	navigate:Walmart|-|Round Rock
+nav-capitol	Take me to the Texas Capitol	navigate:Texas Capitol|-|-
+text-john	Text John, I'm on my way	text:John Smith|I'm on my way
+call-mom-mobile	Call mom on mobile	call:Mom|mobile	tiny.en writes "Call my mobile": eSpeak's "mom" before "on" is lost whatever the prompt
+call-mom-home	Call Mom at home	call:Mom|home
+reply-late	Reply I'm running late	reply:I'm running late
+media-next	Next song	media:next
+media-pause	Pause the music	media:pause
+play-taylor	Play Taylor Swift	play:Taylor Swift
+cancel	Cancel	cancel
+unknown-weather	What's the weather like	unknown
+ans-yes	Yes, send it	yes
+ans-yes-plain	Yes	yes
+ans-change	No, change it	change
+ans-second	The second one	pick:1
+ans-two	Two	pick:1
+ans-mobile	Mobile	number:mobile
+dictate-late	I'll be there in ten minutes	dictate:I'll be there in ten minutes

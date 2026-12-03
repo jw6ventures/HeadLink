@@ -140,6 +140,16 @@ object Speaker {
      */
     private val waitingText = HashMap<String, String>()
 
+    /** The voice assistant's utterance being said, told once whether it was heard in full. */
+    private var assistantDone: ((Boolean) -> Unit)? = null
+
+    /**
+     * An assistant utterance waiting for a turn prompt to finish, and its callback. Held so
+     * [stopAssistant] can drop it: a cancelled read-back must never be said afterwards.
+     */
+    private var assistantWaiting: Runnable? = null
+    private var assistantWaitingDone: ((Boolean) -> Unit)? = null
+
     /** Set by [MediaAccessService]; null while the listener is not connected. */
     @Volatile
     var textSource: NotificationTextSource? = null
@@ -234,6 +244,14 @@ object Speaker {
             it.guidanceOn = settings.voice.enabled
             // P8.3: posted, since it is called from inside whichever queue call ended it.
             it.sampleEnded = { end -> main.post { sampleOver(SampleOutcome.of(end)) } }
+            // Taken at once, not when the post runs, so an utterance cut off by the next one
+            // never answers the next one's callback.
+            it.assistantEnded = { end ->
+                assistantDone?.let { done ->
+                    assistantDone = null
+                    main.post { done(end == SpeechEnd.COMPLETED) }
+                }
+            }
         }
         ready = false
         unavailable = null
@@ -262,6 +280,12 @@ object Speaker {
         audio?.unregisterAudioDeviceCallback(devices)
         audio = null
         readingChanged()
+        // An assistant utterance still owed an answer, said or waiting, is told it was not heard.
+        dropWaitingAssistant()
+        assistantDone?.let { done ->
+            assistantDone = null
+            main.post { done(false) }
+        }
         // A sample still waiting for the engine it was bound with goes with it. One being
         // said was ended by queue.end above, and is told so by the post that queued.
         if (sampleId == null) sampleOver(SampleOutcome.STOPPED)
@@ -331,6 +355,86 @@ object Speaker {
     /** How long an announcement waits for a turn prompt to finish, and how often it looks. */
     private const val ANNOUNCE_WAIT_MS = 10_000L
     private const val ANNOUNCE_RETRY_MS = 250L
+
+    /**
+     * The voice assistant's [text], through the call rule and the gate, and [done] told on
+     * the main thread, once, whether it was said to the end. It never cuts a turn prompt
+     * off: while one is being said it waits, as [announce] does, then is said anyway.
+     * The note says what happened, never the words. Main thread.
+     */
+    fun assistant(text: String, done: (Boolean) -> Unit) {
+        // A newer utterance replaces one still waiting; the old one is told it was not heard.
+        dropWaitingAssistant()
+        assistantAfter(text, done, 0L)
+    }
+
+    private fun assistantAfter(text: String, done: (Boolean) -> Unit, waitedMs: Long) {
+        if (queue.speaking == SpeechKind.GUIDANCE && waitedMs < ANNOUNCE_WAIT_MS) {
+            val retry = Runnable {
+                assistantWaiting = null
+                assistantWaitingDone = null
+                assistantAfter(text, done, waitedMs + ANNOUNCE_RETRY_MS)
+            }
+            assistantWaiting = retry
+            assistantWaitingDone = done
+            main.postDelayed(retry, ANNOUNCE_RETRY_MS)
+            return
+        }
+        if (sampleOwnsEngine) {
+            SessionController.note("assistant not spoken (sample_playing)")
+            main.post { done(false) }
+            return
+        }
+        when (val action = queue.assistant(now(), conditions())) {
+            is SpeechAction.Speak -> {
+                // Held only once the engine took the words: a previous utterance cut off by
+                // this one is told so through assistantEnded inside say(), and must not
+                // find this callback there.
+                if (say(action, text)) {
+                    assistantDone = done
+                    SessionController.note("assistant spoke")
+                } else {
+                    SessionController.note("assistant not spoken (refused)")
+                    main.post { done(false) }
+                }
+            }
+            is SpeechAction.Skip -> {
+                SessionController.note("assistant not spoken (${action.reason.key})")
+                main.post { done(false) }
+            }
+            // The queue never answers an assistant request so; told it was not heard all the same.
+            is SpeechAction.Stop, is SpeechAction.Wait -> main.post { done(false) }
+        }
+        readingChanged()
+    }
+
+    /** An utterance still waiting behind a turn prompt is dropped, never said, and told so. */
+    private fun dropWaitingAssistant() {
+        val waiting = assistantWaiting ?: return
+        main.removeCallbacks(waiting)
+        val done = assistantWaitingDone
+        assistantWaiting = null
+        assistantWaitingDone = null
+        done?.let { main.post { it(false) } }
+    }
+
+    /**
+     * Stops the voice assistant: an utterance being said, or one still waiting behind a turn
+     * prompt, which is then never said. [assistant]'s callback hears false.
+     */
+    fun stopAssistant() {
+        dropWaitingAssistant()
+        if (queue.speaking != SpeechKind.ASSISTANT) return
+        if (queue.interrupt(SpeechEnd.STOPPED, now())) {
+            tts?.stop()
+            lingerThenAbandon()
+            releaseWaiting()
+        }
+    }
+
+    /** Whether a turn prompt is being said, for the voice assistant to wait before listening. */
+    val speakingGuidance: Boolean
+        get() = queue.speaking == SpeechKind.GUIDANCE
 
     /**
      * P10: a weather alert newly in force, from [WeatherFeed] (docs/audio-and-speech.md, "Other things spoken"):

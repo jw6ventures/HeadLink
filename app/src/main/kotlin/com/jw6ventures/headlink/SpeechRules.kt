@@ -38,6 +38,9 @@ enum class SpeechKind(val prefix: String) {
      * "Other things spoken").
      */
     ALERT("weather_alerts"),
+
+    /** The voice assistant's questions and answers, through [Speaker.assistant]. */
+    ASSISTANT("assistant"),
 }
 
 /**
@@ -52,13 +55,16 @@ enum class SpeechSkip(val key: String, val kinds: Set<SpeechKind>) {
     TOGGLE_OFF("toggle_off", setOf(SpeechKind.GUIDANCE, SpeechKind.ALERT)),
 
     /** A phone call is ringing or connected (see [SpeechQueue.guide]). */
-    IN_CALL("in_call", setOf(SpeechKind.GUIDANCE, SpeechKind.ALERT)),
+    IN_CALL("in_call", setOf(SpeechKind.GUIDANCE, SpeechKind.ALERT, SpeechKind.ASSISTANT)),
 
     /** A notification tapped while a turn prompt plays is dropped, not queued. */
     GUIDANCE_PLAYING("guidance_playing", setOf(SpeechKind.NOTIFICATION)),
 
     /** P10: a notification tapped while a weather alert is spoken is dropped the same way. */
     ALERT_PLAYING("alert_playing", setOf(SpeechKind.NOTIFICATION)),
+
+    /** A notification tapped while the voice assistant speaks is dropped the same way. */
+    ASSISTANT_PLAYING("assistant_playing", setOf(SpeechKind.NOTIFICATION)),
 
     /**
      * P10: an alert waiting its turn behind a turn prompt or another alert was still
@@ -91,6 +97,9 @@ enum class SpeechEnd(val key: String) {
 
     /** P10: a notification being read, cut off by a weather alert. */
     INTERRUPTED_BY_ALERT("interrupted_by_alert"),
+
+    /** A notification being read, cut off by the voice assistant. */
+    INTERRUPTED_BY_ASSISTANT("interrupted_by_assistant"),
 
     /** The A2DP output went away mid-utterance (a race). */
     BLUETOOTH_LOST("bluetooth_lost"),
@@ -162,13 +171,13 @@ enum class SampleOutcome(val key: String) {
             SpeechSkip.NO_FOCUS -> NO_FOCUS
             // A sample is not gated by Read aloud or the toggle, and is itself guidance.
             SpeechSkip.OFF, SpeechSkip.TOGGLE_OFF, SpeechSkip.GUIDANCE_PLAYING, SpeechSkip.ALERT_PLAYING,
-            SpeechSkip.SESSION_END -> STOPPED
+            SpeechSkip.ASSISTANT_PLAYING, SpeechSkip.SESSION_END -> STOPPED
         }
 
         /** How a sample that started came to an end, as an outcome. */
         fun of(end: SpeechEnd): SampleOutcome = when (end) {
             SpeechEnd.COMPLETED -> SPOKEN
-            SpeechEnd.INTERRUPTED_BY_GUIDANCE, SpeechEnd.INTERRUPTED_BY_ALERT -> INTERRUPTED
+            SpeechEnd.INTERRUPTED_BY_GUIDANCE, SpeechEnd.INTERRUPTED_BY_ALERT, SpeechEnd.INTERRUPTED_BY_ASSISTANT -> INTERRUPTED
             SpeechEnd.BLUETOOTH_LOST -> BLUETOOTH_LOST
             SpeechEnd.FOCUS_LOST -> FOCUS_LOST
             SpeechEnd.ERROR -> ERROR
@@ -286,6 +295,12 @@ class SpeechQueue {
      */
     var sampleEnded: ((SpeechEnd) -> Unit)? = null
 
+    /**
+     * Told how a voice assistant utterance that started ended, from inside whichever call
+     * ended it. Set by [Speaker]; it posts rather than acting here.
+     */
+    var assistantEnded: ((SpeechEnd) -> Unit)? = null
+
     /** P10: the keys of the alerts waiting their turn, the next to go first. */
     val waitingAlerts: List<String>
         get() = pendingAlerts.toList()
@@ -320,6 +335,7 @@ class SpeechQueue {
         if (!readAloud) return skip(SpeechKind.NOTIFICATION, SpeechSkip.OFF)
         if (playing?.kind == SpeechKind.GUIDANCE) return skip(SpeechKind.NOTIFICATION, SpeechSkip.GUIDANCE_PLAYING)
         if (playing?.kind == SpeechKind.ALERT) return skip(SpeechKind.NOTIFICATION, SpeechSkip.ALERT_PLAYING)
+        if (playing?.kind == SpeechKind.ASSISTANT) return skip(SpeechKind.NOTIFICATION, SpeechSkip.ASSISTANT_PLAYING)
         gate(conditions)?.let { return skip(SpeechKind.NOTIFICATION, it) }
         return speak(SpeechKind.NOTIFICATION, key, null, nowMillis)
     }
@@ -339,6 +355,20 @@ class SpeechQueue {
         if (conditions.inCall) return skip(SpeechKind.GUIDANCE, SpeechSkip.IN_CALL)
         gate(conditions)?.let { return skip(SpeechKind.GUIDANCE, it) }
         return speak(SpeechKind.GUIDANCE, null, stage, nowMillis)
+    }
+
+    /**
+     * The voice assistant has something to say: a question or an answer the driver asked
+     * for. In this order: a call (`in_call`), the gate, then speak it, cutting off a
+     * notification being read. The trip panel's voice toggle does not gate it, since the
+     * driver has just pressed the voice button. A turn prompt cuts it off as it would
+     * anything; [Speaker.assistant] waits for one being said before asking.
+     */
+    fun assistant(nowMillis: Long, conditions: SpeechConditions): SpeechAction {
+        requests[SpeechKind.ASSISTANT.ordinal]++
+        if (conditions.inCall) return skip(SpeechKind.ASSISTANT, SpeechSkip.IN_CALL)
+        gate(conditions)?.let { return skip(SpeechKind.ASSISTANT, it) }
+        return speak(SpeechKind.ASSISTANT, null, null, nowMillis)
     }
 
     /**
@@ -382,8 +412,9 @@ class SpeechQueue {
         return speak(SpeechKind.ALERT, key, null, nowMillis)
     }
 
-    /** P10: a turn prompt (a sample included) or an alert is being said. */
-    private fun alertMustWait(): Boolean = current?.kind == SpeechKind.GUIDANCE || current?.kind == SpeechKind.ALERT
+    /** P10: a turn prompt (a sample included), an alert or the voice assistant is being said. */
+    private fun alertMustWait(): Boolean =
+        current?.kind == SpeechKind.GUIDANCE || current?.kind == SpeechKind.ALERT || current?.kind == SpeechKind.ASSISTANT
 
     /** Why an alert cannot be said now: the toggle, a call, then the gate. */
     private fun alertBlocked(conditions: SpeechConditions): SpeechSkip? = when {
@@ -428,6 +459,7 @@ class SpeechQueue {
             val end = when (speak.kind) {
                 SpeechKind.GUIDANCE -> SpeechEnd.INTERRUPTED_BY_GUIDANCE
                 SpeechKind.ALERT -> SpeechEnd.INTERRUPTED_BY_ALERT
+                SpeechKind.ASSISTANT -> SpeechEnd.INTERRUPTED_BY_ASSISTANT
                 SpeechKind.NOTIFICATION -> SpeechEnd.REPLACED
             }
             ended(it, end, nowMillis)
@@ -542,6 +574,11 @@ class SpeechQueue {
         append("weather_alerts_requests=${requests[a]} weather_alerts_started=${started[a]} weather_alerts_waited=$waits")
         appendOutcomes(SpeechKind.ALERT)
         append('\n')
+        // The voice assistant, on a line of its own; counts only, never the words.
+        val v = SpeechKind.ASSISTANT.ordinal
+        append("assistant_requests=${requests[v]} assistant_started=${started[v]}")
+        appendOutcomes(SpeechKind.ASSISTANT)
+        append('\n')
         // P8.3: samples on a line of their own, so no prompt count includes one.
         append("voice_samples_requests=$sampleRequests voice_samples_started=$samplesStarted")
         append(" voice_samples_completed=$samplesCompleted")
@@ -593,6 +630,7 @@ class SpeechQueue {
             sampleEnded?.invoke(end)
         } else {
             ends[utterance.kind.ordinal][end.ordinal]++
+            if (utterance.kind == SpeechKind.ASSISTANT) assistantEnded?.invoke(end)
         }
         if (current === utterance) current = null
         lastEndMillis = nowMillis

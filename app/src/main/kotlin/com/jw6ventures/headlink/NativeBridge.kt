@@ -31,6 +31,7 @@ object NativeBridge {
     const val EVENT_AUDIO_STOP = 13
     const val EVENT_VEHICLE = 14
     const val EVENT_VIDEO_RESTART = 15
+    const val EVENT_VOICE_SESSION = 16
 
     /** [submitVideo] results; negative values are contract errors. */
     const val SUBMIT_ACCEPTED = 0

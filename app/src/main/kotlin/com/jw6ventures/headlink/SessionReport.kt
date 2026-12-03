@@ -116,6 +116,11 @@ object SessionReport {
             appendLine("[speech_input]")
             appendLine(SpeechModel.report(context).trimEnd())
             appendLine()
+            // The voice assistant: which parts are usable, then counts and outcome kinds;
+            // never a word, a name, a number or a place (spec §2.1 as amended).
+            appendLine("[voice_assistant]")
+            appendLine(VoiceAssistant.report(context).trimEnd())
+            appendLine()
             appendLine("[native_session]")
             appendLine(SessionController.nativeReport.ifEmpty { "-" }.trimEnd())
             appendLine()

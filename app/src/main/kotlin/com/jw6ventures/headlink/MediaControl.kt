@@ -7,6 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -143,6 +144,21 @@ class MediaControl(
         }
         // The button may have changed the state; publish without waiting for the tick.
         handler?.post(::publish)
+    }
+
+    /**
+     * Asks the active player to search for [query] and play it ("Play <name>" by voice).
+     * Main thread. False when there is no session to ask (no listener grant, nothing
+     * playing) or the player declares it cannot play from a search.
+     */
+    fun playFromSearch(query: String): Boolean {
+        val controller = controller() ?: return false
+        val state = controller.playbackState
+        if (state != null && state.actions and PlaybackState.ACTION_PLAY_FROM_SEARCH == 0L) return false
+        controller.transportControls.playFromSearch(query, Bundle())
+        lastAction = "play-from-search"
+        handler?.post(::publish)
+        return true
     }
 
     /**

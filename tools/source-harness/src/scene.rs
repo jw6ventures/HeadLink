@@ -557,6 +557,11 @@ pub fn run(
                     scene.layout = Layout::new(c.x, c.y, c.width, c.height);
                     stats.geometry_changes += 1;
                 }
+                // The steering-wheel voice button: the harness has no assistant, so it only
+                // says the press arrived.
+                Ok(AppEvent::VoiceSession { kind }) => {
+                    println!("scene_voice_session={}", kind.name());
+                }
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }

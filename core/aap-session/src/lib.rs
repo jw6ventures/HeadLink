@@ -44,7 +44,7 @@ use discovery::{Capabilities, VideoPreference};
 use media::MediaLink;
 use navigation::GuidanceLink;
 use now_playing::NowPlayingLink;
-use projection::{AppEvent, ProjectionConfig, ProjectionReport, ProjectionState};
+use projection::{AppEvent, ProjectionConfig, ProjectionReport, ProjectionState, VoiceSessionKind};
 use version::{Profile, Version};
 
 /// Bytes of an inbound version request kept in the report; totals are always recorded.
@@ -1347,6 +1347,11 @@ impl Session {
             r.voice_session_first_at.get_or_insert(at);
             let body = message.bytes.get(2..).unwrap_or_default();
             r.voice_session_last_body = body[..body.len().min(VOICE_SESSION_BODY_LIMIT)].to_vec();
+            // A press for the app while projecting; nothing is sent in reply.
+            if self.projection.is_some() {
+                let kind = VoiceSessionKind::from_body(body);
+                self.push_app_event(AppEvent::VoiceSession { kind });
+            }
         }
         if self.report.unhandled.len() < UNHANDLED_LIMIT {
             let body = if self.config.capture_unhandled {

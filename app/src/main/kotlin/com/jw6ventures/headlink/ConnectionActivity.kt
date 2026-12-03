@@ -435,6 +435,25 @@ class ConnectionActivity : Activity() {
             Speaker.labBluetooth = intent.getBooleanExtra(EXTRA_LAB_SPEECH_BLUETOOTH, false)
             SessionController.note("lab speech Bluetooth gate ${if (Speaker.labBluetooth) "overridden" else "restored"} (debug build)")
         }
+        // Voice lab: Voice input on with exactly the listed parts (`destinations,text,call,
+        // reply,media`, or empty for none) and the rest off, so the assistant scenes run
+        // without the Settings screen. Debug builds only.
+        val voiceParts = intent?.getStringExtra(EXTRA_LAB_VOICE_PARTS)
+        if (voiceParts != null && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            val wanted = voiceParts.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            VoiceInputPrefs.setEnabled(this, true)
+            VoiceInputPrefs.setDestinations(this, "destinations" in wanted)
+            VoiceInputPrefs.setTextContacts(this, "text" in wanted)
+            VoiceInputPrefs.setCallContacts(this, "call" in wanted)
+            VoiceInputPrefs.setReplyMessages(this, "reply" in wanted)
+            VoiceInputPrefs.setMedia(this, "media" in wanted)
+            val set = LAB_VOICE_PARTS.filter { it in wanted }
+            val unknown = wanted - LAB_VOICE_PARTS.toSet()
+            SessionController.note(
+                "lab voice parts: ${set.joinToString(",").ifEmpty { "none" }} (debug build)" +
+                    if (unknown.isEmpty()) "" else "; unknown ${unknown.sorted().joinToString(",")} ignored",
+            )
+        }
         // P9: live traffic's settings for the lab, pointing it at the stand-in server.
         val trafficLab = intent != null && labTraffic(intent)
         // P10: Show weather and its choices, a read now, or P10.0's capture.
@@ -463,7 +482,7 @@ class ConnectionActivity : Activity() {
         }
         val socket = intent?.getStringExtra(EXTRA_LAB_SOCKET)
         if (socket == null) {
-            if (route == null && !routesFail && favorites == null && !speechGate && !trafficLab && !weatherLab && offerLayout == null && !reportNow && !wirelessObserve) return false
+            if (route == null && !routesFail && favorites == null && !speechGate && voiceParts == null && !trafficLab && !weatherLab && offerLayout == null && !reportNow && !wirelessObserve) return false
             setIntent(Intent(this, ConnectionActivity::class.java))
             return true
         }
@@ -758,6 +777,18 @@ class ConnectionActivity : Activity() {
         }
         if (requestCode == REQUEST_MICROPHONE) {
             voiceInputCard.onMicrophoneResult(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            renderState()
+            return
+        }
+        // Voice texting and calling: Contacts with SMS, or Contacts with Phone. Refused for
+        // good, Android shows no prompt, so the operator is sent where they can still allow it.
+        if (requestCode == REQUEST_CONTACTS_SMS || requestCode == REQUEST_CONTACTS_PHONE) {
+            val refusedForGood = permissions.indices.any { i ->
+                grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED &&
+                    !shouldShowRequestPermissionRationale(permissions[i])
+            }
+            if (grantResults.isNotEmpty() && refusedForGood) openAppSettings()
+            voiceInputCard.onContactsResult()
             renderState()
             return
         }
@@ -2838,6 +2869,12 @@ class ConnectionActivity : Activity() {
             this, ui,
             requestMicrophone = { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE) },
             model = speechModelRows,
+            requestContactsSms = {
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS), REQUEST_CONTACTS_SMS)
+            },
+            requestContactsPhone = {
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), REQUEST_CONTACTS_PHONE)
+            },
         )
         routeButton = button(R.string.compute_route) { computeRoute() }
         clearRouteButton = button(R.string.clear_route) {
@@ -3457,6 +3494,9 @@ class ConnectionActivity : Activity() {
         const val EXTRA_LAB_KEYFRAME_SECONDS = "lab_keyframe_seconds"
         const val EXTRA_LAB_SETUP_FIELD = "lab_setup_field"
         const val EXTRA_LAB_SPEECH_BLUETOOTH = "lab_speech_bluetooth"
+        /** Voice lab: Voice input on with exactly these parts, a comma list from [LAB_VOICE_PARTS]. */
+        const val EXTRA_LAB_VOICE_PARTS = "lab_voice_parts"
+        private val LAB_VOICE_PARTS = listOf("destinations", "text", "call", "reply", "media")
         /** P9 lab: live traffic on or off (boolean); on also marks what it sends as seen. */
         const val EXTRA_LAB_TRAFFIC = "lab_traffic"
         /** P9 lab: the stand-in server's base URL, e.g. `http://10.0.2.2:8765`; "" for HERE. */
@@ -3507,6 +3547,8 @@ class ConnectionActivity : Activity() {
         private const val REQUEST_WIRELESS_LINK = 14
         private const val REQUEST_MICROPHONE = 15
         private const val REQUEST_SPEECH_MODEL = 16
+        private const val REQUEST_CONTACTS_SMS = 17
+        private const val REQUEST_CONTACTS_PHONE = 18
         /** This screen's hold on OsmAnd's open maps ([ObfLibrary.hold]). */
         private const val MAPS_HOLDER = "screen"
 

@@ -525,7 +525,7 @@ object WeatherDrawing {
     }
 
     /** [text] broken at spaces into at most [max] lines of [width]; the last is cut with "…". */
-    private fun wrap(paint: Paint, text: String, width: Float, max: Int): List<String> {
+    internal fun wrap(paint: Paint, text: String, width: Float, max: Int): List<String> {
         val lines = ArrayList<String>()
         var line = ""
         val words = text.split(' ').filter { it.isNotEmpty() }

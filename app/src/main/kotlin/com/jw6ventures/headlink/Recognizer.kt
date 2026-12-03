@@ -37,6 +37,13 @@ interface Recognizer : Closeable {
 
         /** Shorter than this is a tap, not an utterance. */
         const val MIN_SAMPLES = SAMPLE_RATE * 3 / 10
+
+        /**
+         * Audio whose peak stays below this is heard-nothing without asking whisper, which
+         * otherwise invents a word for silence (tiny.en says "you" for 5 s of zeros). The
+         * same floor as [UtteranceTuning.speechFloorDb], below which capture never hears speech.
+         */
+        const val SILENCE_DBFS = -50.0
     }
 }
 
@@ -127,6 +134,7 @@ class WhisperEngine private constructor(
         require(count in 0..samples.size) { "count $count outside 0..${samples.size}" }
         if (count < Recognizer.MIN_SAMPLES) return Transcript.Failed(Transcript.TOO_SHORT)
         if (count > Recognizer.MAX_SAMPLES) return Transcript.Failed(Transcript.TOO_LONG)
+        if (silent(samples, count)) return Transcript.Silence(count * 1000L / Recognizer.SAMPLE_RATE, 0)
         synchronized(lock) {
             if (handle == 0L) return Transcript.Failed(Transcript.CLOSED)
             cancelled = false
@@ -184,6 +192,13 @@ class WhisperEngine private constructor(
 
         /** Big cores only, about: whisper.cpp slows down when a thread lands on a little core. */
         fun defaultThreads(cores: Int = Runtime.getRuntime().availableProcessors()): Int = (cores / 2).coerceIn(1, 4)
+
+        /** Whether the first [count] samples never reach [Recognizer.SILENCE_DBFS]. */
+        fun silent(samples: ShortArray, count: Int): Boolean {
+            val floor = 32768.0 * Math.pow(10.0, Recognizer.SILENCE_DBFS / 20.0)
+            for (i in 0 until count) if (kotlin.math.abs(samples[i].toInt()) >= floor) return false
+            return true
+        }
     }
 }
 

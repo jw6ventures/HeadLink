@@ -6,8 +6,9 @@ package com.jw6ventures.headlink
  * Only [WhisperEngine] calls the `native*` functions; they are not thread-safe for one
  * handle, and [WhisperEngine] serialises them.
  *
- * Load the library through [loadError] only after [SpeechCpu.supported] said yes: the
- * arm64 build uses Armv8.2-A half-precision and dot-product instructions.
+ * Load the library through [loadError] only after [SpeechCpu.missing] found nothing missing:
+ * the arm64 build uses Armv8.2-A half-precision and dot-product instructions, and the
+ * x86_64 build (the emulator lab's) SSSE3, SSE4.1, SSE4.2 and POPCNT.
  */
 object WhisperNative {
     /** Null once the library is loaded; otherwise why loading failed. Loads once. */
@@ -53,22 +54,35 @@ object WhisperNative {
 }
 
 /**
- * Whether this phone's processor runs the arm64 build: it needs the `asimdhp` (FP16
- * arithmetic) and `asimddp` (dot product) features, present on every core since
- * Cortex-A55/A75. Read from `/proc/cpuinfo` before the library is loaded, so an older core
- * gets a message rather than a crash.
+ * Whether this processor runs the build packaged for its architecture, read from
+ * `/proc/cpuinfo` before the library is loaded, so an older core gets a message rather than
+ * a crash. The arm64 build needs the `asimdhp` (FP16 arithmetic) and `asimddp` (dot product)
+ * features, present on every core since Cortex-A55/A75. The x86_64 build, made only for the
+ * emulator lab, needs `ssse3`, `sse4_1`, `sse4_2` and `popcnt` (x86-64-v2): the emulator's
+ * CPU model hides AVX2 from its guest.
  */
 object SpeechCpu {
-    private val REQUIRED = listOf("asimdhp", "asimddp")
+    private val ARM64 = listOf("asimdhp", "asimddp")
+    private val X86_64 = listOf("ssse3", "sse4_1", "sse4_2", "popcnt")
 
-    /** The features of [REQUIRED] missing from every `Features` line of [cpuinfo]; empty when supported. */
-    fun missing(cpuinfo: String): List<String> {
+    /**
+     * The features [arch] (`os.arch`: `aarch64` or `x86_64`) needs that are missing from
+     * any core's feature line of [cpuinfo] (`Features` on arm64, `flags` on x86_64); empty
+     * when supported. Any other architecture has no build, so it gets a non-empty list
+     * naming it.
+     */
+    fun missing(cpuinfo: String, arch: String): List<String> {
+        val (key, required) = when (arch) {
+            "aarch64" -> "Features" to ARM64
+            "x86_64" -> "flags" to X86_64
+            else -> return listOf("arch:$arch")
+        }
         val lines = cpuinfo.lineSequence()
-            .filter { it.substringBefore(':').trim().equals("Features", ignoreCase = true) }
+            .filter { it.substringBefore(':').trim().equals(key, ignoreCase = true) }
             .map { it.substringAfter(':').trim().split(Regex("\\s+")).toSet() }
             .toList()
-        if (lines.isEmpty()) return REQUIRED
+        if (lines.isEmpty()) return required
         // Every core must have them: a thread may run on any of them.
-        return REQUIRED.filter { feature -> lines.any { feature !in it } }
+        return required.filter { feature -> lines.any { feature !in it } }
     }
 }

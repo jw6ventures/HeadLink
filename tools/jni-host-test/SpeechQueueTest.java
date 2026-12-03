@@ -39,6 +39,7 @@ public final class SpeechQueueTest {
         whatATappedNotificationSays();
         theMediaSetting();
         aSampleTakesAPromptsPathAndIsCountedApart();
+        theAssistantSpeaksBetweenReadsAndPrompts();
         System.out.println("jni-host-test: ok " + passed + " speech checks");
     }
 
@@ -316,7 +317,41 @@ public final class SpeechQueueTest {
         for (String secret : new String[] {"secret", "com.", "oaa-"}) {
             check(!report.contains(secret), "the report never carries " + secret);
         }
-        check(report.split("\n").length == 5, "five lines: notifications, prompts, P10's weather alerts, P8.3's samples, focus");
+        check(report.split("\n").length == 6,
+                "six lines: notifications, prompts, P10's weather alerts, the assistant, P8.3's samples, focus");
+    }
+
+    private static void theAssistantSpeaksBetweenReadsAndPrompts() {
+        SpeechQueue queue = new SpeechQueue();
+        final int[] endedCount = new int[1];
+        final SpeechEnd[] told = new SpeechEnd[1];
+        queue.setAssistantEnded(end -> {
+            endedCount[0]++;
+            told[0] = end;
+            return kotlin.Unit.INSTANCE;
+        });
+        SpeechAction.Speak read = speak(queue.read("a", 0, OK), "a notification being read");
+        queue.began(read, 0);
+        SpeechAction.Speak said = speak(queue.assistant(500, OK), "the assistant speaks over a read");
+        check(said.getKind() == SpeechKind.ASSISTANT && said.getKey() == null && said.getStage() == null, "assistant, no key or stage");
+        queue.began(said, 500);
+        check(queue.getSpeaking() == SpeechKind.ASSISTANT && queue.getReading() == null, "it cuts the read off");
+        check(has(queue, "notifications_read_interrupted_by_assistant=1"), "counted as interrupted by the assistant: " + queue.report());
+        skipped(queue.read("b", 600, OK), SpeechSkip.ASSISTANT_PLAYING, "a tap while it speaks is dropped");
+        check(has(queue, "notifications_read_skipped_assistant_playing=1"), "counted as assistant_playing");
+        check(queue.alert("w1", 700, OK) instanceof SpeechAction.Wait, "an alert waits behind the assistant");
+        check(queue.waiting(750, OK) == null, "and stays waiting while it speaks");
+        SpeechAction.Speak prompt = speak(queue.guide("prepare", 800, OK), "a turn prompt still speaks");
+        queue.began(prompt, 800);
+        check(has(queue, "assistant_interrupted_by_guidance=1"), "guidance cuts the assistant off: " + queue.report());
+        check(endedCount[0] == 1 && told[0] == SpeechEnd.INTERRUPTED_BY_GUIDANCE, "and its end is told once");
+        check(!queue.finished(said.getId(), SpeechEnd.STOPPED, 900) && endedCount[0] == 1, "the engine's late onStop tells nothing more");
+        check(has(queue, "assistant_requests=1") && has(queue, "assistant_started=1"), "counted: " + queue.report());
+
+        SpeechQueue calling = new SpeechQueue();
+        skipped(calling.assistant(0, IN_CALL), SpeechSkip.IN_CALL, "no assistant speech during a call");
+        check(has(calling, "assistant_skipped_in_call=1") && has(calling, "assistant_requests=1")
+                && has(calling, "assistant_started=0"), "counted as in_call: " + calling.report());
     }
 
     private static DashNotification row(String title, String text) {

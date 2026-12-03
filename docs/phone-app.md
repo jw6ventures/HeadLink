@@ -430,16 +430,21 @@ The OsmAnd maps card moved to the Maps tab in 0.12; see [OsmAnd maps](#osmand-ma
 | --- | --- | --- |
 | While speaking | Pause media | Lower volume is the other choice. Covers read-aloud, turn prompts and weather alerts. |
 
-**Voice input** (`VoiceInputCard`, with `SpeechModelRows`; spec §2.1 as amended 11 November 2026)
+**Voice input (experimental)** (`VoiceInputCard`, with `SpeechModelRows`; spec §2.1 as amended 11 and 30 November 2026)
 
-One card: the switch (off by default; turning it on asks for Microphone), then the speech
-model rows, then **Test car microphone**. The model and test rows show only while the
-switch is on. The microphone is described in [audio and speech](audio-and-speech.md#voice-input-the-cars-microphone).
+One card, marked experimental in its title, its caption and its switch: voice input has
+been tested only in the emulator lab with synthetic speech, not yet in a car. The switch
+(off by default; turning it on asks for Microphone), then the speech model rows, **Test
+car microphone**, and one switch per voice part (destinations, texting, calling, replies,
+media), each off by default with a line under it saying what it still needs. The rows
+below the switch show only while it is on. The microphone is described in
+[audio and speech](audio-and-speech.md#voice-input-the-cars-microphone), the assistant
+in [the voice assistant](audio-and-speech.md#the-voice-assistant).
 
 | Control | Default | Effect |
 | --- | --- | --- |
 | Choose speech model | none | A read grant on one file, a whisper.cpp model in ggml format, picked with the system file picker and read in place. Kept apart from the maps folder grant. The card names the format and nothing about where to get one. |
-| Check model | — | Loads the model and recognises 5 s of silence, then says the model's size, whether it is English-only, the load time and the 5 s time. A model loaded only for the check is let go after it. Says why when it can't: no file, unreadable, not a usable model (including all-F32 ones), a processor without Armv8.2 FP16 and dot product, or the library missing |
+| Check model | — | Loads the model and recognises 5 s of quiet noise, then says the model's size, whether it is English-only, the load time and the 5 s time. A model loaded only for the check is let go after it. Says why when it can't: no file, unreadable, not a usable model (including all-F32 ones), a processor without Armv8.2 FP16 and dot product, or the library missing |
 | Remove model | — | Gives up the grant and frees a loaded model |
 
 See [audio and speech](audio-and-speech.md#speech-recognition). **Verified:** host tests
@@ -598,8 +603,9 @@ spec.md §5.2 and `app/src/main/AndroidManifest.xml`.
 | Android's companion-device dialog | Turning on **Link the car for wireless** | No wake-up when the car connects |
 | Android's Wi-Fi network approval | The first wireless connection to a car's Wi-Fi ([connecting.md](connecting.md)) | No wireless |
 | Breezy Weather's `READ_PROVIDER` | Turning on **Show weather**, or Grant | The weather item shows a dash |
-| Microphone (`RECORD_AUDIO`), voice input (so far only its car microphone test) | Turning on **Voice input**, or **Test car microphone** while it is not granted | No voice input |
-| Contacts (`READ_CONTACTS`) and SMS (`SEND_SMS`), voice input, not built yet | Turning on **Text a contact by voice** | Replies and destinations by voice still work; texting a contact by name does not |
+| Microphone (`RECORD_AUDIO`), voice input (experimental) | Turning on **Voice input**, or **Test car microphone** while it is not granted | No voice input |
+| Contacts (`READ_CONTACTS`) and SMS (`SEND_SMS`), voice input (experimental) | Turning on **Text a contact by voice** | Without them, texting a contact by name can't be used; replies and destinations by voice still work |
+| Contacts (`READ_CONTACTS`) and Phone (`CALL_PHONE`), voice input (experimental) | Turning on **Call a contact by voice** | Without them, calling a contact by name can't be used; the rest of voice input still works |
 | `MANAGE_ONGOING_CALLS` app-op | Never prompted. Run once from a computer: `adb shell appops set --user 0 com.jw6ventures.headlink MANAGE_ONGOING_CALLS allow` (`CallControl.GRANT_COMMAND`, shown under Call controls) | Calls fall back to the dialer's notification: answer, decline and hang up, but no mute or keypad |
 
 About `MANAGE_ONGOING_CALLS`:

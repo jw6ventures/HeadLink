@@ -14,6 +14,8 @@ import com.jw6ventures.headlink.NotificationFacts;
 import com.jw6ventures.headlink.NotificationFeed;
 import com.jw6ventures.headlink.NotificationRules;
 import com.jw6ventures.headlink.NotificationVerdict;
+import com.jw6ventures.headlink.NotificationReply;
+import com.jw6ventures.headlink.Repliable;
 
 public final class NotificationFeedTest {
     private static int passed;
@@ -27,6 +29,7 @@ public final class NotificationFeedTest {
         offReadsNothing();
         newestFirstAndBounded();
         updatesAndRemovals();
+        repliesAreHeldOnlyWhenWanted();
         pauseAndExclusions();
         theReportHoldsNoContent();
         System.out.println("jni-host-test: ok " + passed + " notification feed checks");
@@ -138,6 +141,42 @@ public final class NotificationFeedTest {
         shade.add(facts("z", "com.mail", 30));
         FEED.replaceAll(shade);
         check(keys().equals(List.of("z", "x")), "a re-read keeps what passes, newest first: " + keys());
+        FEED.setEnabled(false);
+    }
+
+    private static void repliesAreHeldOnlyWhenWanted() {
+        FEED.clear();
+        FEED.setEnabled(true);
+        FEED.setRepliesWanted(false);
+        NotificationReply ok = text -> true;
+        FEED.posted(facts("a", "com.chat", 100));
+        FEED.offerReply("a", ok);
+        check(FEED.replyable().isEmpty() && FEED.reply("a", 1L) == null, "an offer is ignored unless replies are wanted");
+        FEED.setRepliesWanted(true);
+        FEED.posted(facts("b", "com.chat", 200));
+        FEED.offerReply("a", ok);
+        FEED.offerReply("b", ok);
+        FEED.offerReply("gone", ok);
+        List<Repliable> r = FEED.replyable();
+        check(r.size() == 2 && r.get(0).getKey().equals("b") && r.get(1).getKey().equals("a"),
+            "replyable rows newest first: " + r.size());
+        check(r.get(0).getSender().equals("Alice"), "named by the row's title");
+        long aRevision = r.get(1).getRevision();
+        check(FEED.reply("a", aRevision) == ok, "the offer confirmed is the one used");
+        check(FEED.reply("a", aRevision + 100) == null, "another revision is refused");
+        NotificationReply updated = text -> true;
+        FEED.offerReply("a", updated);
+        check(FEED.reply("a", aRevision) == null, "an action offered again since the confirmation is refused");
+        check(FEED.replyable().get(1).getRevision() != aRevision, "the new offer has a new revision");
+        long bRevision = r.get(0).getRevision();
+        FEED.removed("b");
+        check(FEED.reply("b", bRevision) == null && FEED.replyable().size() == 1, "removal drops its reply");
+        FEED.offerReply("a", null);
+        check(FEED.replyable().isEmpty(), "a null offer drops the reply");
+        FEED.offerReply("a", ok);
+        long again = FEED.replyable().get(0).getRevision();
+        FEED.setRepliesWanted(false);
+        check(FEED.reply("a", again) == null, "no longer wanted drops every reply");
         FEED.setEnabled(false);
     }
 

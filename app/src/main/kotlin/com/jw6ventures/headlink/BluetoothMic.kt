@@ -3,6 +3,7 @@ package com.jw6ventures.headlink
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -14,6 +15,8 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.io.File
+import java.io.IOException
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -30,7 +33,8 @@ import kotlin.math.sqrt
  * audio anywhere, and the report keeps counts, durations, levels and outcomes only.
  *
  * Everything below the Android glue ([BluetoothMic]) is pure Kotlin and host-tested
- * (MicCaptureTest). Whether a given phone and car open the route, and how long it takes,
+ * (MicCaptureTest), as is [MicLabClip], a debug build's stand-in for the car's microphone
+ * in the emulator lab. Whether a given phone and car open the route, and how long it takes,
  * only a car can say (docs/audio-and-speech.md, "Voice input: the car's microphone").
  */
 
@@ -134,6 +138,9 @@ object MicRules {
 
     const val SOURCE_RECOGNITION = "voice_recognition"
     const val SOURCE_COMMUNICATION = "voice_communication"
+
+    /** The source a debug build's lab clip ([MicLabClip]) reports in place of a platform one. */
+    const val SOURCE_LAB = "lab_clip"
 
     /** Wait for the link this long before also switching the phone to call mode. */
     const val ROUTE_PLAIN_MS = 1_500L
@@ -274,10 +281,15 @@ class MicTally {
         private set
     var lastSource = "-"
         private set
+    var labClips = 0
+        private set
 
+    /** Counts [result]; [labClip] when it came from a debug build's lab clip ([MicLabClip]). */
+    @JvmOverloads
     @Synchronized
-    fun record(result: MicResult) {
+    fun record(result: MicResult, labClip: Boolean = false) {
         captures++
+        if (labClip) labClips++
         val stats = when (result) {
             is MicResult.Heard -> {
                 bump(result.end.name.lowercase())
@@ -310,6 +322,80 @@ class MicTally {
         appendLine("mic_call_mode_needed=$callModeNeeded")
         appendLine("mic_source_last=$lastSource")
         appendLine("mic_heard_ms_total=$heardMs")
+        appendLine("mic_lab_clips=$labClips")
+    }
+}
+
+/**
+ * The emulator lab's microphone (debug builds only): a recorded clip played through the
+ * same end-of-speech logic as the car's microphone, so the lab can speak to the assistant
+ * where there is no car. [BluetoothMic] takes the clip from `files/lab-voice/` and paces it
+ * in real time; this part is pure and host-tested (MicCaptureTest).
+ */
+object MicLabClip {
+    /** The queue directory under the app's files directory; the first `*.pcm` by name plays next. */
+    const val DIR = "lab-voice"
+
+    /** A clip file's samples: raw signed 16-bit little-endian, mono, 16 kHz. An odd last byte is dropped. */
+    fun samples(pcm: ByteArray): ShortArray {
+        val out = ShortArray(pcm.size / 2)
+        for (i in out.indices) {
+            out[i] = ((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)).toShort()
+        }
+        return out
+    }
+
+    /**
+     * Feeds [samples] 20 ms frame by frame through a real [UtteranceDetector], as capture
+     * feeds the recorder's frames, and stops where it ends the utterance, at the 30 s cap,
+     * or at the clip's end ([MicEnd.FINISHED]). [next] is called before each frame with its
+     * index, to pace it; returning false stops there, as a released button does
+     * ([MicEnd.FINISHED]). The clip is cut where listening stopped, and empty for
+     * [MicEnd.NO_SPEECH]; the stats have a 0 ms route and [MicRules.SOURCE_LAB].
+     */
+    fun play(samples: ShortArray, tuning: UtteranceTuning, next: (frame: Int) -> Boolean): MicResult.Heard {
+        val detector = UtteranceDetector(tuning)
+        var count = 0
+        var frame = 0
+        var peak = MicRules.SILENCE_DB
+        var firstSound = -1L
+        var end: MicEnd? = null
+        while (end == null) {
+            if (count >= samples.size) {
+                end = MicEnd.FINISHED
+                break
+            }
+            if (count >= MicRules.MAX_SAMPLES) {
+                end = MicEnd.MAX_LENGTH
+                break
+            }
+            if (!next(frame)) {
+                end = MicEnd.FINISHED
+                break
+            }
+            val read = minOf(MicRules.FRAME_SAMPLES, samples.size - count, MicRules.MAX_SAMPLES - count)
+            val level = MicRules.dbfs(samples, count, read)
+            peak = max(peak, MicRules.peakDbfs(samples, count, read))
+            if (firstSound < 0 && level > MicRules.SILENCE_DB) firstSound = count * 1000L / MicRules.SAMPLE_RATE
+            count += read
+            frame++
+            end = detector.feed(level)
+        }
+        val clip = VoiceClip(samples.copyOf(if (end == MicEnd.NO_SPEECH) 0 else count))
+        return MicResult.Heard(
+            clip,
+            end ?: MicEnd.FINISHED,
+            MicStats(
+                routeMs = 0,
+                neededCallMode = false,
+                source = MicRules.SOURCE_LAB,
+                heardMs = clip.durationMs,
+                speechMs = detector.speechFrames * MicRules.FRAME_MS,
+                firstSoundMs = firstSound,
+                peakDbfs = peak,
+                noiseDbfs = if (detector.noiseDb.isNaN()) MicRules.SILENCE_DB else detector.noiseDb,
+            ),
+        )
     }
 }
 
@@ -328,6 +414,9 @@ class MicTally {
  *
  * Holds transient exclusive audio focus while listening, so music pauses and nothing else
  * talks over the driver; Speaker treats the call mode as a call and stays quiet meanwhile.
+ *
+ * A debug build with a clip queued in `files/lab-voice/` plays it instead of opening the
+ * car's link ([MicLabClip]); with none queued, capture goes the real way.
  */
 object BluetoothMic {
     val tally = MicTally()
@@ -352,9 +441,16 @@ object BluetoothMic {
 
     /**
      * Starts listening on its own thread and calls [onResult] once, on the main thread.
+     * [onListening] is called once, on the main thread, when audio from the car's
+     * microphone first flows, so a screen can switch from "getting ready" to "listening".
      * Returns null, after calling [onResult] with [MicFailure.BUSY], if a capture is already running.
      */
-    fun start(context: Context, tuning: UtteranceTuning = UtteranceTuning(), onResult: (MicResult) -> Unit): Capture? {
+    fun start(
+        context: Context,
+        tuning: UtteranceTuning = UtteranceTuning(),
+        onListening: () -> Unit = {},
+        onResult: (MicResult) -> Unit,
+    ): Capture? {
         val app = context.applicationContext
         val main = Handler(Looper.getMainLooper())
         val capture = Capture()
@@ -367,19 +463,64 @@ object BluetoothMic {
             current = capture
         }
         Thread({
+            var labClip = false
             val result = try {
-                run(app, capture, tuning)
+                val clip = takeLabClip(app)
+                if (clip != null) {
+                    labClip = true
+                    SessionController.note("voice mic: lab clip")
+                    playLabClip(clip, capture, tuning) { main.post { onListening() } }
+                } else {
+                    run(app, capture, tuning) { main.post { onListening() } }
+                }
             } catch (e: RuntimeException) {
                 SessionController.note("voice mic: recorder failed (${e.javaClass.simpleName})")
                 MicResult.Failed(MicFailure.RECORDER_FAILED, null)
             } finally {
                 synchronized(this) { current = null }
             }
-            tally.record(result)
+            tally.record(result, labClip)
             SessionController.note("voice mic: ${describe(result)}")
             main.post { onResult(result) }
         }, "voice-mic").start()
         return capture
+    }
+
+    /**
+     * Debug builds only: the first `*.pcm` by name in `files/lab-voice/`, read and deleted,
+     * or null when none is queued (or it cannot be read), so capture goes the real way.
+     */
+    private fun takeLabClip(context: Context): ShortArray? {
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        val file = File(context.filesDir, MicLabClip.DIR)
+            .listFiles { f -> f.isFile && f.name.endsWith(".pcm") }
+            ?.minByOrNull { it.name }
+            ?: return null
+        return try {
+            val bytes = file.readBytes()
+            file.delete()
+            MicLabClip.samples(bytes)
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    /** Plays a lab clip in real time, one 20 ms frame at a time, honouring finish and cancel. */
+    private fun playLabClip(samples: ShortArray, capture: Capture, tuning: UtteranceTuning, listening: () -> Unit): MicResult {
+        listening()
+        val started = SystemClock.elapsedRealtime()
+        return try {
+            val heard = MicLabClip.play(samples, tuning) { frame ->
+                // A frame is there once its 20 ms have passed, as from a recorder.
+                val wait = started + (frame + 1) * MicRules.FRAME_MS - SystemClock.elapsedRealtime()
+                if (wait > 0) Thread.sleep(wait)
+                !capture.cancelled && !capture.finishing
+            }
+            if (capture.cancelled) MicResult.Failed(MicFailure.CANCELLED, null) else heard
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            MicResult.Failed(MicFailure.CANCELLED, null)
+        }
     }
 
     /** Whether a car hands-free microphone is connected now. Cheap; for greying out a button. */
@@ -400,7 +541,7 @@ object BluetoothMic {
     }
 
     @SuppressLint("MissingPermission")
-    private fun run(context: Context, capture: Capture, tuning: UtteranceTuning): MicResult {
+    private fun run(context: Context, capture: Capture, tuning: UtteranceTuning, listening: () -> Unit): MicResult {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return MicResult.Failed(MicFailure.NO_PERMISSION, null)
         }
@@ -442,7 +583,7 @@ object BluetoothMic {
             val routeMs = SystemClock.elapsedRealtime() - pressed
             var lastFailure = MicFailure.NOT_BLUETOOTH
             for (source in MicRules.SOURCES) {
-                val outcome = record(audio, capture, tuning, source, routeMs, changedMode)
+                val outcome = record(audio, capture, tuning, source, routeMs, changedMode, listening)
                 if (outcome is MicResult.Failed && outcome.failure == MicFailure.NOT_BLUETOOTH) {
                     lastFailure = outcome.failure
                     continue
@@ -473,6 +614,7 @@ object BluetoothMic {
         source: String,
         routeMs: Long,
         callMode: Boolean,
+        listening: () -> Unit,
     ): MicResult {
         val platformSource = when (source) {
             MicRules.SOURCE_RECOGNITION -> MediaRecorder.AudioSource.VOICE_RECOGNITION
@@ -537,6 +679,7 @@ object BluetoothMic {
                             stats(routeMs, callMode, source),
                         )
                     }
+                    if (!checked) listening()
                     checked = true
                     sinceCheck = 0
                 }

@@ -64,11 +64,10 @@ permission at that point, and you can withdraw it at any time in Android's setti
 
 ## Voice input
 
-Voice input is being built and is not finished. So far, Settings > Voice input can be
-turned on to test the car's microphone: it asks for the Microphone permission, listens
-once through the car when you tap Test car microphone, shows how long and how loudly it
-heard you, and then drops the audio. When the rest ships, it works as described here. It
-is off by default, and each part asks for its permission only when you turn that part on.
+All five parts of voice input are available: saying a destination, texting a contact,
+calling a contact, replying to messages, and media control. Voice input is off by
+default, each part is turned on on its own in Settings > Voice input and is off by
+default too, and each part asks for its permission only when you turn that part on.
 
 - **Microphone.** HeadLink listens only after you press the voice button, through your
   car's hands-free microphone over Bluetooth. Speech is turned into text on the phone,
@@ -83,6 +82,11 @@ is off by default, and each part asks for its permission only when you turn that
 - **Replies.** With notification access, HeadLink can send a reply you have confirmed
   through a message notification's own reply button, in apps such as QUIK SMS and
   Element. It does not sign in to any messaging service.
+- **Calls.** With the Contacts and Phone permissions, HeadLink places one call to the
+  contact you name, after saying "Calling" and their name; tapping Cancel on the car's
+  screen while it speaks stops the call. Nothing about the call is kept by HeadLink.
+- **Media.** Play, pause, next and previous need no permission. Playing something by name
+  asks the playing app to search for it, which uses notification access.
 
 What you said, and the text of your messages, is never saved by HeadLink or put in a
 diagnostic report.

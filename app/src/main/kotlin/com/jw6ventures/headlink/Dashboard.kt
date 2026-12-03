@@ -43,6 +43,21 @@ enum class HomeAssistantState { IDLE, SENDING, OK, FAILED }
 /** The Home Assistant bubble on this frame: whether a finger is on it, and [state]. */
 data class HomeAssistantButton(val pressed: Boolean, val state: HomeAssistantState)
 
+/** The voice assistant's mic bubble on this frame: whether a finger is on it, and whether a conversation is open. */
+data class VoiceButton(val pressed: Boolean, val active: Boolean)
+
+/**
+ * The voice assistant's conversation panel on this frame: what it shows, the row a finger
+ * is on (-1 for none), and the button a finger is on ("primary" or "cancel"), or null.
+ */
+data class VoicePanelView(val content: VoicePanelContent, val pressedRow: Int, val pressedButton: String?)
+
+/**
+ * One of the panel's numbered pins on this frame: its index in [VoicePanelContent.pins],
+ * where its bubble goes, its number, and whether a finger is on it.
+ */
+data class VoicePinView(val index: Int, val box: Box, val label: String, val pressed: Boolean)
+
 /**
  * How the turn card divides while a faster way round is offered (P9.6). The choice was left
  * to lab renders at the truck's pane size, so both are built.
@@ -322,6 +337,15 @@ class DashboardLayout @JvmOverloads constructor(
     fun headerTextRight(weather: Boolean, homeAssistant: Boolean): Int =
         if (homeAssistant && homeAssistantInHeader) headerHomeAssistant(weather).x - margin else headerTextRight(weather)
 
+    /**
+     * The voice assistant's mic bubble (spec §2.1 as amended 30 November 2026): a bubble
+     * like the others, at the top of the bottom-left stack, a margin above the compass.
+     * Not along the pane's bottom edge beside recentre or the Home Assistant bubble: at
+     * Ford's 726x480 a third bubble there reaches the traffic credit (DashboardVoiceTest).
+     * Gas, Food and Shop stop a margin above it ([poiColumnFits]).
+     */
+    val voiceBubble: Box = mapBubble(MAP_ACTIONS.size)
+
     /** Whether a point is on the weather item. It cannot reach Ⓟ: a margin lies between them. */
     fun hitHeaderWeather(px: Int, py: Int): Boolean = headerWeather.contains(px, py)
 
@@ -523,6 +547,57 @@ class DashboardLayout @JvmOverloads constructor(
     /** The keypad key under a point, as an index into [FlexRules.KEYPAD_KEYS], or -1. */
     fun hitKeypadKey(px: Int, py: Int): Int =
         FlexRules.KEYPAD_KEYS.indices.firstOrNull { keypadKey(it).contains(px, py) } ?: -1
+
+    // --- The voice assistant's conversation panel -------------------------------------
+
+    /**
+     * The voice assistant's conversation panel: over the same half as the keypad, so the
+     * map and the numbered pins on it stay in view beside the pick list.
+     */
+    val voicePanel: Box get() = keypad
+
+    /** The panel's title, across its top. */
+    val voicePanelTitle: Box =
+        Box(keypad.x + margin, keypad.y + margin, maxOf(0, keypad.width - 2 * margin), keypad.height / 8)
+
+    /** "Listening…" and the like, under the title. */
+    val voicePanelStatus: Box =
+        Box(voicePanelTitle.x, voicePanelTitle.bottom, voicePanelTitle.width, keypad.height / 14)
+
+    /**
+     * The panel's buttons across its bottom, in [VOICE_PANEL_ACTIONS] order: index 0 the
+     * primary (Send, Go, Done), 1 Cancel. Each half the panel and a map bubble tall, or a
+     * sixth of the panel if that is less.
+     */
+    fun voicePanelButton(index: Int): Box {
+        val panel = voicePanel
+        val h = minOf(bubbleSize, panel.height / 6)
+        val w = maxOf(0, (panel.width - 3 * margin) / 2)
+        return Box(panel.x + margin + index * (w + margin), panel.bottom - margin - h, w, h)
+    }
+
+    /** Where the message or the pick list goes: between the status line and the buttons. */
+    val voicePanelBody: Box = run {
+        val top = voicePanelStatus.bottom + margin
+        Box(voicePanelTitle.x, top, voicePanelTitle.width, maxOf(0, voicePanelButton(0).y - margin - top))
+    }
+
+    /** Row [index] of [count] in the pick list: the body shared equally among at most five. */
+    fun voicePanelRow(index: Int, count: Int): Box {
+        val h = voicePanelBody.height / count.coerceIn(1, VOICE_PANEL_ROWS)
+        return Box(voicePanelBody.x, voicePanelBody.y + index * h, voicePanelBody.width, h)
+    }
+
+    /** The panel button at a point, of [VOICE_PANEL_ACTIONS], or null. */
+    fun hitVoicePanelButton(px: Int, py: Int): String? =
+        VOICE_PANEL_ACTIONS.indices.firstOrNull { voicePanelButton(it).contains(px, py) }?.let { VOICE_PANEL_ACTIONS[it] }
+
+    /** The pick-list row at a point of [count], or -1. */
+    fun hitVoicePanelRow(px: Int, py: Int, count: Int): Int =
+        (0 until minOf(count, VOICE_PANEL_ROWS)).firstOrNull { voicePanelRow(it, count).contains(px, py) } ?: -1
+
+    /** A numbered voice pin centred on ([x], [y]): the same bubble as a live alternative's. */
+    fun voicePin(x: Int, y: Int): Box = alternativeBubble(x, y)
 
     /**
      * The three transport buttons across the lower part of the media pane, right of the
@@ -891,14 +966,15 @@ class DashboardLayout @JvmOverloads constructor(
         }
 
     /**
-     * Whether the column fits between [top] and the compass bubble with a margin to spare.
-     * Under the stacked divided card at 1080p it does not, and the three sit side by side
-     * from the left edge instead, still under the card.
+     * Whether the column fits between [top] and the voice assistant's mic bubble, at the top
+     * of the bottom-left stack, with a margin to spare. Under a card at 800x480 and 1080p it
+     * does not, and the three sit side by side from the left edge instead, still under the card.
      */
     private fun poiColumnFits(top: Int): Boolean {
         val n = PoiRules.ORDER.size
         val bottom = top + n * bubbleSize + (n - 1) * margin
-        return bottom + margin <= mapBubble(MAP_ACTIONS.size - 1).y
+        // [voiceBubble]'s top, computed here so the order the layout's vals are built in never matters.
+        return bottom + margin <= mapBubble(MAP_ACTIONS.size).y
     }
 
     /** The button at a point with the column at [top], or null. Square targets, a margin apart. */
@@ -1024,6 +1100,12 @@ class DashboardLayout @JvmOverloads constructor(
 
         /** P11.5: the POI card's buttons, left to right: Go (or Add stop), then Close. */
         val POI_CARD_ACTIONS = listOf("primary", "close")
+
+        /** The voice panel's buttons, left to right: the primary (Send, Go, Done), then Cancel. */
+        val VOICE_PANEL_ACTIONS = listOf("primary", "cancel")
+
+        /** The most rows the voice panel's pick list shows. */
+        const val VOICE_PANEL_ROWS = 5
 
         /** The longest traffic credit (P9.3), which its box is sized for; [TrafficDisplay.LONGEST_ATTRIBUTION]. */
         const val TRAFFIC_ATTRIBUTION = TrafficDisplay.LONGEST_ATTRIBUTION
@@ -1286,6 +1368,8 @@ data class DashboardChoices @JvmOverloads constructor(
      * every test and lab run was written against.
      */
     val adaptiveZoom: AdaptiveZoomSettings = AdaptiveZoomSettings.OFF,
+    /** The voice assistant's mic bubble, shown while Voice input is on. */
+    val voiceInput: Boolean = false,
 )
 
 /**
@@ -1499,6 +1583,12 @@ class Dashboard @JvmOverloads constructor(
         val poiCard: PoiCardView? = null,
         /** The Home Assistant bubble; null while it is not shown. */
         val homeAssistant: HomeAssistantButton? = null,
+        /** The voice assistant's mic bubble; null while voice input is off. */
+        val voiceButton: VoiceButton? = null,
+        /** The voice assistant's conversation panel, while one is open. Its words are drawn, never logged. */
+        val voicePanel: VoicePanelView? = null,
+        /** The panel's numbered pins where the map puts them now; one off the pane is left out. */
+        val voicePins: List<VoicePinView> = emptyList(),
     ) {
         /** Leaves out everything drawn from the phone's own data, in case a snapshot is ever printed. */
         override fun toString(): String = "Snapshot(frame=$frame flex=${flex.key} keypad=$keypadOpen)"
@@ -1730,6 +1820,30 @@ class Dashboard @JvmOverloads constructor(
     private var homeAssistantPresses = 0L
     private var homeAssistantOk = 0L
     private var homeAssistantFailed = 0L
+
+    // The voice assistant (spec §2.1 as amended 30 November 2026): the mic bubble, the
+    // conversation panel over the keypad's half and its numbered pins on the map. Taps queue
+    // here for the service. Named voiceInput* where P8.2's voice toggle already has voice*.
+    private var voiceInputOn = choices.voiceInput
+    private var pressedVoiceInput = false
+    private var voiceInputRequested = false
+    private var voiceContent: VoicePanelContent? = null
+
+    /** Whether the finger on the glass came down on the open panel, which then owns it. */
+    private var voiceGesture = false
+    private var pressedVoiceRow = -1
+    private var pressedVoiceButton: String? = null
+    private var pressedVoicePin = -1
+
+    /** Whether the map is framed on the panel's pins, and so goes back when they go. */
+    private var voiceFitted = false
+    private var voiceAction: VoicePanelAction? = null
+    private var voiceInputPresses = 0L
+    private var voicePanelTaps = 0L
+    private var voicePinTaps = 0L
+
+    /** The most numbered voice pins drawn on the map pane in one frame, for the report. */
+    private var voicePinsMax = 0
 
     // P10: weather (docs/dashboard.md, "Weather"). What the feed last read, held for drawing only;
     // the report counts how the item and the views were used, never what they said.
@@ -2151,6 +2265,18 @@ class Dashboard @JvmOverloads constructor(
     private fun hitAlternative(px: Int, py: Int): Long? =
         alternativeBubbles().lastOrNull { it.box.contains(px, py) }?.id
 
+    /** Each voice pin's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
+    private fun voicePins(): List<VoicePinView> =
+        voiceContent?.pins.orEmpty().mapIndexedNotNull { i, pin ->
+            mapControl.marker(layout.map, pin.latitude to pin.longitude)?.let { (x, y) ->
+                VoicePinView(i, layout.voicePin(x, y), pin.label, i == pressedVoicePin)
+            }
+        }
+
+    /** The voice pin at a point, the last drawn (topmost) first, as its index, or -1. */
+    private fun hitVoicePin(px: Int, py: Int): Int =
+        voicePins().lastOrNull { it.box.contains(px, py) }?.index ?: -1
+
     /** Whether a point is on the turn card, or on the divided card while an offer is up. */
     private fun onCard(px: Int, py: Int): Boolean =
         (turnCard() != null && layout.turnCard.contains(px, py)) || (shownOffer() != null && layout.offerCard.contains(px, py))
@@ -2232,6 +2358,46 @@ class Dashboard @JvmOverloads constructor(
         homeAssistantState = if (ok) HomeAssistantState.OK else HomeAssistantState.FAILED
         homeAssistantUntil = nowMillis + HOME_ASSISTANT_RESULT_MS
     }
+
+    /** The voice assistant's mic bubble shown or hidden mid-session. */
+    @Synchronized
+    fun voiceShown(on: Boolean) {
+        voiceInputOn = on
+        if (!on) pressedVoiceInput = false
+    }
+
+    /**
+     * What the voice assistant's panel shows, or null to close it. Any press on the old
+     * content is forgotten. New pins frame the map on them alone, without the vehicle, so a
+     * town far away is shown on its own, whatever the camera was doing: the driver has just
+     * asked. [MapControl.fit] never zooms in, so one pin, or pins close together, only
+     * re-centre it. When the pins go, the map goes back as [closeRoutes] puts it back.
+     */
+    @Synchronized
+    fun voicePanel(content: VoicePanelContent?) {
+        val before = voiceContent?.pins.orEmpty()
+        voiceContent = content
+        pressedVoiceRow = -1
+        pressedVoiceButton = null
+        pressedVoicePin = -1
+        val pins = content?.pins.orEmpty()
+        if (pins.isNotEmpty() && pins != before) {
+            val lats = DoubleArray(pins.size) { pins[it].latitude }
+            val lons = DoubleArray(pins.size) { pins[it].longitude }
+            voiceFitted = mapControl.fit(listOf(lats), listOf(lons), layout.map, layout.routesView) || voiceFitted
+        } else if (pins.isEmpty() && voiceFitted) {
+            voiceFitted = false
+            if (routesOpen || shownOffer() != null) overview() else mapControl.unfit()
+        }
+    }
+
+    /** Whether the mic bubble was pressed since the last call, once. The caller starts or steps the conversation. */
+    @Synchronized
+    fun takeVoicePress(): Boolean = voiceInputRequested.also { voiceInputRequested = false }
+
+    /** A tap on the voice panel or one of its pins since the last call, once, or null. */
+    @Synchronized
+    fun takeVoicePanelAction(): VoicePanelAction? = voiceAction.also { voiceAction = null }
 
     /**
      * How a Resume ended (P7.5). A played one simply stops being pending: the pane turns
@@ -2489,12 +2655,18 @@ class Dashboard @JvmOverloads constructor(
             keypadTouch(action, px, py)
             return null
         }
+        // The voice panel claims a finger that comes down on it the same way.
+        if (voiceGesture || (voiceContent != null && action == "down" && layout.voicePanel.contains(px, py))) {
+            voicePanelTouch(action, px, py)
+            return null
+        }
         var dispatch: String? = null
         when (action) {
             "down", "pointer-down" -> {
                 val idle = mediaIdle()
-                // A second finger landing on the open keypad is not on what it covers.
-                val covered = keypadOpen && layout.keypad.contains(px, py)
+                // A second finger landing on the open keypad, or the voice panel over the same
+                // half, is not on what it covers.
+                val covered = (keypadOpen || voiceContent != null) && layout.keypad.contains(px, py)
                 pressedTile = if (covered) -1 else layout.hitTile(px, py)
                 // The transport buttons are not drawn while the pane lists players, so
                 // they are not targets either; the rows are.
@@ -2517,14 +2689,20 @@ class Dashboard @JvmOverloads constructor(
                     // The Home Assistant bubble, as the other bubbles are: never a pan.
                     val onHomeAssistant = homeAssistantOn && !onCard && layout.hitHomeAssistant(px, py, weatherOn)
                     pressedHomeAssistant = onHomeAssistant && homeAssistantState != HomeAssistantState.SENDING
+                    // The voice assistant's mic bubble, the same.
+                    val onVoiceInput = voiceInputOn && !onCard && layout.voiceBubble.contains(px, py)
+                    pressedVoiceInput = onVoiceInput
                     val onControl = pressedMapBubble != null || pressedZoom != null || onCard || pressedPoiButton != null ||
-                        onHomeAssistant
+                        onHomeAssistant || onVoiceInput
+                    // A voice pin is drawn over the alternatives, so it wins; like them, it is
+                    // never a pan.
+                    pressedVoicePin = if (!onControl) hitVoicePin(px, py) else -1
                     // Under the map's own bubbles: a control drawn over an alternative wins,
                     // and so does the card over one that has slid under it.
-                    pressedAlternative = if (!onControl) hitAlternative(px, py) else null
+                    pressedAlternative = if (!onControl && pressedVoicePin < 0) hitAlternative(px, py) else null
                     // P11.5: a marker under an alternative's bubble is under it in the picture too.
                     // The press stays the map's, so a drag that starts on a marker still pans.
-                    pressedPoiMarker = if (!onControl && pressedAlternative == null) hitPoiMarker(px, py) else null
+                    pressedPoiMarker = if (!onControl && pressedAlternative == null && pressedVoicePin < 0) hitPoiMarker(px, py) else null
                     poiDownX = px
                     poiDownY = py
                     poiDownAt = nowMillis
@@ -2538,7 +2716,7 @@ class Dashboard @JvmOverloads constructor(
                     pressedVoice = upcomingTurn != null && layout.hitVoiceToggle(px, py)
                     pressedPlayer = if (idle) layout.hitPlayer(px, py, players.size, !mediaAccess) else -1
                     // A finger on the turn card is on the card, not on the map under it.
-                    mapGesture = !onControl && pressedAlternative == null
+                    mapGesture = !onControl && pressedAlternative == null && pressedVoicePin < 0
                     // The favourites are not drawn during a trip, so they take no presses.
                     if (upcomingTurn == null && layout.favoritesList.contains(px, py)) {
                         favoriteList.down(py, layout.hitFavorite(px, py, favoriteList.scroll, favorites.size))
@@ -2587,7 +2765,10 @@ class Dashboard @JvmOverloads constructor(
                 val player = if (mediaIdle()) layout.hitPlayer(px, py, players.size, !mediaAccess) else -1
                 val callAction = if (flexSource() == FlexSource.CALL) layout.hitCallAction(px, py, FlexRules.actions(call)) else null
                 val homeAssistant = homeAssistantOn && !onCard(px, py) && layout.hitHomeAssistant(px, py, weatherOn)
-                val alternative = if (bubble == null && zoom == null && !homeAssistant && !onCard(px, py)) hitAlternative(px, py) else null
+                val voiceInput = voiceInputOn && !onCard(px, py) && layout.voiceBubble.contains(px, py)
+                val onMapControl = bubble != null || zoom != null || homeAssistant || voiceInput || onCard(px, py)
+                val alternative = if (!onMapControl) hitAlternative(px, py) else null
+                val voicePin = if (!onMapControl) hitVoicePin(px, py) else -1
                 val wasHomeAssistant = pressedHomeAssistant
                 pressedHomeAssistant = false
                 if (homeAssistant && wasHomeAssistant && homeAssistantState != HomeAssistantState.SENDING) {
@@ -2597,6 +2778,20 @@ class Dashboard @JvmOverloads constructor(
                     homeAssistantRequested = true
                     homeAssistantState = HomeAssistantState.SENDING
                     homeAssistantUntil = nowMillis + HOME_ASSISTANT_SENDING_MS
+                }
+                val wasVoiceInput = pressedVoiceInput
+                pressedVoiceInput = false
+                if (voiceInput && wasVoiceInput) {
+                    // The same rule; the caller starts or steps the conversation through takeVoicePress().
+                    voiceInputPresses++
+                    voiceInputRequested = true
+                }
+                val wasVoicePin = pressedVoicePin
+                pressedVoicePin = -1
+                if (voicePin >= 0 && voicePin == wasVoicePin) {
+                    // A pin is its row on the panel: the caller takes it through takeVoicePanelAction().
+                    voicePinTaps++
+                    voiceAction = VoicePanelAction.Row(voicePin)
                 }
                 val offer = shownOffer()
                 val offerHit = if (offer != null) layout.hitOfferButton(px, py) else null
@@ -2737,6 +2932,8 @@ class Dashboard @JvmOverloads constructor(
                 pressedPoiCardButton = null
                 pressedPoiRow = -1
                 pressedHomeAssistant = false
+                pressedVoiceInput = false
+                pressedVoicePin = -1
                 favoriteList.cancel()
                 notificationList.cancel()
             }
@@ -2791,6 +2988,51 @@ class Dashboard @JvmOverloads constructor(
             }
         }
     }
+
+    /**
+     * A finger on the open voice panel, as on the keypad: a row or a button acts only on a
+     * press and release on that same target, queued for [takeVoicePanelAction]. The primary
+     * button is a target only while the panel shows one.
+     */
+    private fun voicePanelTouch(action: String, px: Int, py: Int) {
+        val content = voiceContent
+        when (action) {
+            "down" -> {
+                voiceGesture = true
+                pressedVoiceButton = content?.let { voicePanelButtonAt(it, px, py) }
+                pressedVoiceRow = if (content != null && pressedVoiceButton == null) {
+                    layout.hitVoicePanelRow(px, py, content.rows.size)
+                } else {
+                    -1
+                }
+            }
+            "up" -> {
+                if (content != null) {
+                    val button = voicePanelButtonAt(content, px, py)
+                    val row = if (button == null) layout.hitVoicePanelRow(px, py, content.rows.size) else -1
+                    if (button != null && button == pressedVoiceButton) {
+                        voicePanelTaps++
+                        voiceAction = if (button == "primary") VoicePanelAction.Primary else VoicePanelAction.Cancel
+                    } else if (row >= 0 && row == pressedVoiceRow) {
+                        voicePanelTaps++
+                        voiceAction = VoicePanelAction.Row(row)
+                    }
+                }
+                voiceGesture = false
+                pressedVoiceRow = -1
+                pressedVoiceButton = null
+            }
+            "cancel" -> {
+                voiceGesture = false
+                pressedVoiceRow = -1
+                pressedVoiceButton = null
+            }
+        }
+    }
+
+    /** The panel button at a point, leaving out the primary while [content] has none. */
+    private fun voicePanelButtonAt(content: VoicePanelContent, px: Int, py: Int): String? =
+        layout.hitVoicePanelButton(px, py)?.takeUnless { it == "primary" && content.primary == null }
 
     /**
      * A completed press on the call card: queued for the service, which sends it to
@@ -3132,6 +3374,9 @@ class Dashboard @JvmOverloads constructor(
             poiButtons = PoiButtons(poiKinds(), pressedPoiButton, poiTop()),
             poiCard = if (flex == FlexSource.POI) poiCardView(nowMillis) else null,
             homeAssistant = if (homeAssistantOn) HomeAssistantButton(pressedHomeAssistant, homeAssistantState) else null,
+            voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
+            voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
+            voicePins = voicePins().also { if (it.size > voicePinsMax) voicePinsMax = it.size },
         )
     }
 
@@ -3338,6 +3583,9 @@ class Dashboard @JvmOverloads constructor(
             // server, the service or the target.
             "home_assistant_shown=$homeAssistantOn home_assistant_presses=$homeAssistantPresses " +
             "home_assistant_ok=$homeAssistantOk home_assistant_failed=$homeAssistantFailed\n" +
+            // The voice assistant's bubble, panel and pins: taps only, never what was said or shown.
+            "dashboard_voice_presses=$voiceInputPresses dashboard_voice_panel_taps=$voicePanelTaps " +
+            "dashboard_voice_pin_taps=$voicePinTaps dashboard_voice_pins_max=$voicePinsMax\n" +
             // P11.5: how the POI buttons, markers and card were used; never a place or a name.
             "poi_on=${poiKinds().joinToString(",") { it.label }.ifEmpty { "-" }} " +
             "poi_button_presses=${PoiRules.ORDER.joinToString(",") { "${it.label}:${poiButtonPresses[it.ordinal]}" }} " +

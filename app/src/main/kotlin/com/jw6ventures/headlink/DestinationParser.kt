@@ -30,6 +30,9 @@ enum class DestinationSource(val label: String) {
 
     /** Go on the dashboard's POI card: a Gas, Food or Shop marker tapped on the projected map (P11.5). */
     MAP_POI("map-poi"),
+
+    /** A place picked or confirmed through the voice assistant on the head unit. */
+    VOICE("voice"),
 }
 
 /**

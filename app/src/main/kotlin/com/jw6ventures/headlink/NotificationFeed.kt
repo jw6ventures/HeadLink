@@ -151,6 +151,11 @@ object NotificationRules {
     }
 }
 
+/** Sends text through one notification's own reply action. True when it was handed over. */
+fun interface NotificationReply {
+    fun send(text: String): Boolean
+}
+
 /**
  * The flex tile's notification source (P7.8): alerting notifications, newest
  * first, in memory only.
@@ -184,6 +189,10 @@ object NotificationFeed {
     private val lock = Any()
     private val rows = ArrayList<DashNotification>()
     private val posters = LinkedHashSet<String>()
+    /** A reply action offered for a key, numbered so a confirmed reply goes to that one only. */
+    private class Offered(val reply: NotificationReply, val revision: Long)
+    private val replies = HashMap<String, Offered>()
+    private var replyRevisions = 0L
     private val listeners = CopyOnWriteArrayList<(List<DashNotification>) -> Unit>()
     private val verdicts = IntArray(NotificationVerdict.entries.size)
     private var removedCount = 0L
@@ -231,6 +240,17 @@ object NotificationFeed {
     val active: Boolean
         get() = enabled && !paused
 
+    /**
+     * Whether reply actions are kept for voice replies ([offerReply]). Off by default;
+     * turning it off drops every one held.
+     */
+    @Volatile
+    var repliesWanted: Boolean = false
+        set(value) {
+            field = value
+            if (!value) synchronized(lock) { replies.clear() }
+        }
+
     fun addListener(listener: (List<DashNotification>) -> Unit) {
         listeners.add(listener)
     }
@@ -241,6 +261,38 @@ object NotificationFeed {
 
     /** The rows now, newest first. A copy: the caller may keep it on any thread. */
     fun items(): List<DashNotification> = synchronized(lock) { rows.toList() }
+
+    /**
+     * A notification's own reply action, for a voice reply: [MediaAccessService] offers one
+     * per shown notification while [repliesWanted] and [active]. Held in memory only. Each
+     * offer, an update of the same notification included, gets a new revision.
+     */
+    fun offerReply(key: String, reply: NotificationReply?) {
+        if (!repliesWanted || !active) return
+        synchronized(lock) {
+            if (reply == null) replies.remove(key) else replies[key] = Offered(reply, ++replyRevisions)
+        }
+    }
+
+    /**
+     * The reply action offered for [key] at [revision], or null when the notification has
+     * gone from the tile or its action was offered again since: a confirmed reply never goes
+     * through an action other than the one the driver was asked about.
+     */
+    fun reply(key: String, revision: Long): NotificationReply? = synchronized(lock) {
+        val offered = replies[key] ?: return@synchronized null
+        if (offered.revision != revision || rows.none { it.key == key }) null else offered.reply
+    }
+
+    /**
+     * Rows that can be replied to, newest first, as (key, sender, revision). Drops offered
+     * replies whose row has gone.
+     */
+    fun replyable(): List<Repliable> = synchronized(lock) {
+        val keys = rows.mapTo(HashSet()) { it.key }
+        replies.keys.retainAll(keys)
+        rows.mapNotNull { row -> replies[row.key]?.let { Repliable(row.key, row.title, it.revision) } }
+    }
 
     /**
      * Packages that have posted a notification the tile would show, excluded ones
@@ -275,6 +327,7 @@ object NotificationFeed {
     /** A notification was removed on the phone: its row goes too. */
     fun removed(key: String) {
         val change = synchronized(lock) {
+            replies.remove(key)
             rows.removeAll { it.key == key }.also { if (it) removedCount++ }
         }
         if (change) notifyListeners()
@@ -288,6 +341,7 @@ object NotificationFeed {
         if (!active) return
         synchronized(lock) {
             rows.clear()
+            replies.clear()
             for (facts in all) {
                 val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
                 verdicts[verdict.ordinal]++
@@ -312,6 +366,7 @@ object NotificationFeed {
     fun clear() {
         synchronized(lock) {
             rows.clear()
+            replies.clear()
             posters.clear()
             verdicts.fill(0)
             removedCount = 0
@@ -342,6 +397,7 @@ object NotificationFeed {
         val had = synchronized(lock) {
             val any = rows.isNotEmpty()
             rows.clear()
+            replies.clear()
             if (!keepPosters) posters.clear()
             any
         }

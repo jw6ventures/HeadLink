@@ -14,7 +14,7 @@
 # localhost/openauto-lab-receiver:p4 with tools/lab-receiver.sh build, and the debug APK
 # from tools/android-build.sh. Results go to $OPENAUTO_CACHE/emulator-lab/<UTC time>/.
 #
-#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|voice|traffic|weather|congestion|none]
+#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|voice|traffic|weather|congestion|assistant|none]
 #
 # The congestion script (2026-10-11, report d11eec1e) makes the receiver a head unit that
 # falls behind the video for a while and then catches up: 5 s normal, LAB_CONGESTION_SLOW_MS
@@ -58,7 +58,7 @@
 # goes in ($OPENAUTO_CACHE/obf/Us_massachusetts_northamerica.obf, or
 # Us_texas_austin_northamerica.obf with LAB_REGION=austin) for every script and switch that
 # needs a map or a route: track, guidance, daynight, controls, endroute, voice, traffic,
-# osmand, LAB_ROUTE, LAB_DESTINATION, LAB_POI and LAB_POI_AHEAD, and by default for every
+# osmand, assistant, LAB_ROUTE, LAB_DESTINATION, LAB_POI and LAB_POI_AHEAD, and by default for every
 # Austin run. Every other script runs map-less unless LAB_OBF is given (the first-run check);
 # LAB_OBF=none forces that, Austin included, wherever no map is needed. With two files or
 # more the report must say the engine opened them all (data=obf:N) and that no map failed:
@@ -345,6 +345,42 @@
 # announcement, the card, Add stop and a route through the via point after it, and that no
 # place, coordinate or OBF file reached the report.
 #
+# The assistant script (the voice assistant; LAB_REGION=austin and the lab player) puts real
+# synthesized speech through the assistant: eSpeak NG clips of fixed phrases
+# (tools/voice-clips/phrases.tsv; tools/voice-clips.sh writes $OPENAUTO_CACHE/voice-clips/
+# when a clip is missing), recognised by whisper.cpp with the tiny English model
+# ($OPENAUTO_CACHE/whisper/ggml-tiny.en.bin, or LAB_WHISPER_MODEL), which the lab container
+# builds for x86_64 Android and injects beside libaap_jni. The model goes in as
+# files/lab-speech-model.bin; RECORD_AUDIO, READ_CONTACTS, SEND_SMS and CALL_PHONE are granted
+# with pm grant; the contacts John Smith (mobile) and Mom (mobile and home) are added through
+# the contacts provider; and the lab intent turns Voice input on with destinations, text, call
+# and media (lab_voice_parts) and the speech script's Bluetooth override. The speech engine is
+# the lab player's silent stand-in unless LAB_SPEECH_ENGINE=espeak. The modem is on, as for
+# the calls script's telecom route, so a text is confirmed and a call placed. Six scenes,
+# each queueing its clips in files/lab-voice/ (a debug build plays them in place of the car's
+# microphone, through the real end-of-speech detector) and then writing /out/assistant-go-<n>,
+# on which the receiver presses:
+#   1. a VOICE_SESSION_REQUEST: "Navigate to the Walmart in Rockdale", "Yes": routed,
+#      with one pin and the map moved to Rockdale (renders/assistant-rockdale.png);
+#   2. the mic bubble: "Navigate to the Walmart in Round Rock", "The second one": routed from a
+#      pick list, with dashboard_voice_pins_max=5 in a lab_report snapshot taken after it
+#      (app-report-pins.txt, renders/assistant-round-rock.png);
+#   3. key 84: "What's the weather like", "Cancel": one retry, then cancelled;
+#   4. the mic bubble: "Text John, I'm on my way", "Yes, send it": sms_sent;
+#   5. key 84: "Call Mom at home": "Calling Mom, home." and called; Android's call log must
+#      show the outgoing call to the home number, and no call may still be up for scene 6;
+#   6. the mic bubble with nothing queued: mic_failed, the real capture path finding no
+#      Bluetooth microphone.
+# Scenes 1 and 5 use the phrasings tiny.en hears on these clips: with "on 79" and "on
+# mobile" it misses (tools/voice-clips/phrases.tsv marks those rows as known misses).
+# Each scene waits for the app's "voice: outcome" note, and fails naming what was missing.
+# The report must then hold those outcomes, at least one retry, every clip played, an
+# assistant utterance started for every turn that speaks, and no contact, number, message,
+# place or transcript. This proves that the recognizer, the dialog, the place searches and
+# the actions work on real synthesized speech in the app on ART. It does not prove the car's
+# SCO microphone link, real voices or accents, or cabin noise: the clips are clean eSpeak NG
+# fed straight into the detector.
+#
 # LAB_SCREENS=1 (P7.7) also photographs the phone screen, after any route or destination
 # step so it delays none of them: each tab of the connection screen in turn
 # (screen-home.png, screen-setup.png, ...), found by its label through uiautomator and
@@ -404,6 +440,11 @@ if [ "$SCRIPT" = calls ]; then DEFAULT_MS=180000; fi
 if [ "$SCRIPT" = speech ]; then DEFAULT_MS=150000; fi
 # The guidance drive is several kilometres long and ends only when the app says it arrived.
 if [ "$SCRIPT" = guidance ] || [ "$SCRIPT" = voice ]; then DEFAULT_MS=600000; fi
+# The voice assistant: six scenes, each a few listens, a recognition and an action.
+if [ "$SCRIPT" = assistant ]; then
+    DEFAULT_MS=900000
+    [ "${LAB_REGION:-}" = austin ] || { echo "emulator-lab: the assistant script needs LAB_REGION=austin" >&2; exit 1; }
+fi
 # P9: two offers, each a live alternatives search with no-go points in a debug build.
 if [ "$SCRIPT" = traffic ]; then
     case $TRAFFIC_MODE in offer) DEFAULT_MS=2400000 ;; render|closure) DEFAULT_MS=1200000 ;; off|drive) DEFAULT_MS=600000 ;; esac
@@ -523,7 +564,7 @@ fi
 # colon-separated list as PATH is (Podman mounts cannot name a path with a colon anyway);
 # LAB_OBF=none runs map-less, which only a run that needs no map may do.
 NEEDS_OBF=0
-case $SCRIPT in track|guidance|daynight|controls|endroute|voice|traffic|osmand) NEEDS_OBF=1 ;; esac
+case $SCRIPT in track|guidance|daynight|controls|endroute|voice|traffic|osmand|assistant) NEEDS_OBF=1 ;; esac
 if [ -n "$ROUTE" ] || [ -n "${LAB_DESTINATION:-}" ] || [ -n "${LAB_POI:-}" ] || [ -n "$POI_AHEAD" ]; then NEEDS_OBF=1; fi
 if [ -n "${LAB_OBF:-}" ]; then OBF_FILES=$LAB_OBF
 elif [ "$NEEDS_OBF" = 1 ] || [ "$REGION" = austin ]; then OBF_FILES=$REGION_OBF
@@ -612,7 +653,8 @@ if [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = tap ]; then CALL_ROUTE=telecom
 case $CALL_ROUTE in telecom|notification) ;; *) echo "emulator-lab: LAB_CALL_ROUTE is telecom or notification" >&2; exit 1 ;; esac
 MODEM=no
 POD_NETWORK=none
-if { [ "$SCRIPT" = calls ] || [ "$SCRIPT" = weather ]; } && [ "$CALL_ROUTE" = telecom ]; then
+# The assistant script's text is confirmed by the modem and its call placed on it.
+if { { [ "$SCRIPT" = calls ] || [ "$SCRIPT" = weather ]; } && [ "$CALL_ROUTE" = telecom ]; } || [ "$SCRIPT" = assistant ]; then
     MODEM=yes
     POD_NETWORK=oaa-lab-v6
     podman network exists "$POD_NETWORK" \
@@ -626,7 +668,7 @@ fi
 # dialer and messenger for the calls script. Small; copied in beside the app.
 if [ -f "$CACHE_ROOT/lab-player/lab-player.apk" ]; then
     cp "$CACHE_ROOT/lab-player/lab-player.apk" "$out/lab-player.apk"
-elif [ "$SCRIPT" = calls ] || [ "$SCRIPT" = endroute ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] \
+elif [ "$SCRIPT" = calls ] || [ "$SCRIPT" = endroute ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = assistant ] \
     || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } || [ -n "$POI_AHEAD" ]; then
     echo "emulator-lab: the $SCRIPT script needs the lab player; run tools/lab-player.sh first" >&2
     exit 1
@@ -634,13 +676,40 @@ fi
 # P8.1: the speech script's engine; an operator-supplied one comes from the cache only. P10:
 # the weather alert run speaks too.
 SPEAKS=0
-if [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } \
+if [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = assistant ] || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } \
     || [ -n "$POI_AHEAD" ]; then SPEAKS=1; fi
-if [ -f "$CACHE_ROOT/tts/espeak-ng.apk" ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-espeak}; else SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}; fi
+# The assistant script counts what the stand-in engine was handed, so it takes the stand-in
+# unless eSpeak NG is asked for by name.
+if [ "$SCRIPT" = assistant ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}
+elif [ -f "$CACHE_ROOT/tts/espeak-ng.apk" ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-espeak}; else SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}; fi
 case $SPEECH_ENGINE in espeak|lab|none) ;; *) echo "emulator-lab: LAB_SPEECH_ENGINE is espeak, lab or none" >&2; exit 1 ;; esac
+if [ "$SCRIPT" = assistant ] && [ "$SPEECH_ENGINE" = none ]; then
+    echo "emulator-lab: the assistant script needs a speech engine (lab or espeak)" >&2
+    exit 1
+fi
 if [ "$SPEAKS" = 1 ] && [ "$SPEECH_ENGINE" = espeak ]; then
     [ -f "$CACHE_ROOT/tts/espeak-ng.apk" ] || { echo "emulator-lab: no $CACHE_ROOT/tts/espeak-ng.apk" >&2; exit 1; }
     cp "$CACHE_ROOT/tts/espeak-ng.apk" "$out/tts-engine.apk"
+fi
+# The voice assistant: the speech model and the clips, mounted read-only (lab data, never
+# copied into results) and moved into the app from there. The clips are made here, offline,
+# when any the scenes use is missing.
+if [ "$SCRIPT" = assistant ]; then
+    model=${LAB_WHISPER_MODEL:-$CACHE_ROOT/whisper/ggml-tiny.en.bin}
+    [ -f "$model" ] || { echo "emulator-lab: no speech model at $model (LAB_WHISPER_MODEL)" >&2; exit 1; }
+    clips=$CACHE_ROOT/voice-clips
+    # The clips the six scenes queue, in phrases.tsv's ids.
+    needed="nav-walmart-rockdale-town ans-yes-plain nav-walmart-round-rock ans-second unknown-weather cancel text-john ans-yes call-mom-home"
+    for id in $needed; do
+        if [ ! -f "$clips/$id.pcm" ]; then
+            tools/voice-clips.sh "$clips"
+            break
+        fi
+    done
+    for id in $needed; do
+        [ -f "$clips/$id.pcm" ] || { echo "emulator-lab: tools/voice-clips.sh made no $clips/$id.pcm" >&2; exit 1; }
+    done
+    set -- "$@" -v "$(realpath "$model"):/lab-data/whisper-model.bin:ro" -v "$(realpath "$clips"):/lab-data/voice-clips:ro"
 fi
 # P7.2, P7.3: display choices in the app's own settings file, installed before launch.
 if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] \
@@ -720,9 +789,9 @@ podman run -d --pod "$pod" --name "$pod-receiver" --security-opt label=disable \
         mkdir -p /out/frames
         # A picture a second from the app-encoded stream, as projection evidence.
         ffmpeg -v error -i /out/video.h264 -vf fps=1 /out/frames/%03d.png >> /out/ffmpeg.txt 2>&1 || true
-        # P10: the pictures the weather script named, whole, for the renders. The receiver
-        # counts decoded pictures from one, ffmpeg from zero.
-        grep -E "^receiver_(weather|poi)=render " /out/receiver.txt | while read -r line; do
+        # P10: the pictures the weather, POI and assistant scripts named, whole, for the
+        # renders. The receiver counts decoded pictures from one, ffmpeg from zero.
+        grep -E "^receiver_(weather|poi|assistant)=render " /out/receiver.txt | while read -r line; do
             name=$(echo "$line" | sed "s/^receiver_[a-z]*=render \([^ ]*\) .*/\1/")
             n=$(echo "$line" | sed "s/.* picture=\([0-9]*\).*/\1/")
             mkdir -p /out/renders
@@ -768,6 +837,9 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
     }
     fail() {
         echo "emulator-lab: FAIL $*" >&2
+        # The assistant receiver waits for this to end its session; without it a failure
+        # here would hold the run until the projection limit.
+        [ "$SCRIPT" = assistant ] && date +%s%3N > /out/assistant-done
         timeout 20 adb logcat -d > /out/logcat.txt 2>&1 || true
         # The saved report says why the app gave up, which logcat does not: this source
         # records its reasons in the report rather than in the system log.
@@ -786,6 +858,13 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
         cargo build -p aap-jni --release --target x86_64-linux-android --offline --locked 2>&1 | tail -n 1
     )
     [ "$native" = /workspace ] || log "native library built from LAB_NATIVE_TREE"
+    # The assistant script: whisper.cpp for x86_64 Android, built from this workspace into
+    # target/whisper/x86_64-linux-android (the build removes its output before it starts, so
+    # a failed build leaves no library behind).
+    if [ "$SCRIPT" = assistant ]; then
+        tools/whisper-build.sh x86_64-linux-android 2>&1 | tail -n 1
+        [ -f target/whisper/x86_64-linux-android/libwhisper_jni.so ] || fail "tools/whisper-build.sh x86_64-linux-android made no library"
+    fi
 
     work=$(mktemp -d)
     if [ -f /lab-input/app.apk ]; then
@@ -813,6 +892,14 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
             )
 " "$work/unsigned.apk" $native/target/x86_64-linux-android/release/libaap_jni.so \
         $([ -f "$vtm_natives" ] && echo "$vtm_natives")
+    # The assistant script: the recognizer beside libaap_jni, as lib/x86_64/libwhisper_jni.so.
+    if [ "$SCRIPT" = assistant ]; then
+        python3 -c "import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
+    apk.write(sys.argv[2], \"lib/x86_64/libwhisper_jni.so\", compress_type=zipfile.ZIP_STORED)
+" "$work/unsigned.apk" target/whisper/x86_64-linux-android/libwhisper_jni.so
+        log "whisper.cpp for x86_64 injected"
+    fi
     zipalign -f -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
     apksigner sign --ks /cache/android-user/debug.keystore --ks-pass pass:android \
         --key-pass pass:android --out /out/lab.apk "$work/aligned.apk"
@@ -836,7 +923,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
     # trace (P9: a dropped adb link, which the projection rides by adb reverse, shows which
     # side closed it; docs/verification.md).
     cleanup() {
-        for pid in ${toplog:-} ${breezylog:-} ${standin:-} ${emulator:-}; do kill "$pid" 2>/dev/null || true; done
+        for pid in ${toplog:-} ${breezylog:-} ${playerlog:-} ${standin:-} ${emulator:-}; do kill "$pid" 2>/dev/null || true; done
         cp /tmp/adb.*.log /out/ 2>/dev/null || true
     }
     trap cleanup EXIT
@@ -870,6 +957,41 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
     fi
     adb install /out/lab.apk > /out/install.txt 2>&1 || { cat /out/install.txt >&2; fail install; }
     adb shell pm grant $package android.permission.POST_NOTIFICATIONS
+    # The assistant script: the CPU the x86_64 whisper build needs (SpeechCpu checks the same
+    # flags before loading it), the permissions the operator grants on the phone, and two
+    # contacts through the contacts provider: John Smith with a mobile number, and Mom with a
+    # mobile and a home number (Phone.TYPE_MOBILE 2, TYPE_HOME 1), neither primary.
+    if [ "$SCRIPT" = assistant ]; then
+        flags=$(adb shell grep -m 1 "^flags" /proc/cpuinfo | tr -d "\r")
+        echo "$flags" > /out/emulator-cpu-flags.txt
+        for flag in ssse3 sse4_1 sse4_2 popcnt; do
+            echo "$flags" | grep -qw $flag || fail "the emulator CPU lacks $flag, which the x86_64 whisper build needs"
+        done
+        for permission in RECORD_AUDIO READ_CONTACTS SEND_SMS CALL_PHONE; do
+            adb shell pm grant $package android.permission.$permission || fail "grant $permission"
+        done
+        contact() { # display name, then kind:number pairs
+            adb shell content insert --uri content://com.android.contacts/raw_contacts --bind starred:i:0 > /dev/null 2>&1 \
+                || fail "raw contact for $1"
+            id=$(adb shell content query --uri content://com.android.contacts/raw_contacts --projection _id \
+                | sed -n "s/.*_id=\([0-9]*\).*/\1/p" | sort -n | tail -n 1)
+            [ -n "$id" ] || fail "no raw contact id for $1"
+            adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id \
+                --bind mimetype:s:vnd.android.cursor.item/name --bind "\"data1:s:$1\"" > /dev/null 2>&1 || fail "name of $1"
+            name=$1
+            shift
+            for phone in "$@"; do
+                adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id \
+                    --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:${phone#*:} --bind data2:i:${phone%%:*} \
+                    > /dev/null 2>&1 || fail "a number of $name"
+            done
+        }
+        contact "John Smith" 2:+15125550100
+        contact Mom 2:+15125550111 1:+15125550122
+        phones=$(adb shell content query --uri content://com.android.contacts/data/phones --projection _id | grep -c "^Row:" || true)
+        [ "$phones" = 3 ] || fail "the contacts provider holds $phones phone numbers, not the 3 added"
+        log "permissions granted; two contacts with three numbers added"
+    fi
     # The stand-in scenario, as its ScenarioReceiver answers it: "scenario <name>".
     breezy_scenario() {
         adb shell am broadcast --include-stopped-packages -n $breezy/.ScenarioReceiver --es scenario "$1" > /out/breezy-scenario.txt 2>&1 || true
@@ -950,12 +1072,28 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
             && restorecon -R /data/data/$package/files" || fail "lab-poi install"
         log "POI buttons to light: $(cat /out/lab-poi)"
     fi
+    # The assistant script: the speech model as files/lab-speech-model.bin, which a debug
+    # build uses when no model has been chosen (SpeechModel.file). Moved, not copied.
+    if [ "$SCRIPT" = assistant ]; then
+        uid=$(adb shell stat -c %u /data/data/$package | tr -d "\r")
+        adb push /lab-data/whisper-model.bin /data/local/tmp/lab-speech-model.bin > /dev/null 2>&1 || fail "speech model push"
+        adb shell "mkdir -p /data/data/$package/files \
+            && mv /data/local/tmp/lab-speech-model.bin /data/data/$package/files/lab-speech-model.bin \
+            && chown $uid:$uid /data/data/$package/files /data/data/$package/files/lab-speech-model.bin \
+            && restorecon -R /data/data/$package/files" || fail "speech model install"
+        log "speech model installed: $(adb shell stat -c %s /data/data/$package/files/lab-speech-model.bin | tr -d "\r") bytes"
+    fi
     adb logcat -c
     # P10: every query the stand-in Breezy answers, for the whole attempt, whatever the
     # logcat buffer keeps.
     if [ "$SCRIPT" = weather ]; then
         adb logcat -v time -s BreezyStandin:I > /out/breezy-standin-log.txt 2>&1 &
         breezylog=$!
+    fi
+    # The assistant script: what the stand-in engine is handed, by length, for the whole attempt.
+    if [ "$SCRIPT" = assistant ]; then
+        adb logcat -v time -s OaaLabPlayer:I > /out/lab-player-speech.txt 2>&1 &
+        playerlog=$!
     fi
     # P9: the traffic runs search for minutes while projecting. A logcat buffer the whole
     # run fits in, the vCPUs, and every 10 s the busiest threads, for a session that drops.
@@ -1003,6 +1141,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         --ez lab_congestion_restart "$CONGESTION_RESTART" \
         --es lab_sensors "${LAB_SENSORS:-all}" \
         $([ "$SPEAKS" = 1 ] && echo "--ez lab_speech_bluetooth true") \
+        $([ "$SCRIPT" = assistant ] && echo "--es lab_voice_parts destinations,text,call,media") \
         $([ "$SCRIPT" = weather ] && echo "--ez lab_weather $([ "$WEATHER_MODE" = off ] && echo false || echo true) \
             --ez lab_weather_speak true --es lab_weather_level severe") \
         ${LAB_FAVORITES:+--es lab_favorites "\"$LAB_FAVORITES\""} \
@@ -1521,6 +1660,129 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         done
         [ -n "$ended" ] || fail "the dashboard never saw the call end"
         log "call over"
+    fi
+
+    # The assistant script: six scenes, as the header lists them. Each queues its clips in
+    # files/lab-voice/ as NN-<id>.pcm (the app plays the first by name, so in order), writes
+    # /out/assistant-go-<n> for the receiver to press, and waits for the outcome the app
+    # notes after that press ("voice: outcome <key>"). Notes are told apart by their times,
+    # not counted, since the event log keeps only its last 200; the report is saved after
+    # each scene (app-report-scene-<n>.txt), so no note escapes the checks at the end.
+    if [ "$SCRIPT" = assistant ]; then
+        clipno=0
+        queue() {
+            clipno=$((clipno + 1))
+            clip=$(printf "%02d-%s.pcm" "$clipno" "$1")
+            adb push "/lab-data/voice-clips/$1.pcm" "/data/local/tmp/$clip" > /dev/null 2>&1 || fail "push of clip $1"
+            uid=$(adb shell stat -c %u /data/data/$package | tr -d "\r")
+            adb shell "mkdir -p /data/data/$package/files/lab-voice \
+                && mv /data/local/tmp/$clip /data/data/$package/files/lab-voice/$clip \
+                && chown -R $uid:$uid /data/data/$package/files/lab-voice \
+                && restorecon -R /data/data/$package/files/lab-voice" || fail "queueing clip $1"
+        }
+        # The time of the newest event, whether a note containing $2 came after event time $1,
+        # and the last outcome noted after it.
+        last_ms() { report | sed -n "s/^+\([0-9]*\)ms .*/\1/p" | tail -n 1; }
+        noted_after() { report | awk -v from="$1" -v want="$2" "/^\\+[0-9]+ms / && substr(\$1, 2) + 0 > from && index(\$0, want) { f = 1 } END { exit !f }"; }
+        outcome_after() { report | awk -v from="$1" "/^\\+[0-9]+ms voice: outcome / && substr(\$1, 2) + 0 > from { o = \$NF } END { print o }"; }
+        # The length of each utterance the stand-in engine was handed, oldest first.
+        handed() { sed -n "s/.*speech \([0-9]*\) characters.*/\1/p" /out/lab-player-speech.txt; }
+        scene() { # number, the outcome wanted, then the clips to queue
+            n=$1
+            want=$2
+            shift 2
+            from=$(last_ms)
+            from=${from:-0}
+            spoken=$(handed | wc -l)
+            for id in "$@"; do queue "$id"; done
+            date +%s%3N > /out/assistant-go-$n
+            pressed=
+            for _ in $(seq 60); do
+                if grep -q "^receiver_assistant=press $n " /out/receiver.txt 2>/dev/null; then pressed=1; break; fi
+                sleep 1
+            done
+            [ -n "$pressed" ] || fail "scene $n: the receiver never pressed the voice button"
+            got=
+            for _ in $(seq 300); do
+                got=$(outcome_after "$from")
+                [ -z "$got" ] || break
+                sleep 1
+            done
+            [ -n "$got" ] || fail "scene $n: no voice outcome within 300 s of the press, wanted $want; last notes: $(report | grep "voice" | tail -n 6 | tr "\n" ";")"
+            [ "$got" = "$want" ] || fail "scene $n: voice outcome $got, wanted $want; last notes: $(report | grep "voice" | tail -n 8 | tr "\n" ";")"
+            left=$(adb shell run-as $package ls files/lab-voice 2>/dev/null | tr -d "\r")
+            [ -z "$left" ] || fail "scene $n: clips left unplayed: $left"
+            sleep 1
+            report > /out/app-report-scene-$n.txt
+            scene_spoken=$(handed | tail -n +$((spoken + 1)) | tr "\n" " ")
+            log "scene $n: $want; the stand-in engine was handed utterances of ${scene_spoken:-no }characters"
+        }
+        # Every part on, which needs the maps, the contacts and their permissions.
+        wait_for "voice_parts=destinations:on,text:on,call:on,reply:off,media:on" 60 \
+            || fail "the voice parts are not all usable: $(report | grep "^voice_parts=")"
+        # A moment for the map to settle and the speech model the projection preloads.
+        sleep 15
+        scene 1 routed nav-walmart-rockdale-town ans-yes-plain
+        noted_after "$from" "head unit voice request start" || fail "scene 1: the app never noted the VOICE_SESSION_REQUEST"
+        scene 2 routed nav-walmart-round-rock ans-second
+        noted_after "$from" "voice: step pick_place" || fail "scene 2: no pick list was offered"
+        # "I found 5 places, numbered on the map. Say a number, or tap one." is 64 characters.
+        if [ "$SPEECH_ENGINE" = lab ]; then
+            case " $scene_spoken" in *" 64 "*) ;; *) fail "scene 2: the stand-in engine was never handed the 64-character pick prompt (handed ${scene_spoken:-nothing})" ;; esac
+        fi
+        # How many pins the dashboard drew at once, refreshed into the report by lab_report.
+        adb shell am start -n $package/.ConnectionActivity --ez lab_report true > /dev/null 2>&1 || fail "lab intent: report"
+        sleep 3
+        report > /out/app-report-pins.txt
+        pins=$(field dashboard_voice_pins_max /out/app-report-pins.txt)
+        [ "$pins" = 5 ] || fail "scene 2: dashboard_voice_pins_max=${pins:-none}, wanted 5"
+        log "scene 2: dashboard_voice_pins_max=$pins"
+        scene 3 cancelled unknown-weather cancel
+        scene 4 sms_sent text-john ans-yes
+        # What was actually sent: exactly one message in the sent box (Android stores a
+        # non-default app message there), to John Smith with the read-back text, its full
+        # stop dropped.
+        adb shell content query --uri content://sms/sent --projection address:body 2>/dev/null | tr -d "\r" > /out/sms-sent.txt
+        sent_rows=$(grep -c "^Row:" /out/sms-sent.txt || true)
+        [ "$sent_rows" = 1 ] || fail "scene 4: $sent_rows messages in the sent box, wanted 1 (sms-sent.txt)"
+        grep -Eq "address=\+?1?5125550100, body=I.m on my way$" /out/sms-sent.txt \
+            || fail "scene 4: the sent message is not the read-back to John Smith (sms-sent.txt)"
+        log "scene 4: one message sent, to the number and with the text read back"
+        scene 5 called call-mom-home
+        # "Calling Mom, home." is 18 characters.
+        if [ "$SPEECH_ENGINE" = lab ]; then
+            case " $scene_spoken" in *" 18 "*) ;; *) fail "scene 5: the stand-in engine was never handed the 18-character call line (handed ${scene_spoken:-nothing})" ;; esac
+        fi
+        # What the app placed is in the call log: an outgoing call (type 2) to the home number
+        # of Mom, the number the spoken "at home" chose. The emulator modem may end the call
+        # at once as a remote hang-up (DisconnectCause REMOTE, first assistant run), so the
+        # modem is not asked whether it saw it; a call still up there is hung up.
+        modem_calls() { adb emu gsm list 2>/dev/null | tr -d "\r" | sed -n "s/.*\(to\|from\)  *\([+0-9][0-9]*\).*/\2/p"; }
+        # The emulator is wiped for every run, so any outgoing row to that number is this call;
+        # no sort order is asked for (adb shell splits a quoted "date DESC" on the device).
+        placed=
+        for _ in $(seq 30); do
+            adb shell content query --uri content://call_log/calls --projection number:type 2>/dev/null | tr -d "\r" > /out/call-log.txt
+            placed=$(grep "5125550122, type=2" /out/call-log.txt | head -n 1)
+            [ -n "$placed" ] && break
+            sleep 1
+        done
+        [ -n "$placed" ] || fail "scene 5: the call log shows no outgoing call to the home number ($(wc -l < /out/call-log.txt) rows; call-log.txt)"
+        number=$(modem_calls | head -n 1)
+        if [ -n "$number" ]; then
+            adb emu gsm cancel "$number" > /out/gsm-cancel.txt 2>&1 || fail "gsm cancel: $(cat /out/gsm-cancel.txt)"
+        fi
+        over=
+        for _ in $(seq 60); do
+            if [ -z "$(modem_calls)" ] && adb shell dumpsys telephony.registry | grep -q "mCallState=0"; then over=1; break; fi
+            sleep 1
+        done
+        [ -n "$over" ] || fail "scene 5: a call was still up 60 s later"
+        log "scene 5: the call log shows the outgoing call to the home number, and no call is up"
+        sleep 3
+        scene 6 mic_failed
+        date +%s%3N > /out/assistant-done
+        log "all six scenes done ($clipno clips queued); the receiver ends the session"
     fi
 
     # P8.1: the speech script. An older short notification, then the one the receiver taps,
@@ -2176,6 +2438,41 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         grep -E "^voice_prompts|^speech_|^dashboard_(trip|voice)" /out/app-report.txt | while read -r line; do log "$line"; done
         grep -E "voice (prompt|guidance)|speech engine|lab speech" /out/app-report.txt | while read -r line; do log "$line"; done
     fi
+    # The assistant script, by the saved report: the six outcomes, the retry, every clip
+    # played, an utterance started for each of the ten turns that speak (scenes 1 to 4 a
+    # question and an answer each, 5 and 6 one line), the presses, and nothing said, heard or
+    # found in the report, its snapshots or any scene report.
+    if [ "$SCRIPT" = assistant ]; then
+        final=/out/app-report.txt
+        grep -qx "voice_outcomes=called:1,cancelled:1,mic_failed:1,routed:2,sms_sent:1" $final \
+            || fail "app report has $(grep "^voice_outcomes=" $final), wanted called:1,cancelled:1,mic_failed:1,routed:2,sms_sent:1"
+        retries=$(field voice_retries $final)
+        [ "${retries:-0}" -ge 1 ] || fail "voice_retries=${retries:-none}, wanted at least 1"
+        clips=$(field mic_lab_clips $final)
+        [ "$clips" = "$clipno" ] || fail "mic_lab_clips=${clips:-none}, but $clipno clips were queued"
+        started=$(field assistant_started $final)
+        [ "${started:-0}" -ge 10 ] || fail "assistant_started=${started:-none}, wanted at least 10, one for each turn that speaks"
+        for want in "voice_parts=destinations:on,text:on,call:on,reply:off,media:on" "voice_conversations=6 " \
+            "routing_origin=voice " "dashboard_voice_presses=3 "; do
+            grep -q -- "$want" $final || fail "app report lacks $want"
+        done
+        grep -Eq "voice_session_requests=1 .*voice_session_last_body=0801" $final \
+            || fail "the VOICE_SESSION_REQUEST did not arrive as sent: $(grep -o "voice_session_[a-z_]*=[^ ]*" $final | tr "\n" " ")"
+        # Names as whole words, so that no longer word containing one counts.
+        for marker in John Smith Mom; do
+            for f in /out/app-report*.txt; do
+                ! grep -qw -- "$marker" "$f" || fail "$(basename "$f") carries $marker"
+            done
+        done
+        for marker in 5125550100 5125550111 5125550122 555-01 "on my way" Walmart Supercenter Rockdale "Round Rock" "weather like" \
+            30.6423 97.0323 30.6549 97.0058 30.5086 97.6788; do
+            for f in /out/app-report*.txt; do
+                ! grep -qi -- "$marker" "$f" || fail "$(basename "$f") carries $marker"
+            done
+        done
+        grep -E "^voice_|^mic_|^assistant_|dashboard_voice_|voice_session_" $final | while read -r line; do log "$line"; done
+        cat /out/app-report-scene-*.txt | grep -E "voice: |voice mic:|head unit voice request" | sort -u | while read -r line; do log "$line"; done
+    fi
     # P6.3: the route came back, on the routing thread rather than the scene thread or the
     # main thread, and nothing in the report says where it went.
     if [ "$DESTINATION" = 1 ]; then
@@ -2472,7 +2769,7 @@ podman rm -f "$pod-receiver" > /dev/null 2>&1 || true
 receiver_status=$(cat "$out/receiver-exit.txt" 2>/dev/null || echo "unknown")
 echo "emulator-lab: receiver exit=$receiver_status app exit=$status"
 echo "emulator-lab: results in $out"
-grep -E "receiver_(video_decoded_frames|checks|check_failed|tap_result|track|guidance|daynight|control|endroute|calls|speech|voice|traffic|weather|congestion)" "$out/receiver.txt" 2>/dev/null || true
+grep -E "receiver_(video_decoded_frames|checks|check_failed|tap_result|track|guidance|daynight|control|endroute|calls|speech|voice|traffic|weather|congestion|assistant)" "$out/receiver.txt" 2>/dev/null || true
 # P6.4: the route line in the picture the head unit decoded, not only in the app's own
 # counters. Route colour (MapEngine.ROUTE_COLOR, 34,199,240) is in no part of the owned
 # theme or the dashboard chrome, so the first frames, before any route, must have almost

@@ -556,6 +556,40 @@ pub enum AppEvent {
     /// Latest vehicle position and motion (P5.5), accumulated across sensor events so a
     /// message carrying only speed does not erase a known position.
     Vehicle(VehicleState),
+    /// The head unit's voice button (a control-channel VOICE_SESSION_REQUEST); never
+    /// answered.
+    VoiceSession {
+        kind: VoiceSessionKind,
+    },
+}
+
+/// What a VOICE_SESSION_REQUEST asked for, read from its type field only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceSessionKind {
+    Start,
+    Stop,
+    /// A body this source cannot read.
+    Unknown,
+}
+
+impl VoiceSessionKind {
+    /// Reads the body after the message id: field 1 as a varint, 1 for start, 2 for stop.
+    pub fn from_body(body: &[u8]) -> Self {
+        match body {
+            [0x08, 1, ..] => Self::Start,
+            [0x08, 2, ..] => Self::Stop,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// The report and event name: `start`, `stop` or `unknown`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 /// What the head unit has told us about where the vehicle is and how it is moving.

@@ -29,9 +29,16 @@ if [ -n "${OBF_DIR:-}" ]; then
     set -- "$@" -v "$OBF_DIR:/cache/obf:ro" -e OBF_DIR=/cache/obf
 fi
 # WHISPER_MODEL=<a whisper.cpp ggml model file> mounts it read-only so RecognizerTest
-# times a real model; without it that part is skipped and says so.
+# times a real model; without it that part is skipped and says so. With VOICE_CLIPS too
+# (ggml-tiny.en.bin is the model the clips are judged with), VoiceAudioTest runs them.
 if [ -n "${WHISPER_MODEL:-}" ]; then
     set -- "$@" -v "$WHISPER_MODEL:/cache/whisper-model.bin:ro" -e WHISPER_MODEL=/cache/whisper-model.bin
+fi
+# VOICE_CLIPS=<a directory from tools/voice-clips.sh> mounts it read-only so VoiceAudioTest
+# runs those synthesized clips through the end-of-speech detector, WHISPER_MODEL and the
+# assistant's command and answer rules; without both it is skipped and says so.
+if [ -n "${VOICE_CLIPS:-}" ]; then
+    set -- "$@" -v "$VOICE_CLIPS:/cache/voice-clips:ro" -e VOICE_CLIPS=/cache/voice-clips
 fi
 podman_run "$@" \
   -v "$CACHE_ROOT/gradle:/cache/gradle" -e GRADLE_USER_HOME=/cache/gradle \

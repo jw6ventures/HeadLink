@@ -44,6 +44,13 @@
 // open and close (a second press, a press on the view, the 30 s timeout, a call), an alert
 // take the tile over a notification and two presses dismiss it, and the header's glyph, its
 // warning mark and the text's clearance from it; it hands off with the lab through two files.
+// With --script assistant (the voice assistant) it presses the voice button six times, once
+// for each /out/assistant-go-<n> the lab script writes after queueing that scene's clips: a
+// VOICE_SESSION_REQUEST (start) on the control channel for scene 1, the steering-wheel key 84
+// for scenes 3 and 5, and the dashboard's mic bubble for scenes 2, 4 and 6. After scenes 1 and
+// 2 it watches the map pane for the numbered pins, in the palette's accent: that one appeared
+// and the map moved to it (scene 1), and that pins appeared (scene 2), rendering each. It ends
+// the session once the lab writes /out/assistant-done; the app's report says what was heard.
 // That is the independent decode, input, audio, map-motion, guidance and day/night
 // evidence for P4, P5.1, P5.3, P6.1, P6.5 and P7.6; it proves nothing about a factory
 // head unit.
@@ -301,6 +308,13 @@ struct DashboardPane {
     /// margin left of the notification pause, full header height and 2.2 headers wide. A
     /// change there not made here shows up as a press on the item that opens nothing.
     Rect headerWeather;
+    /// The voice assistant (the assistant script): DashboardLayout.voiceBubble, the mic bubble
+    /// at the top of the map pane's bottom-left stack (mapBubble(MAP_ACTIONS.size), a margin
+    /// above the compass), and the size of one numbered pin (voicePin, which is
+    /// alternativeBubble: three quarters of a bubble tall, two and a half times as wide). A
+    /// change there not made here shows up as a mic press that opens no conversation.
+    Rect voiceBubble;
+    int voicePinWidth = 0, voicePinHeight = 0;
 
     /// Mirrors DashboardLayout (Dashboard.kt): the pane, zoomBubble, headerBattery,
     /// headerSignal and headerIcon. A change there that is not made here shows up as a
@@ -410,6 +424,13 @@ struct DashboardPane {
         pane.mapFull = {mapX, bodyY + margin, paneWidth, paneHeight};
         const Rect& full = pane.mapFull;
         const int mapBubble = std::max(24, std::min(full.width, full.height) / 8);
+        // DashboardLayout.voiceBubble = mapBubble(MAP_ACTIONS.size); MAP_ACTIONS is recentre
+        // and compass, so it is index 2 of the stack rising from the pane's bottom-left corner.
+        const int mapActions = 2;
+        const int voiceBottom = full.y + full.height - margin - mapActions * (mapBubble + margin);
+        pane.voiceBubble = {full.x + margin, voiceBottom - mapBubble, mapBubble, mapBubble};
+        pane.voicePinHeight = std::max(24, mapBubble * 3 / 4);
+        pane.voicePinWidth = pane.voicePinHeight * 5 / 2;
         const Rect card = {full.x + margin, full.y + margin, std::max(0, full.width - 2 * margin), std::max(24, full.height / 5)};
         const int tall = offerStacked ? card.height + std::max(mapBubble + 2 * margin, card.height * 3 / 4)
                                       : std::max(card.height, margin + card.height / 2 + mapBubble + margin);
@@ -1514,7 +1535,7 @@ int main(int argc, char** argv)
     QCommandLineOption scriptOption("script",
                                     "Projection script: taps, focus, stall, transport, audio, "
                                     "track, navigation, guidance, daynight, controls, endroute, calls, speech, voice, traffic, "
-                                    "weather, congestion, or none.", "name", "taps");
+                                    "weather, congestion, assistant, or none.", "name", "taps");
     QCommandLineOption trafficModeOption("traffic-mode",
                                          "For --script traffic (P9): offer (wait for the divided turn card, "
                                          "flip the palette and back for the renders, press Keep, wait for a "
@@ -1632,7 +1653,7 @@ int main(int argc, char** argv)
     const QString script = parser.value(scriptOption);
     if (!QStringList{"taps", "focus", "stall", "transport", "audio", "track", "navigation",
                      "guidance", "daynight", "controls", "endroute", "calls", "speech", "voice", "traffic", "weather",
-                     "congestion", "none"}
+                     "congestion", "assistant", "none"}
              .contains(script)) {
         QTextStream(stderr) << "invalid --script\n";
         return 1;
@@ -1801,7 +1822,7 @@ int main(int argc, char** argv)
         QTextStream(stderr) << "--script weather needs --weather-dir\n";
         return 1;
     }
-    if ((script == "calls" || script == "speech" || script == "weather") && !projection) {
+    if ((script == "calls" || script == "speech" || script == "weather" || script == "assistant") && !projection) {
         QTextStream(stderr) << "--script " << script << " needs --projection\n";
         return 1;
     }
@@ -2891,6 +2912,89 @@ int main(int argc, char** argv)
             << pane.flexTile.y << "+" << pane.flexTile.width << "x" << pane.flexTile.height << "\n";
         out.flush();
     }
+    // The assistant script. The lab writes /out/assistant-go-<n> once scene n's clips are
+    // queued in the app, and /out/assistant-done once the last scene is checked; this presses
+    // the voice button for each scene the way that scene names. Scenes 1 and 2 put numbered
+    // pins on the map: the accent-filled capsules of DashboardDrawing.drawVoicePins, counted
+    // here as connected areas of accent pixels in the map pane, the turn card and the mic
+    // bubble (lit in the accent while a conversation is open) left out. Pins close together
+    // overlap into one area, so the count is reported and only "at least one" is checked; the
+    // app's dashboard_voice_pins_max says how many were drawn.
+    const QString ASSISTANT_GO = "/out/assistant-go-", ASSISTANT_DONE = "/out/assistant-done";
+    const qint64 ASSISTANT_GO_MS = 600000, ASSISTANT_SAMPLE_MS = 500;
+    const int ASSISTANT_SCENES = 6;
+    // A third of one pin, in pixels: less than that is a fragment of something else.
+    const int ASSISTANT_PIN_MIN = std::max(1, pane.voicePinWidth * pane.voicePinHeight / 3);
+    int assistantScene = 0, assistantPresses = 0;
+    qint64 assistantWaitFrom = 0, assistantSampleAt = 0;
+    QByteArray assistantMapBefore;
+    // Per pin scene (1 and 2): the accent before the press, the most pin areas and accent
+    // pixels seen after it, the picture of the most, and how much the map pane had changed
+    // from before the press in the first picture with a pin in it.
+    struct AssistantPins {
+        int baseBlobs = -1, basePixels = -1, maxBlobs = -1, maxPixels = -1, maxPicture = -1;
+        double mapChanged = -1.0;
+        bool seen = false;
+    } assistantPins[2];
+    struct PinCount {
+        int blobs = 0, pixels = 0;
+    };
+    auto assistantPinCount = [&]() {
+        PinCount found;
+        const DashboardPane::Rect& full = pane.mapFull;
+        const int step = 2;
+        const int cols = full.width / step, rows = full.height / step;
+        if (cols <= 0 || rows <= 0)
+            return found;
+        auto inside = [](const DashboardPane::Rect& r, int x, int y) {
+            return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        };
+        std::vector<char> grid(static_cast<size_t>(cols) * rows, 0);
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                const int x = full.x + c * step, y = full.y + r * step;
+                if (inside(pane.voiceBubble, x, y) || inside(pane.turnCard, x, y))
+                    continue;
+                const Yuv p = decoder.sample(x, y);
+                if (p.y >= 0 && accentPixel(p.y, p.u, p.v)) {
+                    grid[static_cast<size_t>(r) * cols + c] = 1;
+                    found.pixels += step * step;
+                }
+            }
+        }
+        std::vector<int> stack;
+        for (int start = 0; start < cols * rows; ++start) {
+            if (grid[start] != 1)
+                continue;
+            int cells = 0;
+            grid[start] = 2;
+            stack.push_back(start);
+            while (!stack.empty()) {
+                const int at = stack.back();
+                stack.pop_back();
+                ++cells;
+                const int r = at / cols, c = at % cols;
+                const int next[4] = {r > 0 ? at - cols : -1, r + 1 < rows ? at + cols : -1, c > 0 ? at - 1 : -1,
+                                     c + 1 < cols ? at + 1 : -1};
+                for (int n : next) {
+                    if (n >= 0 && grid[n] == 1) {
+                        grid[n] = 2;
+                        stack.push_back(n);
+                    }
+                }
+            }
+            if (cells * step * step >= ASSISTANT_PIN_MIN)
+                ++found.blobs;
+        }
+        return found;
+    };
+    if (projection && script == "assistant") {
+        out << "receiver_assistant=layout bubble=" << pane.voiceBubble.x << "," << pane.voiceBubble.y << "+"
+            << pane.voiceBubble.width << "x" << pane.voiceBubble.height << " pin=" << pane.voicePinWidth << "x"
+            << pane.voicePinHeight << " map=" << pane.mapFull.x << "," << pane.mapFull.y << "+" << pane.mapFull.width
+            << "x" << pane.mapFull.height << "\n";
+        out.flush();
+    }
     if (projection && script != "none") {
         QObject::connect(&scriptTimer, &QTimer::timeout, &app, [&]() {
             if (!video || !input || decoder.frames == 0)
@@ -2929,6 +3033,8 @@ int main(int argc, char** argv)
                 base = 1500;
             else if (script == "congestion")
                 base = 1600;
+            else if (script == "assistant")
+                base = 1700;
             switch (step + base) {
             case 0:
             case 2:
@@ -4830,6 +4936,105 @@ int main(int argc, char** argv)
                 step = 99;
                 break;
             }
+            // The assistant script: one press per scene, each once the lab has queued that
+            // scene's clips, and after scenes 1 and 2 a watch for the numbered pins until the
+            // lab queues the next scene (by then it has checked this one's outcome).
+            case 1700: {
+                if (assistantWaitFrom == 0)
+                    assistantWaitFrom = uptime.elapsed();
+                if (assistantScene == ASSISTANT_SCENES) {
+                    if (!QFile::exists(ASSISTANT_DONE)) {
+                        if (uptime.elapsed() - assistantWaitFrom < ASSISTANT_GO_MS)
+                            return;
+                        check(false, "the lab script never said the last scene was checked");
+                    }
+                    out << "receiver_assistant=done presses=" << assistantPresses << "\n";
+                    out.flush();
+                    step = 99;
+                    break;
+                }
+                const int scene = assistantScene + 1;
+                if (!QFile::exists(ASSISTANT_GO + QString::number(scene))) {
+                    if (uptime.elapsed() - assistantWaitFrom < ASSISTANT_GO_MS)
+                        return;
+                    check(false, QString("the lab script never queued scene %1").arg(scene));
+                    step = 99;
+                    break;
+                }
+                if (scene <= 2) {
+                    AssistantPins& pins = assistantPins[scene - 1];
+                    const PinCount base = assistantPinCount();
+                    pins.baseBlobs = base.blobs;
+                    pins.basePixels = base.pixels;
+                    assistantMapBefore = paneLuma(pane.mapFull);
+                }
+                const char* kind = scene == 1 ? "voice-session" : (scene == 3 || scene == 5) ? "key-84" : "mic-bubble";
+                QString where;
+                if (scene == 1) {
+                    // VOICE_SESSION_START: control message 0x0011 with the body 08 01, which the
+                    // app takes as a press of the steering wheel's voice button.
+                    session->controlChannel()->sendVoiceSessionRequest(1);
+                } else if (scene == 3 || scene == 5) {
+                    input->sendButtonEvent(84, true, uptime.elapsed() * 1000);
+                    input->sendButtonEvent(84, false, uptime.elapsed() * 1000 + 1);
+                    ++keys;
+                } else {
+                    const QPoint at(pane.voiceBubble.x + pane.voiceBubble.width / 2,
+                                    pane.voiceBubble.y + pane.voiceBubble.height / 2);
+                    const QPoint touchPoint = caps.toTouch(at);
+                    const oaa::hu::InputChannelHandler::Pointer pointer{touchPoint.x(), touchPoint.y(), 0};
+                    input->sendTouchIndication(1, &pointer, 0, 0, uptime.elapsed() * 1000);
+                    input->sendTouchIndication(1, &pointer, 0, 1, uptime.elapsed() * 1000 + 1);
+                    ++taps;
+                    where = QString(" frame=%1,%2 touch=%3,%4").arg(at.x()).arg(at.y()).arg(touchPoint.x()).arg(touchPoint.y());
+                }
+                ++assistantPresses;
+                assistantScene = scene;
+                assistantWaitFrom = uptime.elapsed();
+                out << "receiver_assistant=press " << scene << " " << kind << where << " picture=" << decoder.frames << "\n";
+                out.flush();
+                if (scene <= 2) {
+                    assistantSampleAt = 0;
+                    ++step;
+                }
+                break;
+            }
+            case 1701: {
+                AssistantPins& pins = assistantPins[assistantScene - 1];
+                const bool next = QFile::exists(ASSISTANT_GO + QString::number(assistantScene + 1));
+                if (!next && uptime.elapsed() - assistantWaitFrom < ASSISTANT_GO_MS) {
+                    if (uptime.elapsed() < assistantSampleAt)
+                        return;
+                    assistantSampleAt = uptime.elapsed() + ASSISTANT_SAMPLE_MS;
+                    const PinCount now = assistantPinCount();
+                    const bool pinned = now.blobs >= 1 && now.pixels - std::max(0, pins.basePixels) >= ASSISTANT_PIN_MIN;
+                    if (pinned && !pins.seen) {
+                        pins.seen = true;
+                        pins.mapChanged = changedFraction(assistantMapBefore, paneLuma(pane.mapFull), TRACK_LUMA_THRESHOLD);
+                        out << "receiver_assistant=pins " << assistantScene << " first picture=" << decoder.frames
+                            << " blobs=" << now.blobs << " pixels=" << now.pixels << " map_changed=" << pins.mapChanged << "\n";
+                        out.flush();
+                    }
+                    // The latest picture with the most pin areas: by then the tiles round them have landed.
+                    if (pinned && now.blobs >= pins.maxBlobs) {
+                        pins.maxBlobs = now.blobs;
+                        pins.maxPicture = decoder.frames;
+                    }
+                    pins.maxPixels = std::max(pins.maxPixels, now.pixels);
+                    return;
+                }
+                out << "receiver_assistant=pins " << assistantScene << " seen=" << (pins.seen ? "true" : "false")
+                    << " blobs=" << pins.baseBlobs << "->" << pins.maxBlobs << " pixels=" << pins.basePixels << "->"
+                    << pins.maxPixels << " map_changed=" << pins.mapChanged << " picture=" << pins.maxPicture << "\n";
+                if (pins.maxPicture > 0) {
+                    out << "receiver_assistant=render " << (assistantScene == 1 ? "assistant-rockdale" : "assistant-round-rock")
+                        << " picture=" << pins.maxPicture << "\n";
+                }
+                out.flush();
+                // The next scene's press, or the end of the wait, is case 1700's.
+                step = 0;
+                break;
+            }
             default:
                 scriptTimer.stop();
                 QTimer::singleShot(holdMs, &app, [&]() {
@@ -4987,6 +5192,22 @@ int main(int argc, char** argv)
             out << "receiver_weather=summary mode=" << weatherMode << " opens=" << weatherOpens
                 << " timeout_s=" << weatherTimeoutS << " header_mark=" << weatherHeaderMark
                 << " notifier_ms=" << weatherNotifierMs << " " << weatherResults.join(' ') << "\n";
+        }
+        if (script == "assistant") {
+            // The assistant, from the receiver's side: six presses landed, a pin came up after
+            // scene 1's press with the map moved to it, and pins came up after scene 2's. What
+            // was heard and done, and how many pins were drawn, is the app's report's to say.
+            check(step >= 99 && assistantScene == ASSISTANT_SCENES,
+                  QString("the assistant script stopped after scene %1").arg(assistantScene));
+            check(assistantPresses == ASSISTANT_SCENES, QString("%1 voice presses, not %2").arg(assistantPresses).arg(ASSISTANT_SCENES));
+            check(assistantPins[0].seen, "scene 1: no pin appeared on the map pane");
+            check(assistantPins[0].mapChanged >= TRACK_MOVED_MIN,
+                  QString("scene 1: the map pane changed only %1 when the pin appeared").arg(assistantPins[0].mapChanged));
+            check(assistantPins[1].seen, "scene 2: no pin appeared on the map pane");
+            out << "receiver_assistant=summary presses=" << assistantPresses << " keys=" << keys
+                << " scene1_pin_areas=" << assistantPins[0].maxBlobs << " scene1_map_changed=" << assistantPins[0].mapChanged
+                << " scene2_pin_areas=" << assistantPins[1].maxBlobs << " scene2_accent_pixels=" << assistantPins[1].basePixels
+                << "->" << assistantPins[1].maxPixels << "\n";
         }
         if (guidanceDrive && navigation) {
             // P6.5, from the receiver's own decode: the source put a route on the cluster,

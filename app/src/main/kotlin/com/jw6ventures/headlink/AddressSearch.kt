@@ -167,6 +167,70 @@ class AddressSearch(private val sources: () -> List<ObfSource>) {
         }
     }
 
+    /**
+     * The city or village named exactly [name] (not a prefix), for a spoken "in <town>": the
+     * best kind first, then the nearest to ([nearLat], [nearLon]) when given. Null when no
+     * file has it. Blocking file I/O like [suggest]; a failed source is counted in [stats].
+     */
+    fun town(name: String, nearLat: Double?, nearLon: Double?): ObfCity? {
+        val typed = AddressText.normalize(name)
+        if (typed.isEmpty()) return null
+        val origin = if (nearLat != null && nearLon != null) Point(nearLat, nearLon) else null
+        val files = try { sources() } catch (e: Exception) { stats.failed(); return null }
+        val found = ArrayList<ObfCity>()
+        for (source in files) {
+            try {
+                matchCities(cityIndex(source), typed, origin, 1).firstOrNull()
+                    ?.takeIf { it.second == CITY_FULL }?.let { found.add(it.first) }
+            } catch (e: IOException) {
+                stats.failed()
+            } catch (e: RuntimeException) {
+                stats.failed()
+            }
+        }
+        fun d(c: ObfCity) = if (origin == null) 0.0 else PoiRules.metres(origin.lat, origin.lon, c.latitude, c.longitude)
+        return found.minWithOrNull(compareBy<ObfCity> { it.type.ordinal }.thenBy { d(it) })
+    }
+
+    /**
+     * Points of the streets named like [road] in the cities within [ROAD_RADIUS_M] of
+     * ([nearLat], [nearLon]): one point per street entry, distinct to 1e-4 degrees. Coarse,
+     * but enough to rank places by how near they are to the road. Every typed word must be
+     * in the street's name; all-digit words compare whole, so "79" never matches "179".
+     * Blocking file I/O like [suggest]; a failed source is counted in [stats].
+     */
+    fun roadPoints(road: String, nearLat: Double, nearLon: Double): List<Pair<Double, Double>> {
+        val typed = AddressText.normalize(road).split(' ').filter { it.isNotEmpty() }
+        if (typed.isEmpty()) return emptyList()
+        fun holds(name: String?): Boolean {
+            if (name.isNullOrBlank()) return false
+            val words = AddressText.normalize(name).split(' ').filter { it.isNotEmpty() }
+            return words.containsAll(typed)
+        }
+        val files = try { sources() } catch (e: Exception) { stats.failed(); return emptyList() }
+        val out = LinkedHashMap<String, Pair<Double, Double>>()
+        for (source in files) {
+            try {
+                val cities = cityIndex(source).places
+                    .map { it.city to PoiRules.metres(nearLat, nearLon, it.city.latitude, it.city.longitude) }
+                    .filter { it.second <= ROAD_RADIUS_M }
+                    .sortedBy { it.second }
+                    .take(MAX_ROAD_CITIES)
+                for ((city, _) in cities) {
+                    for (s in streetIndex(source, city).list) {
+                        if (!holds(s.name) && !holds(s.nameEn)) continue
+                        out.putIfAbsent("${Math.round(s.latitude * 1e4)}|${Math.round(s.longitude * 1e4)}", s.latitude to s.longitude)
+                    }
+                }
+            } catch (e: IOException) {
+                stats.failed()
+            } catch (e: RuntimeException) {
+                stats.failed()
+            }
+        }
+        return out.values.toList()
+    }
+
     // ---- one source ------------------------------------------------------------------------
 
     private fun searchSource(source: ObfSource, readings: List<AddressQuery>, run: Run) {
@@ -650,6 +714,9 @@ class AddressSearch(private val sources: () -> List<ObfSource>) {
         private const val MAX_CACHED_CITIES = 256
 
         private const val POI_RADIUS_M = 15_000.0
+        /** Cities around a centre whose streets [roadPoints] reads. */
+        private const val ROAD_RADIUS_M = 15_000.0
+        private const val MAX_ROAD_CITIES = 12
         private const val MIN_POI_CHARS = 2
         /** POIs per button kind scanned near the phone when the reader's own name match finds none. */
         private const val POI_SCAN_PER_KIND = 1000

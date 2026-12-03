@@ -3,12 +3,16 @@
 // the car's hands-free link is ever chosen and a recorder on any other microphone is
 // refused, the clip format the speech engine takes, levels in dBFS, the end of an
 // utterance after speech and quiet, the no-speech timeout, road noise that never counts
-// as speech, and a report of counts and milliseconds only. MicRules, UtteranceDetector
-// and MicTally are pure Kotlin; BluetoothMic, the Android glue (AudioManager's
-// communication device, AudioRecord), needs a phone and a car.
+// as speech, a report of counts and milliseconds only, and the emulator lab's clip played
+// through the same end-of-speech logic. MicRules, UtteranceDetector, MicTally and
+// MicLabClip are pure Kotlin; BluetoothMic, the Android glue (AudioManager's
+// communication device, AudioRecord, the lab clip's queue and pacing), needs a phone and a car.
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import com.jw6ventures.headlink.MicEnd;
 import com.jw6ventures.headlink.MicFailure;
+import com.jw6ventures.headlink.MicLabClip;
 import com.jw6ventures.headlink.MicPort;
 import com.jw6ventures.headlink.MicResult;
 import com.jw6ventures.headlink.MicRules;
@@ -37,6 +41,8 @@ public final class MicCaptureTest {
         roadNoiseIsNotSpeech();
         speechOverRoadNoiseIsHeard();
         theReportHoldsCountsOnly();
+        aLabClipEndsWhereTheDetectorEndsIt();
+        aLabClipStopsLikeCapture();
         System.out.println("jni-host-test: ok " + passed + " microphone checks");
     }
 
@@ -152,6 +158,7 @@ public final class MicCaptureTest {
         String empty = tally.report();
         check(empty.contains("mic_captures=0") && empty.contains("mic_outcomes=-") && empty.contains("mic_route_ms_last=-"),
                 "an empty report");
+        check(empty.contains("mic_lab_clips=0"), "no lab clips in an empty report");
         MicStats stats = new MicStats(850, false, MicRules.SOURCE_RECOGNITION, 2000, 1500, 40, -12.0, -48.0);
         tally.record(new MicResult.Heard(new VoiceClip(new short[32000], 16000), MicEnd.UTTERANCE_END, stats));
         tally.record(new MicResult.Failed(MicFailure.NO_BLUETOOTH_MIC, null));
@@ -167,6 +174,91 @@ public final class MicCaptureTest {
         for (String line : report.split("\n")) {
             check(line.startsWith("mic_"), "only mic_ lines: " + line);
         }
+    }
+
+    /**
+     * A clip in the lab's format (tools/voice-clips.sh): [beforeMs] of low deterministic
+     * dither (about -66 dBFS, never digital zero), a 440 Hz tone standing in for speech for
+     * [speechMs], then [afterMs] of dither.
+     */
+    private static short[] labClip(int beforeMs, int speechMs, int afterMs) {
+        int before = beforeMs * 16;
+        int speech = speechMs * 16;
+        short[] out = new short[before + speech + afterMs * 16];
+        int seed = 12345;
+        for (int i = 0; i < out.length; i++) {
+            if (i >= before && i < before + speech) {
+                out[i] = (short) Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / 16000.0));
+            } else {
+                seed = seed * 1103515245 + 12345;
+                out[i] = (short) (((seed >>> 16) % 57) - 28);
+            }
+        }
+        return out;
+    }
+
+    private static byte[] littleEndian(short[] samples) {
+        byte[] out = new byte[samples.length * 2];
+        for (int i = 0; i < samples.length; i++) {
+            out[2 * i] = (byte) samples[i];
+            out[2 * i + 1] = (byte) (samples[i] >> 8);
+        }
+        return out;
+    }
+
+    private static void aLabClipEndsWhereTheDetectorEndsIt() {
+        MicLabClip lab = MicLabClip.INSTANCE;
+        short[] clip = labClip(600, 1200, 1500);
+        short[] samples = lab.samples(littleEndian(clip));
+        check(Arrays.equals(samples, clip), "the clip file is signed 16-bit little-endian");
+        check(lab.samples(new byte[] {0x00, (byte) 0x80})[0] == Short.MIN_VALUE, "the high byte carries the sign");
+        check(lab.samples(new byte[] {1, 2, 3}).length == 1, "an odd last byte is dropped");
+        check(MicRules.INSTANCE.dbfs(clip, 0, 9600) < -60 && MicRules.INSTANCE.dbfs(clip, 0, 9600) > -72,
+                "the lead-in is low dither, got " + MicRules.INSTANCE.dbfs(clip, 0, 9600));
+
+        List<Integer> frames = new ArrayList<>();
+        MicResult.Heard heard = lab.play(samples, new UtteranceTuning(), frame -> frames.add(frame));
+        MicStats stats = heard.getStats();
+        check(heard.getEnd() == MicEnd.UTTERANCE_END, "the detector ends it, got " + heard.getEnd());
+        // 600 ms of dither, 1200 ms of speech, then 900 ms of quiet: 135 frames, short of the clip's 165.
+        check(stats.getHeardMs() == 2700, "it ends 900 ms after the speech, got " + stats.getHeardMs());
+        check(heard.getClip().getSamples().length == 2700 * 16, "the clip is cut where it ended");
+        check(Arrays.equals(heard.getClip().getSamples(), Arrays.copyOf(clip, 2700 * 16)), "and is the clip's start");
+        check(frames.size() == 135, "one pacing call per frame fed, got " + frames.size());
+        for (int i = 0; i < frames.size(); i++) check(frames.get(i) == i, "frames paced in order");
+        check(stats.getSpeechMs() == 1200, "the speech is counted, got " + stats.getSpeechMs());
+        check(stats.getFirstSoundMs() == 0, "dither is never digital silence");
+        check(stats.getNoiseDbfs() < -60 && stats.getNoiseDbfs() > -72, "the floor is the dither, got " + stats.getNoiseDbfs());
+        check(stats.getPeakDbfs() > -13 && stats.getPeakDbfs() < -11, "the peak is the tone's, got " + stats.getPeakDbfs());
+        check(stats.getSource().equals(MicRules.SOURCE_LAB) && stats.getRouteMs() == 0 && !stats.getNeededCallMode(),
+                "a lab clip says so and has no route");
+
+        MicTally tally = new MicTally();
+        tally.record(heard, true);
+        tally.record(new MicResult.Failed(MicFailure.NO_BLUETOOTH_MIC, null));
+        String report = tally.report();
+        check(report.contains("mic_captures=2") && report.contains("mic_lab_clips=1"),
+                "a lab clip counts as a capture and as a lab clip: " + report);
+        check(report.contains("mic_outcomes=no_bluetooth_mic:1,utterance_end:1"), "both outcomes counted: " + report);
+        check(report.contains("mic_source_last=lab_clip"), "the lab clip's source");
+    }
+
+    private static void aLabClipStopsLikeCapture() {
+        MicLabClip lab = MicLabClip.INSTANCE;
+        short[] quiet = labClip(2000, 0, 0);
+        MicResult.Heard whole = lab.play(quiet, new UtteranceTuning(), frame -> true);
+        check(whole.getEnd() == MicEnd.FINISHED && whole.getStats().getHeardMs() == 2000,
+                "a clip that ends first ends as finished, with all of it");
+        MicResult.Heard stopped = lab.play(quiet, new UtteranceTuning(), frame -> frame < 10);
+        check(stopped.getEnd() == MicEnd.FINISHED && stopped.getStats().getHeardMs() == 200,
+                "stopping it keeps what was heard, got " + stopped.getStats().getHeardMs());
+        MicResult.Heard nothing = lab.play(quiet, new UtteranceTuning(10.0, -50.0, 3, 900, 1000), frame -> true);
+        check(nothing.getEnd() == MicEnd.NO_SPEECH && nothing.getClip().getSamples().length == 0,
+                "no speech by the timeout gives an empty clip");
+        short[] endless = labClip(600, 31_000, 0);
+        MicResult.Heard capped = lab.play(endless, new UtteranceTuning(), frame -> true);
+        check(capped.getEnd() == MicEnd.MAX_LENGTH && capped.getClip().getSamples().length == MicRules.MAX_SAMPLES,
+                "speech past 30 s stops at the cap");
     }
 
     private static void check(boolean condition, String what) {

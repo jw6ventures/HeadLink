@@ -117,6 +117,17 @@
 #   its 30 s cap, dBFS levels, the end of an utterance after speech and quiet, the
 #   no-speech timeout, road noise that never reads as speech, and a report of counts only.
 #   Whether a phone and car open the link, and how fast, needs both (BluetoothMic).
+# * VoiceCommandsTest: the voice assistant's words - commands (navigate with a town and a
+#   road, text, call with a number kind, reply, media, play by name, cancel, unknown),
+#   answers (yes, change, cancel, picks), contacts matched by name with one fuzzy letter,
+#   the number chosen, and the recognizer's prompt. No phone, no contacts provider.
+# * VoiceDialogTest: the voice assistant's conversation over a fake world - texting with a
+#   read-back, which contact, which number, change and cancel, one retry then giving up with
+#   nothing sent, places with numbered pins picked by voice or tap, calls, replies, a part
+#   turned off, and a report of counts and outcome kinds with no words in it.
+# * DashboardVoiceTest: the dashboard's mic bubble clear of every other control at 1080p,
+#   726x480 and 800x480 both sides, its press handed out once, the conversation panel's rows
+#   and buttons over the media pane, and the numbered map pins tapped without a pan.
 # * TrafficClientTest: P9.1's live traffic client and P9.2's response parsing - no request
 #   at all while the integration is off or keyless (the injected HTTP layer is never
 #   called), exactly the two GETs with gzip, every request counted before it is sent,
@@ -250,6 +261,15 @@
 #   close and reload; text cleaning, the CPU feature check and the report's counts.
 #   WHISPER_MODEL=<a ggml model file> adds its load time and 5 s of silence; without it the
 #   summary line says so. The model file grant and the arm64 build need a phone.
+# * VoiceAudioTest (-Xcheck:jni): the voice assistant over real speech audio - with
+#   WHISPER_MODEL (judged with ggml-tiny.en.bin) and VOICE_CLIPS (tools/voice-clips.sh's
+#   eSpeak NG clips), each clip through the UtteranceDetector (ending after the speech, never
+#   cutting it short), the same library and WhisperEngine with the prompt VoiceAssistant
+#   builds for its question, and VoiceCommands or VoiceAnswers, against phrases.tsv's expect
+#   column; every clean clip must be understood, and each clip's transcript and timings are
+#   shown. The clips under synthetic brown noise at 15 and 5 dB SNR are counted, not
+#   asserted: synthetic noise is not car evidence, nor eSpeak a driver. Without both the
+#   summary line says so.
 # LabDrive.java and LabTraffic.java are compiled here but not run: they are generators run
 # by hand over an OBF_DIR holding Us_massachusetts_northamerica.obf (and, for LabDrive's
 # `austin` drives, Us_texas_austin_northamerica.obf), routing with
@@ -302,6 +322,9 @@ java -cp "$out:$classes:$stdlib" CallStateTest
 java -cp "$out:$classes:$stdlib" StatusTextTest
 java -cp "$out:$classes:$stdlib" SpeechQueueTest
 java -cp "$out:$classes:$stdlib" MicCaptureTest
+java -cp "$out:$classes:$stdlib" VoiceCommandsTest
+java -cp "$out:$classes:$stdlib" VoiceDialogTest
+java -cp "$out:$classes:$stdlib" DashboardVoiceTest
 java -cp "$out:$classes:$stdlib" VoicePromptsTest
 java -cp "$out" MapThemeTest
 java -cp "$out:$classes:$stdlib" TrafficClientTest
@@ -334,6 +357,16 @@ if [ "$status" != 0 ] || grep -E 'WARNING in native method|FATAL ERROR' "$out/sp
     exit 1
 fi
 grep '^jni-host-test:' "$out/speech.txt"
+status=0
+java -Xcheck:jni --add-opens java.base/java.io=ALL-UNNAMED -Djava.library.path=target/whisper/x86_64-linux-gnu \
+    -cp "$out:$classes:$stdlib" VoiceAudioTest "${WHISPER_MODEL:-}" "${VOICE_CLIPS:-}" > "$out/voice-audio.txt" 2>&1 || status=$?
+if [ "$status" != 0 ] || grep -E 'WARNING in native method|FATAL ERROR' "$out/voice-audio.txt"; then
+    cat "$out/voice-audio.txt"
+    echo "jni-host-test: voice audio failed (exit $status)" >&2
+    exit 1
+fi
+# Each clip's line (synthetic phrases, so the transcripts may be shown), then the summary.
+grep -E '^(voice-audio|jni-host-test):' "$out/voice-audio.txt"
 status=0
 java -Xcheck:jni --add-opens java.base/sun.nio.ch=ALL-UNNAMED -Djava.library.path=target/release \
     -cp "$out:$classes:$stdlib" JniContractTest > "$out/output.txt" 2>&1 || status=$?
