@@ -434,7 +434,7 @@ The OsmAnd maps card moved to the Maps tab in 0.12; see [OsmAnd maps](#osmand-ma
 
 One card, marked experimental in its title, its caption and its switch: voice input has
 been tested only in the emulator lab with synthetic speech, not yet in a car. The switch
-(off by default; turning it on asks for Microphone), then the speech model rows, **Test
+(off by default; turning it on asks for no permission), then the speech model rows, **Test
 car microphone**, and one switch per voice part (destinations, texting, calling, replies,
 media), each off by default with a line under it saying what it still needs. The rows
 below the switch show only while it is on. The microphone is described in
@@ -603,7 +603,6 @@ spec.md §5.2 and `app/src/main/AndroidManifest.xml`.
 | Android's companion-device dialog | Turning on **Link the car for wireless** | No wake-up when the car connects |
 | Android's Wi-Fi network approval | The first wireless connection to a car's Wi-Fi ([connecting.md](connecting.md)) | No wireless |
 | Breezy Weather's `READ_PROVIDER` | Turning on **Show weather**, or Grant | The weather item shows a dash |
-| Microphone (`RECORD_AUDIO`), voice input (experimental) | Turning on **Voice input**, or **Test car microphone** while it is not granted | No voice input |
 | Contacts (`READ_CONTACTS`) and SMS (`SEND_SMS`), voice input (experimental) | Turning on **Text a contact by voice** | Without them, texting a contact by name can't be used; replies and destinations by voice still work |
 | Contacts (`READ_CONTACTS`) and Phone (`CALL_PHONE`), voice input (experimental) | Turning on **Call a contact by voice** | Without them, calling a contact by name can't be used; the rest of voice input still works |
 | `MANAGE_ONGOING_CALLS` app-op | Never prompted. Run once from a computer: `adb shell appops set --user 0 com.jw6ventures.headlink MANAGE_ONGOING_CALLS allow` (`CallControl.GRANT_COMMAND`, shown under Call controls) | Calls fall back to the dialer's notification: answer, decline and hang up, but no mute or keypad |

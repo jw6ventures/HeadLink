@@ -1,19 +1,18 @@
-// Voice input's microphone rules on a desktop JVM (spec.md 2.1 and 5.2 as amended
-// 11 November 2026; docs/audio-and-speech.md, "Voice input: the car's microphone"): only
-// the car's hands-free link is ever chosen and a recorder on any other microphone is
-// refused, the clip format the speech engine takes, levels in dBFS, the end of an
+// Voice input's microphone rules on a desktop JVM (spec.md 2.1 and 5.2 as amended;
+// docs/audio-and-speech.md, "Voice input: the car's microphone"): the head unit's PCM
+// turned into the 16 kHz mono clip the speech engine takes, levels in dBFS, the end of an
 // utterance after speech and quiet, the no-speech timeout, road noise that never counts
 // as speech, a report of counts and milliseconds only, and the emulator lab's clip played
-// through the same end-of-speech logic. MicRules, UtteranceDetector, MicTally and
-// MicLabClip are pure Kotlin; BluetoothMic, the Android glue (AudioManager's
-// communication device, AudioRecord, the lab clip's queue and pacing), needs a phone and a car.
+// through the same end-of-speech logic. MicRules, UtteranceDetector, UtteranceCapture,
+// MicTally and MicLabClip are pure Kotlin; CarMic, the glue to the native session's
+// microphone and the lab clip's queue and pacing, needs a phone and a car.
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import kotlin.Pair;
 import com.jw6ventures.headlink.MicEnd;
 import com.jw6ventures.headlink.MicFailure;
 import com.jw6ventures.headlink.MicLabClip;
-import com.jw6ventures.headlink.MicPort;
 import com.jw6ventures.headlink.MicResult;
 import com.jw6ventures.headlink.MicRules;
 import com.jw6ventures.headlink.MicStats;
@@ -25,14 +24,9 @@ import com.jw6ventures.headlink.VoiceClip;
 public final class MicCaptureTest {
     private static int passed;
     private static final MicRules RULES = MicRules.INSTANCE;
-    private static final int SCO = 7;
-    private static final int BUILTIN_MIC = 15;
-    private static final int WIRED_HEADSET = 3;
-    private static final int BLE_HEADSET = 26;
 
     public static void main(String[] args) {
-        onlyTheCarsLinkIsChosen();
-        theRecorderMustBeOnTheCarsLink();
+        theCarsFormatsBecomeSpeech();
         theClipIsWhatTheSpeechEngineTakes();
         levels();
         speechThenQuietEndsTheUtterance();
@@ -46,23 +40,27 @@ public final class MicCaptureTest {
         System.out.println("jni-host-test: ok " + passed + " microphone checks");
     }
 
-    private static void onlyTheCarsLinkIsChosen() {
-        MicPort car = new MicPort(SCO, 12);
-        check(RULES.pickRoute(List.of(new MicPort(BUILTIN_MIC, 1), car)) == car, "the car's hands-free link is chosen");
-        check(RULES.pickRoute(List.of(new MicPort(BUILTIN_MIC, 1))) == null, "the phone's own microphone never is");
-        check(RULES.pickRoute(List.of(new MicPort(WIRED_HEADSET, 2), new MicPort(BLE_HEADSET, 3))) == null,
-                "nor a wired or LE headset");
-        check(RULES.pickRoute(List.of()) == null, "nothing connected, nothing chosen");
-        check(MicRules.TYPE_BLUETOOTH_SCO == SCO && MicRules.TYPE_BUILTIN_MIC == BUILTIN_MIC,
-                "the mirrored constants are AudioDeviceInfo's");
-    }
+    private static void theCarsFormatsBecomeSpeech() {
+        check(RULES.usable(16000, 16, 1), "Ford's 16000/16/1 is read as it is");
+        check(RULES.usable(48000, 16, 2), "48 kHz stereo is averaged down");
+        check(!RULES.usable(44100, 16, 2) && !RULES.usable(8000, 16, 1) && !RULES.usable(16000, 8, 1)
+                && !RULES.usable(16000, 16, 6), "anything else is refused, never guessed at");
 
-    private static void theRecorderMustBeOnTheCarsLink() {
-        check(RULES.routedToCar(SCO), "a recorder on the car's link is kept");
-        check(!RULES.routedToCar(BUILTIN_MIC), "one on the phone's microphone is refused");
-        check(!RULES.routedToCar(null), "an unknown route is refused");
-        check(RULES.getSOURCES().equals(List.of(MicRules.SOURCE_RECOGNITION, MicRules.SOURCE_COMMUNICATION)),
-                "recognition first, then communication");
+        short[] out = new short[8];
+        byte[] mono = littleEndian(new short[] {100, -200, Short.MIN_VALUE});
+        Pair<Integer, Integer> read = RULES.toSpeech(mono, 5, 16000, 1, out, 2);
+        check(read.getFirst() == 4 && read.getSecond() == 2, "whole samples only; the odd byte waits, got " + read);
+        check(out[2] == 100 && out[3] == -200, "16 kHz mono passes through at the offset");
+
+        // 48 kHz stereo: one output sample from three frames of two channels.
+        byte[] stereo = littleEndian(new short[] {300, 900, 600, 0, 0, 1200, 7, 7});
+        read = RULES.toSpeech(stereo, stereo.length, 48000, 2, out, 0);
+        check(read.getFirst() == 12 && read.getSecond() == 1, "a partial run waits for the next read, got " + read);
+        check(out[0] == 500, "channels and frames averaged, got " + out[0]);
+
+        short[] full = new short[1];
+        read = RULES.toSpeech(mono, 6, 16000, 1, full, 0);
+        check(read.getFirst() == 2 && read.getSecond() == 1, "never past the end of the clip");
     }
 
     private static void theClipIsWhatTheSpeechEngineTakes() {
@@ -156,20 +154,18 @@ public final class MicCaptureTest {
     private static void theReportHoldsCountsOnly() {
         MicTally tally = new MicTally();
         String empty = tally.report();
-        check(empty.contains("mic_captures=0") && empty.contains("mic_outcomes=-") && empty.contains("mic_route_ms_last=-"),
+        check(empty.contains("mic_captures=0") && empty.contains("mic_outcomes=-") && empty.contains("mic_open_ms_last=-"),
                 "an empty report");
         check(empty.contains("mic_lab_clips=0"), "no lab clips in an empty report");
-        MicStats stats = new MicStats(850, false, MicRules.SOURCE_RECOGNITION, 2000, 1500, 40, -12.0, -48.0);
+        MicStats stats = new MicStats(850, 2000, 1500, 40, -12.0, -48.0);
         tally.record(new MicResult.Heard(new VoiceClip(new short[32000], 16000), MicEnd.UTTERANCE_END, stats));
-        tally.record(new MicResult.Failed(MicFailure.NO_BLUETOOTH_MIC, null));
-        MicStats slow = new MicStats(2400, true, "-", 0, 0, -1, MicRules.SILENCE_DB, MicRules.SILENCE_DB);
-        tally.record(new MicResult.Failed(MicFailure.ROUTE_TIMEOUT, slow));
+        tally.record(new MicResult.Failed(MicFailure.NO_CAR_MIC, null));
+        MicStats slow = new MicStats(2400, 0, 0, -1, MicRules.SILENCE_DB, MicRules.SILENCE_DB);
+        tally.record(new MicResult.Failed(MicFailure.LOST, slow));
         String report = tally.report();
         check(report.contains("mic_captures=3"), "three captures");
-        check(report.contains("mic_outcomes=no_bluetooth_mic:1,route_timeout:1,utterance_end:1"), "each outcome counted: " + report);
-        check(report.contains("mic_route_ms_last=2400") && report.contains("mic_route_ms_max=2400"), "route times");
-        check(report.contains("mic_call_mode_needed=1"), "call mode counted");
-        check(report.contains("mic_source_last=voice_recognition"), "the source that delivered");
+        check(report.contains("mic_outcomes=lost:1,no_car_mic:1,utterance_end:1"), "each outcome counted: " + report);
+        check(report.contains("mic_open_ms_last=2400") && report.contains("mic_open_ms_max=2400"), "first-audio times");
         check(report.contains("mic_heard_ms_total=2000"), "heard time");
         for (String line : report.split("\n")) {
             check(line.startsWith("mic_"), "only mic_ lines: " + line);
@@ -230,17 +226,16 @@ public final class MicCaptureTest {
         check(stats.getFirstSoundMs() == 0, "dither is never digital silence");
         check(stats.getNoiseDbfs() < -60 && stats.getNoiseDbfs() > -72, "the floor is the dither, got " + stats.getNoiseDbfs());
         check(stats.getPeakDbfs() > -13 && stats.getPeakDbfs() < -11, "the peak is the tone's, got " + stats.getPeakDbfs());
-        check(stats.getSource().equals(MicRules.SOURCE_LAB) && stats.getRouteMs() == 0 && !stats.getNeededCallMode(),
-                "a lab clip says so and has no route");
+        check(stats.getOpenMs() == 0, "a lab clip has no car to wait for");
 
         MicTally tally = new MicTally();
         tally.record(heard, true);
-        tally.record(new MicResult.Failed(MicFailure.NO_BLUETOOTH_MIC, null));
+        tally.record(new MicResult.Failed(MicFailure.NO_CAR_MIC, null));
         String report = tally.report();
         check(report.contains("mic_captures=2") && report.contains("mic_lab_clips=1"),
                 "a lab clip counts as a capture and as a lab clip: " + report);
-        check(report.contains("mic_outcomes=no_bluetooth_mic:1,utterance_end:1"), "both outcomes counted: " + report);
-        check(report.contains("mic_source_last=lab_clip"), "the lab clip's source");
+        check(report.contains("mic_outcomes=no_car_mic:1,utterance_end:1"), "both outcomes counted: " + report);
+        check(report.contains("mic_open_ms_last=-"), "and is kept out of the car's timings: " + report);
     }
 
     private static void aLabClipStopsLikeCapture() {

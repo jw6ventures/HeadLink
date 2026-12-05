@@ -6,15 +6,16 @@
 //!
 //! Order, one request at a time: open N → AV setup → open M → input binding → (open audio
 //! → audio AV setup) → (open `media_info`) → (open sensor → one sensor request per
-//! configured type) → video focus → start indication → (audio focus → audio start
-//! indication). Which sensor types those are is [`SensorSet`], the whole advertisement
-//! included (P5.2); position values are redacted unless
-//! [`ProjectionConfig::sensor_location`] asks for them, and every sensor failure stays
-//! non-fatal. Channel opens are sent on the target channel with flags 0x0F and their
+//! configured type) → (open `av_input` → its AV setup) → video focus → start indication →
+//! (audio focus → audio start indication). Which sensor types those are is
+//! [`SensorSet`], the whole advertisement included (P5.2); position values are redacted
+//! unless [`ProjectionConfig::sensor_location`] asks for them, and every sensor failure
+//! stays non-fatal. Channel opens are sent on the target channel with flags 0x0F and their
 //! response must come back on that channel with the 0x04 bit (AACS and Prodigy at the
 //! pins); any other response is counted and not accepted. Service messages use 0x0B.
-//! Keepalive stays live throughout. Nothing here opens the microphone, Bluetooth, or
-//! other advertised services.
+//! Keepalive stays live throughout. The head unit's microphone is opened only when
+//! [`ProjectionConfig::mic`] asks for it, and records only while the app listens
+//! ([`crate::mic`]); nothing here opens Bluetooth or other advertised services.
 //!
 //! **Streams (P5.3).** [`ProjectionState`] holds a [`StreamState`] per AV channel, video
 //! first and at most one audio channel after it, and inbound AV messages are routed by a
@@ -25,11 +26,12 @@
 //! and not the drive.
 use crate::{
     discovery::{
-        self, AudioChoice, InputChoice, MediaInfoChoice, NavigationChoice, Rect, SensorChoice,
-        VideoChoice,
+        self, AudioChoice, InputChoice, MediaInfoChoice, MicChoice, NavigationChoice, Rect,
+        SensorChoice, VideoChoice,
     },
     input::{Touch, TouchAction, TouchMap, TouchSpace},
     media::{MediaCounters, UnitKind},
+    mic::{self, MicFormat, MicReport},
     navigation::{Guidance, RouteState, Script, Source, Units},
     now_playing::{NowPlaying, PlaybackState, TransportAction},
     status_name, Category, Marker, Session, ShutdownCause, Stage, FLAG_CATEGORY, FLAG_ENCRYPTED,
@@ -273,6 +275,10 @@ pub struct ProjectionConfig {
     ///
     /// [aasdk]: https://github.com/f1xpl/aasdk/blob/9ee5283245a630afce3a441696b9dde484ecbcd9/aasdk_proto/AVChannelSetupRequestMessage.proto
     pub setup_field: SetupField,
+    /// Open the advertised `av_input` channel, the head unit's own microphone, so voice
+    /// input can listen through it (false when the config key is absent; the app writes
+    /// `mic=true` only while Voice input is on). Refusal is recorded and skipped.
+    pub mic: bool,
 }
 
 /// Which advertised sensor types this source subscribes to (spec §8.1: sensors are
@@ -423,6 +429,7 @@ impl Default for ProjectionConfig {
             navigation_focus_wait: Duration::from_secs(10),
             navigation_force: false,
             setup_field: SetupField::default(),
+            mic: false,
         }
     }
 }
@@ -561,6 +568,14 @@ pub enum AppEvent {
     VoiceSession {
         kind: VoiceSessionKind,
     },
+    /// The head unit's microphone is open and set up: [`crate::mic::MicLink`] may ask for
+    /// it from now on, and PCM arrives in this format.
+    MicReady(MicFormat),
+    /// The head unit closed its microphone channel; voice input has no microphone for
+    /// the rest of the session.
+    MicGone {
+        reason: String,
+    },
 }
 
 /// What a VOICE_SESSION_REQUEST asked for, read from its type field only.
@@ -687,6 +702,8 @@ pub(crate) enum Step {
     /// Opening advertised channels this source does not use, by index into
     /// [`ProjectionState::extra`].
     OpenExtra(usize),
+    OpenMic,
+    MicSetup,
     AwaitFocus,
     Streaming,
 }
@@ -705,6 +722,8 @@ impl Step {
             Step::OpenSensor => "open-sensor",
             Step::SensorStart(_) => "sensor-start",
             Step::OpenExtra(_) => "open-extra",
+            Step::OpenMic => "open-mic",
+            Step::MicSetup => "mic-setup",
             Step::AwaitFocus => "video-focus",
             Step::Streaming => "streaming",
         }
@@ -868,6 +887,23 @@ impl NavigationChannel {
     }
 }
 
+/// The head unit's microphone (`av_input`), present only when [`ProjectionConfig::mic`]
+/// asked for it and the head unit advertised one this source can read.
+struct MicChannel {
+    format: MicFormat,
+    /// The head unit accepted the channel open.
+    open: bool,
+    /// The head unit accepted the AV setup; listening may be asked for.
+    setup: bool,
+    /// An open request is out and not yet closed.
+    listening: bool,
+    /// When the latest open request went out, until its first media unit.
+    opened_at: Option<Instant>,
+    /// Field 2 of the latest open response, which the acknowledgements carry, as
+    /// Gearslip's shipped `CarMic` does.
+    ack_session: i32,
+}
+
 pub(crate) struct ProjectionState {
     pub(crate) step: Step,
     /// Video first, then at most one audio stream. Inbound AV messages find their stream
@@ -887,6 +923,7 @@ pub(crate) struct ProjectionState {
     /// The head unit's own instrument cluster, present only when
     /// [`ProjectionConfig::navigation`] asked for it and the head unit advertised one.
     navigation: Option<NavigationChannel>,
+    mic: Option<MicChannel>,
     /// Advertised channels this source does not use, opened only to match Android Auto's
     /// session shape when [`ProjectionConfig::open_all_channels`] is set.
     extra: Vec<u8>,
@@ -1204,6 +1241,8 @@ pub struct ProjectionReport {
     /// A defaulted [`MediaCounters`] would render itself with the video prefix, so the
     /// absence is carried rather than papered over.
     pub audio: Option<MediaCounters>,
+    /// The head unit's microphone (`av_input`).
+    pub mic: MicReport,
     /// P5.1 `media_info`: the advertised channel, whether the head unit opened it, and
     /// whether it refused. All three are absent or false when the integration was not
     /// asked for, which is the default.
@@ -1674,6 +1713,7 @@ impl fmt::Display for ProjectionReport {
         if let Some(audio) = &self.audio {
             write!(f, "{audio}")?;
         }
+        write!(f, "{}", self.mic)?;
         // Album art is `bytes` with no upper bound in the schema, on a transport whose
         // fragment payload is 16 KiB; this slice never sends it (P5.1 open risk).
         writeln!(
@@ -2022,6 +2062,7 @@ impl Session {
         // reaching here means the format is one the app can produce.
         let audio: Option<AudioChoice> =
             caps.audio.clone().filter(|_| self.config.projection.audio);
+        let mic: Option<MicChoice> = caps.mic.filter(|_| self.config.projection.mic);
         let candidates = caps
             .video_candidates
             .iter()
@@ -2037,6 +2078,7 @@ impl Session {
             media.map(|m| m.channel),
             navigation.as_ref().map(|n| n.channel),
             audio.as_ref().map(|a| a.channel),
+            mic.map(|m| m.channel),
         ]
         .into_iter()
         .flatten()
@@ -2148,6 +2190,19 @@ impl Session {
             input_open: false,
             sensor_open: false,
             vehicle: VehicleState::default(),
+            mic: mic.map(|m| MicChannel {
+                format: MicFormat {
+                    channel: m.channel,
+                    sample_rate: m.sample_rate,
+                    bit_depth: m.bit_depth,
+                    channel_count: m.channel_count,
+                },
+                open: false,
+                setup: false,
+                listening: false,
+                opened_at: None,
+                ack_session: 0,
+            }),
         });
         let sensor_set = self.config.projection.sensors.name();
         let sensor_location = self.config.projection.sensor_location;
@@ -2155,6 +2210,7 @@ impl Session {
         // Advertised comes from discovery, so it is recorded even when the set is `none`:
         // it is the other half of the P5.2 question, advertised against populated.
         let advertised = caps.sensor.as_ref().map_or(Vec::new(), |s| s.types.clone());
+        let mic_requested = self.config.projection.mic;
         let report = self.projection_report();
         report.selected = Some(video);
         report.media_channel = media.map(|m| m.channel);
@@ -2168,6 +2224,10 @@ impl Session {
         report.audio_requested = audio_requested;
         report.audio_channel = audio.as_ref().map(|a| a.channel);
         report.audio_selected = audio.as_ref().map(ToString::to_string);
+        report.mic.requested = mic_requested;
+        report.mic.channel = mic.map(|m| m.channel);
+        report.mic.format =
+            mic.map(|m| format!("{}/{}/{}", m.sample_rate, m.bit_depth, m.channel_count));
         report.step = Step::OpenVideo.name();
         report.sensor_set = sensor_set;
         report.sensor_location_reported = sensor_location;
@@ -2229,6 +2289,7 @@ impl Session {
             Step::OpenNavigation => p.navigation.as_ref().map_or(0, |n| n.channel),
             Step::OpenSensor | Step::SensorStart(_) => p.sensor.as_ref().map_or(0, |s| s.channel),
             Step::OpenExtra(i) => p.extra.get(i).copied().unwrap_or(0),
+            Step::OpenMic | Step::MicSetup => p.mic.as_ref().map_or(0, |m| m.format.channel),
             Step::Streaming => 0,
         };
         match step {
@@ -2271,6 +2332,12 @@ impl Session {
                 self.drop_navigation();
                 self.open_sensor_channel(now)
             }
+            // Optional like every integration: voice input simply has no microphone.
+            Step::OpenMic | Step::MicSetup => {
+                self.projection_report().mic.refused = true;
+                self.drop_mic("no answer from the head unit", now);
+                self.open_next_extra(now)
+            }
             Step::OpenSensor | Step::SensorStart(_) => {
                 // Sensors are optional: record the missing response and continue.
                 if let Step::SensorStart(i) = step {
@@ -2282,7 +2349,7 @@ impl Session {
                         }
                     }
                 }
-                self.open_next_extra(now)
+                self.open_mic(now)
             }
             _ => {
                 let what = match step {
@@ -2477,6 +2544,12 @@ impl Session {
                 (StreamKind::Audio, ids::av::AUDIO_UNDERFLOW) => self.audio_underflow(body),
                 _ => self.unhandled(message, id, self.report.stage, now),
             }
+        } else if p
+            .mic
+            .as_ref()
+            .is_some_and(|m| m.format.channel == channel && m.open)
+        {
+            self.mic_message(id, body, now)
         } else if channel == p.input.channel && p.input_open {
             match id {
                 ids::input::BINDING_RESPONSE => self.binding_response(body, now),
@@ -2528,6 +2601,7 @@ impl Session {
             Step::OpenNavigation => (p.navigation.as_ref().map(|n| n.channel), "navigation"),
             Step::OpenSensor => (p.sensor.as_ref().map(|s| s.channel), "sensor"),
             Step::OpenExtra(i) => (p.extra.get(i).copied(), "extra"),
+            Step::OpenMic => (p.mic.as_ref().map(|m| m.format.channel), "mic"),
             _ => (None, ""),
         };
         if expected != Some(channel) {
@@ -2625,13 +2699,27 @@ impl Session {
             // a source told not to wait for one, must not sit until the next timer.
             return self.navigation_progress(now);
         }
+        if service == "mic" {
+            // Optional: a refused microphone is recorded and skipped. An accepted one goes
+            // into its own AV setup before the rest of the chain.
+            if failure.is_some() {
+                self.projection_report().mic.refused = true;
+                self.drop_mic("the head unit refused the microphone channel", now);
+                return self.open_next_extra(now);
+            }
+            self.projection_report().mic.open = true;
+            if let Some(mic) = self.projection_mut().mic.as_mut() {
+                mic.open = true;
+            }
+            return self.request_mic_setup(now);
+        }
         if service == "sensor" {
             // Optional: a refused sensor channel is recorded and skipped.
             if failure.is_none() {
                 self.projection_mut().sensor_open = true;
                 return self.request_sensor(0, now);
             }
-            return self.open_next_extra(now);
+            return self.open_mic(now);
         }
         if let Some(detail) = failure {
             return self.finish(Category::ChannelRejected, detail, now);
@@ -2716,6 +2804,14 @@ impl Session {
             self.projection_report().audio_open = false;
             self.stop_audio("head unit closed the audio channel", now);
             self.drop_audio_stream();
+        }
+        if self
+            .projection
+            .as_ref()
+            .is_some_and(|p| p.mic.as_ref().is_some_and(|m| m.format.channel == channel))
+        {
+            self.projection_report().mic.open = false;
+            self.drop_mic("the head unit closed the microphone channel", now);
         }
         // Closing now-playing costs the integration, not the drive: the head unit simply
         // stops being told what is playing.
@@ -3888,7 +3984,7 @@ impl Session {
                 self.set_step(Step::OpenSensor);
                 self.open_channel(channel, "sensor", now);
             }
-            None => self.open_next_extra(now),
+            None => self.open_mic(now),
         }
     }
 
@@ -3898,7 +3994,7 @@ impl Session {
             p.sensor_types.get(index).copied(),
             p.sensor.as_ref().map(|s| s.channel),
         ) else {
-            return self.open_next_extra(now);
+            return self.open_mic(now);
         };
         self.set_step(Step::SensorStart(index));
         self.stage_deadline = Some(now + self.config.projection.setup_wait);
@@ -4192,6 +4288,187 @@ impl Session {
             let report = self.projection_report();
             report.media_status_sent += 1;
             report.media_last_status = Some(shown);
+        }
+    }
+
+    /// After the sensor requests: the head unit's microphone, when asked for and
+    /// advertised, and then the extra channels.
+    fn open_mic(&mut self, now: Instant) {
+        let mic = self.projection_mut().mic.as_ref().map(|m| m.format.channel);
+        match mic {
+            Some(channel) => {
+                self.set_step(Step::OpenMic);
+                self.open_channel(channel, "mic", now);
+            }
+            None => self.open_next_extra(now),
+        }
+    }
+
+    /// `AVChannelSetupRequest` on the microphone channel, declaring PCM.
+    fn request_mic_setup(&mut self, now: Instant) {
+        let Some(channel) = self.projection_mut().mic.as_ref().map(|m| m.format.channel) else {
+            return self.open_next_extra(now);
+        };
+        self.set_step(Step::MicSetup);
+        self.stage_deadline = Some(now + self.config.projection.setup_wait);
+        let request = AvChannelSetupRequest {
+            media_codec_type: CODEC_AUDIO_PCM,
+        };
+        let _ = self.send_on(
+            channel,
+            false,
+            false,
+            encode_message(ids::av::SETUP_REQUEST, &request),
+            true,
+            now,
+        );
+    }
+
+    fn mic_setup_response(&mut self, body: &[u8], now: Instant) {
+        if self.projection_mut().step != Step::MicSetup {
+            self.projection_report().mic.unhandled += 1;
+            return;
+        }
+        let at = self.elapsed(now);
+        self.stage_deadline = None;
+        let status = decode::<AvChannelSetupResponse>(body)
+            .ok()
+            .map(|r| r.media_status);
+        let report = &mut self.projection_report().mic;
+        report.setup_at = Some(at);
+        report.setup_status = status;
+        if status == Some(av_channel_setup_status::Enum::Ok as i32) {
+            let format = self.projection_mut().mic.as_mut().map(|m| {
+                m.setup = true;
+                m.format
+            });
+            if let Some(format) = format {
+                self.push_app_event(AppEvent::MicReady(format));
+            }
+        } else {
+            self.projection_report().mic.refused = true;
+            self.drop_mic("the head unit refused the microphone setup", now);
+        }
+        self.open_next_extra(now)
+    }
+
+    /// A message on the open microphone channel.
+    fn mic_message(&mut self, id: u16, body: &[u8], now: Instant) {
+        match id {
+            ids::av::SETUP_RESPONSE => self.mic_setup_response(body, now),
+            ids::av::INPUT_OPEN_RESPONSE => {
+                let (first, second) = mic::open_response(body);
+                if let Some(m) = self.projection_mut().mic.as_mut() {
+                    m.ack_session = second.and_then(|v| i32::try_from(v).ok()).unwrap_or(0);
+                }
+                let report = &mut self.projection_report().mic;
+                report.open_responses += 1;
+                report.response_first = first;
+                report.response_second = second;
+            }
+            ids::av::MEDIA_WITH_TIMESTAMP | ids::av::MEDIA => {
+                let pcm = match id {
+                    ids::av::MEDIA_WITH_TIMESTAMP => body.get(8..).unwrap_or_default(),
+                    _ => body,
+                };
+                let Some((channel, session, listening, opened_at)) =
+                    self.projection_mut().mic.as_mut().map(|m| {
+                        let opened_at = m.opened_at.take();
+                        (m.format.channel, m.ack_session, m.listening, opened_at)
+                    })
+                else {
+                    return;
+                };
+                if listening {
+                    self.mic.deliver(pcm);
+                }
+                let dropped = self.mic.dropped();
+                let report = &mut self.projection_report().mic;
+                report.units += 1;
+                report.bytes += pcm.len() as u64;
+                report.dropped_bytes = dropped;
+                if let Some(at) = opened_at {
+                    report.first_unit_ms = Some(now.saturating_duration_since(at).as_millis());
+                }
+                // Every unit is acknowledged, listening or not, so the head unit's window
+                // never closes on audio nobody asked for.
+                let ack = AvMediaAckIndication {
+                    session_id: session,
+                    ack_count: Some(1),
+                    receive_timestamps: Vec::new(),
+                };
+                if self.send_on(
+                    channel,
+                    false,
+                    false,
+                    encode_message(ids::av::ACK_INDICATION, &ack),
+                    true,
+                    now,
+                ) {
+                    self.projection_report().mic.acks += 1;
+                }
+            }
+            _ => self.projection_report().mic.unhandled += 1,
+        }
+    }
+
+    /// Puts the app's listening state on the wire: a voice session and an open request
+    /// when it starts listening, the reverse when it stops.
+    pub(crate) fn pump_mic(&mut self, now: Instant) {
+        let Some((channel, listening)) = self
+            .projection
+            .as_ref()
+            .and_then(|p| p.mic.as_ref())
+            .filter(|m| m.setup)
+            .map(|m| (m.format.channel, m.listening))
+        else {
+            return;
+        };
+        let wanted = self.mic.wanted();
+        if wanted == listening {
+            return;
+        }
+        if let Some(m) = self.projection_mut().mic.as_mut() {
+            m.listening = wanted;
+            m.opened_at = wanted.then_some(now);
+        }
+        let voice = mic::message(ids::VOICE_SESSION_REQUEST, mic::voice_notification(wanted));
+        let open = mic::message(ids::av::INPUT_OPEN_REQUEST, mic::open_request(wanted));
+        // The head unit records only inside a voice session, so the session starts
+        // before the open and ends after the close.
+        let sent = if wanted {
+            self.send(voice, true, now) && self.send_on(channel, false, false, open, true, now)
+        } else {
+            self.send_on(channel, false, false, open, true, now) && self.send(voice, true, now)
+        };
+        if sent {
+            let report = &mut self.projection_report().mic;
+            match wanted {
+                true => report.opens += 1,
+                false => report.closes += 1,
+            }
+        }
+    }
+
+    /// Forgets the microphone after a refusal or a close, and tells the app. A voice session
+    /// started for a listen still in progress is ended, so the head unit does not stay in it.
+    fn drop_mic(&mut self, reason: &str, now: Instant) {
+        let Some(p) = self.projection.as_mut() else {
+            return;
+        };
+        let dropped = p.mic.take();
+        self.mic.end();
+        let Some(dropped) = dropped else { return };
+        if dropped.listening {
+            let end = mic::message(ids::VOICE_SESSION_REQUEST, mic::voice_notification(false));
+            if self.send(end, true, now) {
+                self.projection_report().mic.closes += 1;
+            }
+        }
+        if dropped.setup {
+            self.push_app_event(AppEvent::MicGone {
+                reason: reason.into(),
+            });
         }
     }
 

@@ -14,9 +14,9 @@ use jni_sys::{
 };
 use manager::{
     EventKind, Events, Manager, CONFIG_LIMIT, GUIDANCE_ARRIVED, GUIDANCE_ENDED, GUIDANCE_GUIDING,
-    GUIDANCE_IDLE, GUIDANCE_REROUTING, NOW_PLAYING_INTERNAL_ERROR, NOW_PLAYING_INVALID,
-    START_CALLBACK_INVALID, START_INTERNAL_ERROR, START_INVALID_CONFIG, START_INVALID_DESCRIPTOR,
-    SUBMIT_INTERNAL_ERROR, SUBMIT_INVALID_BUFFER,
+    GUIDANCE_IDLE, GUIDANCE_REROUTING, MIC_INTERNAL_ERROR, NOW_PLAYING_INTERNAL_ERROR,
+    NOW_PLAYING_INVALID, START_CALLBACK_INVALID, START_INTERNAL_ERROR, START_INVALID_CONFIG,
+    START_INVALID_DESCRIPTOR, SUBMIT_INTERNAL_ERROR, SUBMIT_INVALID_BUFFER,
 };
 use std::{
     ffi::{c_void, CStr, CString},
@@ -120,7 +120,7 @@ unsafe fn register(vm: *mut JavaVM) -> jint {
         clear_exception(env);
         return JNI_ERR;
     }
-    let methods: [(&CStr, &CStr, *mut c_void); 12] = [
+    let methods: [(&CStr, &CStr, *mut c_void); 14] = [
         (
             c"nativeProbe",
             c"()Ljava/lang/String;",
@@ -176,6 +176,12 @@ unsafe fn register(vm: *mut JavaVM) -> jint {
             c"nativeAudioFailed",
             c"(JLjava/lang/String;)V",
             native_audio_failed as *mut c_void,
+        ),
+        (c"nativeMicOpen", c"(JZ)I", native_mic_open as *mut c_void),
+        (
+            c"nativeMicRead",
+            c"(J[BIII)I",
+            native_mic_read as *mut c_void,
         ),
     ];
     let table: Vec<JNINativeMethod> = methods
@@ -515,6 +521,62 @@ unsafe extern "system" fn native_get_report(
         Ok(Some(report)) => byte_array(env, &report),
         _ => null_mut(),
     }
+}
+
+/// `NativeBridge.nativeMicOpen(handle, open)`: ask for or release the head unit's
+/// microphone. Returns 0 or a negative `MIC_*` code. Never blocks on the transport.
+unsafe extern "system" fn native_mic_open(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    open: jboolean,
+) -> jint {
+    catch_unwind(|| manager().mic_open(handle, open != 0)).unwrap_or(MIC_INTERNAL_ERROR)
+}
+
+/// `NativeBridge.nativeMicRead(handle, buffer, offset, size, timeoutMs)`: PCM from the
+/// head unit's microphone into `buffer[offset..offset + size]`, waiting up to `timeoutMs`
+/// for the first byte. Returns the byte count, 0 on a timeout, or a negative `MIC_*` code.
+/// Blocks only the calling thread.
+unsafe extern "system" fn native_mic_read(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    buffer: jbyteArray,
+    offset: jint,
+    size: jint,
+    timeout_ms: jint,
+) -> jint {
+    if buffer.is_null() || offset < 0 || size <= 0 || timeout_ms < 0 {
+        return MIC_INTERNAL_ERROR;
+    }
+    let Some(len) = jni!(env, GetArrayLength, buffer) else {
+        clear_exception(env);
+        return MIC_INTERNAL_ERROR;
+    };
+    if i64::from(offset) + i64::from(size) > i64::from(len) {
+        return MIC_INTERNAL_ERROR;
+    }
+    let mut bytes = vec![0u8; size as usize];
+    let timeout = std::time::Duration::from_millis(timeout_ms as u64);
+    let read = catch_unwind(AssertUnwindSafe(|| {
+        manager().mic_read(handle, &mut bytes, timeout)
+    }))
+    .unwrap_or(MIC_INTERNAL_ERROR);
+    if read > 0 {
+        jni!(
+            env,
+            SetByteArrayRegion,
+            buffer,
+            offset,
+            read,
+            bytes.as_ptr().cast()
+        );
+        if clear_exception(env) {
+            return MIC_INTERNAL_ERROR;
+        }
+    }
+    read
 }
 
 /// New Java byte array, or null with any exception cleared.

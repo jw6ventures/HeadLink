@@ -4,7 +4,7 @@ import java.io.Closeable
 
 /**
  * Turns one spoken utterance into text, on the phone (spec §2.1 as amended 11 November
- * 2026). The microphone side (the Bluetooth capture) hands over a whole utterance as
+ * 2026). The microphone side (the head unit's microphone, [CarMic]) hands over a whole utterance as
  * [SAMPLE_RATE] Hz mono 16-bit signed PCM held in memory; nothing is streamed and nothing
  * is written anywhere. See docs/audio-and-speech.md, "Speech recognition".
  *
@@ -29,7 +29,7 @@ interface Recognizer : Closeable {
     override fun close()
 
     companion object {
-        /** Whisper's own rate, and the rate the hands-free link delivers in wideband. */
+        /** Whisper's own rate, and the rate the head unit's microphone delivers on Ford SYNC 4.0. */
         const val SAMPLE_RATE = 16_000
 
         /** Whisper reads 30 s windows; longer audio is refused rather than cut silently. */

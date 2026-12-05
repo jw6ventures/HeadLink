@@ -62,14 +62,10 @@ object VoiceInputPrefs {
 object MicTestText {
     fun failure(context: Context, failure: MicFailure): String = context.getString(
         when (failure) {
-            MicFailure.NO_PERMISSION -> R.string.mic_fail_permission
             MicFailure.IN_CALL -> R.string.mic_fail_in_call
-            MicFailure.NO_BLUETOOTH_MIC -> R.string.mic_fail_no_bluetooth
-            MicFailure.ROUTE_REFUSED -> R.string.mic_fail_route_refused
-            MicFailure.ROUTE_TIMEOUT -> R.string.mic_fail_route_timeout
-            MicFailure.NOT_BLUETOOTH -> R.string.mic_fail_not_bluetooth
+            MicFailure.NO_CAR_MIC -> R.string.mic_fail_no_car_mic
+            MicFailure.NO_AUDIO -> R.string.mic_fail_no_audio
             MicFailure.LOST -> R.string.mic_fail_lost
-            MicFailure.RECORDER_FAILED -> R.string.mic_fail_recorder
             MicFailure.BUSY -> R.string.mic_fail_busy
             MicFailure.CANCELLED -> R.string.mic_fail_cancelled
         },
@@ -80,13 +76,13 @@ object MicTestText {
         is MicResult.Heard -> {
             val s = result.stats
             if (result.end == MicEnd.NO_SPEECH) {
-                context.getString(R.string.mic_test_no_speech, s.routeMs, s.peakDbfs.toInt(), s.noiseDbfs.toInt())
+                context.getString(R.string.mic_test_no_speech, s.openMs, s.peakDbfs.toInt(), s.noiseDbfs.toInt())
             } else {
                 context.getString(
                     R.string.mic_test_heard,
                     result.clip.durationMs / 1000.0,
                     s.speechMs / 1000.0,
-                    s.routeMs,
+                    s.openMs,
                     s.peakDbfs.toInt(),
                     s.noiseDbfs.toInt(),
                 )
@@ -96,15 +92,15 @@ object MicTestText {
 }
 
 /**
- * Settings → Voice input: the switch, which asks for Microphone when turned on, the speech
- * model rows ([SpeechModelRows]), and **Test car microphone**, which listens once through the car's hands-free link, as a
- * push-to-talk press will, and says what it heard in numbers. The audio is dropped as
- * soon as the numbers are taken; nothing is played back, saved or reported.
+ * Settings → Voice input: the switch, the speech model rows ([SpeechModelRows]), and
+ * **Test car microphone**, which listens once through the head unit's microphone while
+ * a projection runs, as a push-to-talk press will, and says what it heard in numbers. The
+ * audio is dropped as soon as the numbers are taken; nothing is played back, saved or
+ * reported.
  */
 class VoiceInputCard(
     private val activity: Activity,
     private val ui: PhoneViews,
-    private val requestMicrophone: () -> Unit,
     private val model: SpeechModelRows,
     private val requestContactsSms: () -> Unit,
     private val requestContactsPhone: () -> Unit,
@@ -192,7 +188,7 @@ class VoiceInputCard(
         VoiceInputPrefs::media, VoiceInputPrefs::setMedia,
     )
 
-    private var capture: BluetoothMic.Capture? = null
+    private var capture: CarMic.Capture? = null
 
     val view = ui.card(
         ui.title(R.string.voice_input_title),
@@ -226,15 +222,8 @@ class VoiceInputCard(
                 // A conversation on the head unit ends now and sends nothing.
                 VoiceAssistant.settingsChanged()
             }
-            if (checked && !permitted()) requestMicrophone()
             render()
         }
-        render()
-    }
-
-    /** The Microphone answer, from the activity's permission callback. */
-    fun onMicrophoneResult(granted: Boolean) {
-        SessionController.note("microphone permission ${if (granted) "granted" else "denied"}")
         render()
     }
 
@@ -272,11 +261,9 @@ class VoiceInputCard(
         mediaPart.render(on, null)
         if (!on) return
         model.render()
-        statusText.text = when {
-            !permitted() -> activity.getString(R.string.mic_fail_permission)
-            BluetoothMic.available(activity) -> activity.getString(R.string.voice_input_car_mic_ready)
-            else -> activity.getString(R.string.mic_fail_no_bluetooth)
-        }
+        statusText.text = activity.getString(
+            if (CarMic.available()) R.string.voice_input_car_mic_ready else R.string.mic_fail_no_car_mic,
+        )
         testButton.setText(if (capture != null) R.string.mic_test_stop else R.string.mic_test)
     }
 
@@ -290,12 +277,8 @@ class VoiceInputCard(
             it.finish()
             return
         }
-        if (!permitted()) {
-            requestMicrophone()
-            return
-        }
         testText.setText(R.string.mic_test_listening)
-        capture = BluetoothMic.start(activity) { result ->
+        capture = CarMic.start(activity) { result ->
             capture = null
             if (!activity.isDestroyed) {
                 testText.text = MicTestText.result(activity, result)
@@ -304,8 +287,6 @@ class VoiceInputCard(
         }
         render()
     }
-
-    private fun permitted() = granted(Manifest.permission.RECORD_AUDIO)
 
     private fun granted(vararg permissions: String) =
         permissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

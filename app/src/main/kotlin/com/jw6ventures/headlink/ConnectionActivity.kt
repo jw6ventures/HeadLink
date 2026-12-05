@@ -775,11 +775,6 @@ class ConnectionActivity : Activity() {
             renderState()
             return
         }
-        if (requestCode == REQUEST_MICROPHONE) {
-            voiceInputCard.onMicrophoneResult(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
-            renderState()
-            return
-        }
         // Voice texting and calling: Contacts with SMS, or Contacts with Phone. Refused for
         // good, Android shows no prompt, so the operator is sent where they can still allow it.
         if (requestCode == REQUEST_CONTACTS_SMS || requestCode == REQUEST_CONTACTS_PHONE) {
@@ -2867,7 +2862,6 @@ class ConnectionActivity : Activity() {
         homeAssistantCard = HomeAssistantCard(this, ui)
         voiceInputCard = VoiceInputCard(
             this, ui,
-            requestMicrophone = { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE) },
             model = speechModelRows,
             requestContactsSms = {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS), REQUEST_CONTACTS_SMS)
@@ -3545,7 +3539,6 @@ class ConnectionActivity : Activity() {
         private const val REQUEST_MAPS_FOLDER = 12
         private const val REQUEST_WIRELESS = 13
         private const val REQUEST_WIRELESS_LINK = 14
-        private const val REQUEST_MICROPHONE = 15
         private const val REQUEST_SPEECH_MODEL = 16
         private const val REQUEST_CONTACTS_SMS = 17
         private const val REQUEST_CONTACTS_PHONE = 18

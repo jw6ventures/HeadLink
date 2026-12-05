@@ -5,14 +5,16 @@
 use aap_proto::{
     decode, encode_message, ids,
     messages::{
-        AvChannelSetupRequest, AvChannelStartIndication, BindingRequest, ChannelOpenRequest,
-        ChannelOpenResponse, VideoFocusRequest,
+        AvChannelSetupRequest, AvChannelSetupResponse, AvChannelStartIndication,
+        AvMediaAckIndication, BindingRequest, ChannelOpenRequest, ChannelOpenResponse,
+        VideoFocusRequest,
     },
 };
 use aap_session::{
     discovery::VideoPreference,
     input::TouchSpace,
     media::{self, BufferFlags, Submit},
+    mic::MicRead,
     navigation::{Guidance, Leg, RouteState, Script, Source as NavSource},
     now_playing::{NowPlaying, PlaybackState},
     projection::{AppEvent, AudioStart, SensorSet, SetupField, VoiceSessionKind},
@@ -3960,4 +3962,194 @@ fn projection_over_the_accessory_transport_with_an_encoder_thread() {
         .all(|w| w[0].timestamp_us < w[1].timestamp_us));
     assert!(hu.ids().contains(&ids::av::STOP_INDICATION));
     assert!(hu.ids().contains(&ids::SHUTDOWN_REQUEST));
+}
+
+/// The Ford head unit's microphone, `av_input` on channel 3 at 16000/16/1, opened and set
+/// up after the other channels; then one listen: a voice session and an open request out,
+/// PCM in and acknowledged under the open response's field 2, and the close in reverse.
+#[test]
+fn the_head_unit_microphone_opens_listens_and_closes_on_the_wire() {
+    let (mut s, mut hu, t0) = start(ford_hu(), |c| c.projection.mic = true);
+    let on_mic = |hu: &HeadUnit| -> Vec<(u16, Vec<u8>)> {
+        hu.received
+            .iter()
+            .filter(|r| r.channel == 3)
+            .map(|r| (r.id, r.bytes[2..].to_vec()))
+            .collect()
+    };
+    let opened = on_mic(&hu);
+    assert_eq!(opened.first().map(|m| m.0), Some(ids::CHANNEL_OPEN_REQUEST));
+    let setup = opened
+        .iter()
+        .find(|m| m.0 == ids::av::SETUP_REQUEST)
+        .expect("an AV setup on the microphone channel");
+    assert_eq!(
+        decode::<AvChannelSetupRequest>(&setup.1)
+            .unwrap()
+            .media_codec_type,
+        1,
+        "PCM"
+    );
+    hu.send_raw(
+        3,
+        false,
+        true,
+        encode_message(
+            ids::av::SETUP_RESPONSE,
+            &AvChannelSetupResponse {
+                media_status: 2,
+                max_unacked: Some(1),
+                configs: Vec::new(),
+            },
+        ),
+    );
+    pump(&mut s, &mut hu, t0);
+    let ready: Vec<_> = s
+        .take_app_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::MicReady(format) => Some(format),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ready.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["channel=3 sample_rate=16000 bit_depth=16 channels=1"]
+    );
+
+    let mic = s.mic();
+    let mut out = [0u8; 64];
+    assert_eq!(
+        mic.read(&mut out, Duration::ZERO),
+        MicRead::Closed,
+        "not listening yet"
+    );
+    let before = hu.received.len();
+    assert!(mic.open());
+    pump(&mut s, &mut hu, t0);
+    let sent: Vec<(u8, u16, Vec<u8>)> = hu.received[before..]
+        .iter()
+        .map(|r| (r.channel, r.id, r.bytes[2..].to_vec()))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (0, ids::VOICE_SESSION_REQUEST, vec![0x08, 1]),
+            (3, ids::av::INPUT_OPEN_REQUEST, vec![0x08, 1, 0x20, 1]),
+        ]
+    );
+
+    hu.send_raw(3, false, true, vec![0x80, 0x06, 0x08, 0x00, 0x10, 0x07]);
+    let mut media = vec![0x00, 0x00];
+    media.extend([0u8; 8]);
+    media.extend([1, 2, 3, 4]);
+    hu.send_raw(3, false, true, media);
+    pump(&mut s, &mut hu, t0);
+    assert_eq!(mic.read(&mut out, Duration::ZERO), MicRead::Data(4));
+    assert_eq!(&out[..4], &[1, 2, 3, 4], "the timestamp is not audio");
+    let ack = hu
+        .received
+        .iter()
+        .rfind(|r| r.channel == 3 && r.id == ids::av::ACK_INDICATION)
+        .expect("the unit is acknowledged");
+    let ack = decode::<AvMediaAckIndication>(&ack.bytes[2..]).unwrap();
+    assert_eq!((ack.session_id, ack.ack_count), (7, Some(1)));
+
+    let before = hu.received.len();
+    mic.close();
+    pump(&mut s, &mut hu, t0);
+    let sent: Vec<(u8, u16, Vec<u8>)> = hu.received[before..]
+        .iter()
+        .map(|r| (r.channel, r.id, r.bytes[2..].to_vec()))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (3, ids::av::INPUT_OPEN_REQUEST, vec![0x08, 0]),
+            (0, ids::VOICE_SESSION_REQUEST, vec![0x08, 2]),
+        ]
+    );
+    assert_eq!(mic.read(&mut out, Duration::ZERO), MicRead::Closed);
+    let text = s.report().to_string();
+    for line in [
+        "car_mic_requested=true car_mic_channel=3 car_mic_format=16000/16/1 car_mic_open=true \
+         car_mic_refused=false car_mic_setup_status=2",
+        "car_mic_opens=1 car_mic_closes=1 car_mic_open_responses=1 car_mic_response_field1=0 \
+         car_mic_response_field2=7 car_mic_units=1 car_mic_bytes=4 car_mic_acks=1",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+    assert!(hu.errors.is_empty(), "{:?}", hu.errors);
+}
+
+/// Unasked, the microphone channel is never opened; refused, it costs only voice input.
+#[test]
+fn the_head_unit_microphone_is_opt_in_and_a_refusal_costs_only_the_microphone() {
+    let (s, hu, _) = start(ford_hu(), |_| {});
+    assert!(!hu.received.iter().any(|r| r.channel == 3));
+    assert!(s
+        .report()
+        .to_string()
+        .contains("car_mic_requested=false car_mic_channel=-"));
+
+    let refusing = hu_sim::Config {
+        projection: hu_sim::Projection {
+            opens: vec![(3, Open::Reject(-1))],
+            ..Default::default()
+        },
+        ..ford_hu()
+    };
+    let (mut s, mut hu, t0) = start(refusing, |c| c.projection.mic = true);
+    pump(&mut s, &mut hu, t0);
+    assert_eq!(category(&s), None, "{}", detail(&s));
+    assert!(!s.mic().open(), "no microphone for this session");
+    let text = s.report().to_string();
+    assert!(
+        text.contains("car_mic_open=false car_mic_refused=true"),
+        "{text}"
+    );
+    assert!(
+        hu.ids().contains(&ids::av::VIDEO_FOCUS_REQUEST),
+        "projection went on"
+    );
+}
+
+/// The head unit closing its microphone mid-listen still ends the voice session the phone
+/// started, and the app hears the microphone is gone.
+#[test]
+fn a_microphone_closed_mid_listen_still_ends_the_voice_session() {
+    let (mut s, mut hu, t0) = start(ford_hu(), |c| c.projection.mic = true);
+    hu.send_raw(
+        3,
+        false,
+        true,
+        encode_message(
+            ids::av::SETUP_RESPONSE,
+            &AvChannelSetupResponse {
+                media_status: 2,
+                max_unacked: Some(1),
+                configs: Vec::new(),
+            },
+        ),
+    );
+    pump(&mut s, &mut hu, t0);
+    let mic = s.mic();
+    assert!(mic.open());
+    pump(&mut s, &mut hu, t0);
+    s.take_app_events();
+    let before = hu.received.len();
+    hu.send_raw(3, true, true, vec![0x00, 0x09]);
+    pump(&mut s, &mut hu, t0);
+    let sent: Vec<(u8, u16, Vec<u8>)> = hu.received[before..]
+        .iter()
+        .map(|r| (r.channel, r.id, r.bytes[2..].to_vec()))
+        .collect();
+    assert_eq!(sent, [(0, ids::VOICE_SESSION_REQUEST, vec![0x08, 2])]);
+    assert!(s
+        .take_app_events()
+        .iter()
+        .any(|e| matches!(e, AppEvent::MicGone { .. })));
+    let mut out = [0u8; 4];
+    assert_eq!(mic.read(&mut out, Duration::ZERO), MicRead::Closed);
+    assert_eq!(category(&s), None, "{}", detail(&s));
 }

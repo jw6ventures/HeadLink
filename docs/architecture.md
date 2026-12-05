@@ -296,12 +296,12 @@ code rule) and are enforced in the build where possible, mostly by
   - `WAKE_LOCK`, held for at most 90 s while the truck's own start request is set up,
     and 5 s per Bluetooth frame while standing by.
 
-  Voice input (spec §2.1 and §5.2 as amended 11 November 2026, being built) may add
-  five more, each with the feature stream that uses it. The car microphone capture
-  (`BluetoothMic`) has added the first three: `RECORD_AUDIO`,
-  `MODIFY_AUDIO_SETTINGS` and `FOREGROUND_SERVICE_MICROPHONE` for push-to-talk capture
-  from the car's hands-free link, and `READ_CONTACTS` and `SEND_SMS` for texting a
-  contact by name. `verify-apk.sh` allows each of these to be present or absent, and
+  Voice input (spec §2.1 and §5.2 as amended 11 November 2026) may add three more, each
+  with the feature stream that uses it: `READ_CONTACTS` and `SEND_SMS` for texting a
+  contact by name, and `CALL_PHONE` for calling one. It needs no microphone permission:
+  `CarMic` listens through the head unit's own microphone, whose audio arrives as bytes
+  on the projection link (spec §2.1 and §8.1 as amended 4 December 2026). `verify-apk.sh`
+  allows each of these to be present or absent, and
   nothing else. Recognition is on-device only (whisper.cpp with a model file the
   operator supplies; [audio and speech](audio-and-speech.md#speech-recognition)), so no
   network use is added.

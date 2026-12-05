@@ -33,6 +33,7 @@ pub mod accessory;
 pub mod discovery;
 pub mod input;
 pub mod media;
+pub mod mic;
 pub mod navigation;
 pub mod now_playing;
 pub mod projection;
@@ -42,6 +43,7 @@ pub mod version;
 
 use discovery::{Capabilities, VideoPreference};
 use media::MediaLink;
+use mic::MicLink;
 use navigation::GuidanceLink;
 use now_playing::NowPlayingLink;
 use projection::{AppEvent, ProjectionConfig, ProjectionReport, ProjectionState, VoiceSessionKind};
@@ -348,6 +350,9 @@ pub struct Config {
     /// absent, which simply means a route-driven navigation channel never has anything to
     /// say. Read only when `projection.navigation_source` is `route`.
     pub guidance: Option<Arc<GuidanceLink>>,
+    /// Head-unit microphone hand-off shared with the app; a private link is created when
+    /// absent, which simply means nobody ever asks for the microphone.
+    pub mic: Option<Arc<MicLink>>,
 }
 impl Default for Config {
     /// Version-only: no TLS identity is needed.
@@ -378,6 +383,7 @@ impl Default for Config {
             audio: None,
             now_playing: None,
             guidance: None,
+            mic: None,
         }
     }
 }
@@ -758,6 +764,7 @@ pub struct Session {
     audio: Arc<MediaLink>,
     now_playing: Arc<NowPlayingLink>,
     guidance: Arc<GuidanceLink>,
+    mic: Arc<MicLink>,
     app_events: VecDeque<AppEvent>,
     shutdown_cause: ShutdownCause,
     report: Report,
@@ -817,6 +824,7 @@ impl Session {
             .unwrap_or_else(|| Arc::new(MediaLink::audio(media::DEFAULT_AUDIO_LIMIT)));
         let now_playing = config.now_playing.clone().unwrap_or_default();
         let guidance = config.guidance.clone().unwrap_or_default();
+        let mic = config.mic.clone().unwrap_or_default();
         Self {
             stage_deadline: Some(now + config.version_wait),
             config,
@@ -842,6 +850,7 @@ impl Session {
             audio,
             now_playing,
             guidance,
+            mic,
             app_events: VecDeque::new(),
             shutdown_cause: ShutdownCause::Hold,
             report,
@@ -860,6 +869,12 @@ impl Session {
     /// The PCM hand-off for this session (from [`Config::audio`] or private).
     pub fn audio(&self) -> Arc<MediaLink> {
         self.audio.clone()
+    }
+
+    /// The head-unit microphone hand-off for this session (from [`Config::mic`] or
+    /// private).
+    pub fn mic(&self) -> Arc<MicLink> {
+        self.mic.clone()
     }
 
     /// The now-playing hand-off for this session (from [`Config::now_playing`] or
@@ -979,6 +994,7 @@ impl Session {
         self.pump_media(now);
         self.pump_now_playing(now);
         self.pump_navigation(now);
+        self.pump_mic(now);
         self.refresh_tls();
     }
 
@@ -1804,6 +1820,8 @@ impl Session {
         self.hold_deadline = None;
         self.next_ping = None;
         self.video_stopped(category.name(), now);
+        // A listener blocked on the microphone hears that it is gone.
+        self.mic.end();
         if !self.pending_output().is_empty() {
             if category.flushes() {
                 self.linger_deadline = Some(now + self.config.linger);

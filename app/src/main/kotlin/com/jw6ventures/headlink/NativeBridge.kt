@@ -32,6 +32,10 @@ object NativeBridge {
     const val EVENT_VEHICLE = 14
     const val EVENT_VIDEO_RESTART = 15
     const val EVENT_VOICE_SESSION = 16
+    /** The head unit's microphone is set up: `channel`, `sample_rate`, `bit_depth`, `channels`. */
+    const val EVENT_MIC_READY = 17
+    /** The head unit closed its microphone for the rest of the session: `reason`. */
+    const val EVENT_MIC_GONE = 18
 
     /** [submitVideo] results; negative values are contract errors. */
     const val SUBMIT_ACCEPTED = 0
@@ -45,6 +49,12 @@ object NativeBridge {
     const val NOW_PLAYING_UNKNOWN_HANDLE = -1
     const val NOW_PLAYING_INVALID = -2
     const val NOW_PLAYING_INTERNAL_ERROR = -3
+
+    /** [micOpen] and [micRead] results below zero; [micRead] returns 0 on a timeout. */
+    const val MIC_UNKNOWN_HANDLE = -1
+    /** The microphone is not asked for, or is gone for this session. */
+    const val MIC_CLOSED = -2
+    const val MIC_INTERNAL_ERROR = -3
 
     /** [submitGuidance] states, mirroring `GUIDANCE_*` in the native manager (P6.5). */
     const val GUIDANCE_IDLE = 0
@@ -163,6 +173,23 @@ object NativeBridge {
     fun audioFailed(handle: Long, detail: String) {
         if (loadError == null) nativeAudioFailed(handle, detail)
     }
+
+    /**
+     * Asks for ([open]) or releases the head unit's microphone. Asking starts a voice
+     * session on the head unit and opens its `av_input` channel; releasing closes both.
+     * Returns 0 or a negative `MIC_*` code. Never blocks on the transport; never throws.
+     */
+    fun micOpen(handle: Long, open: Boolean): Int =
+        if (loadError == null) nativeMicOpen(handle, open) else MIC_INTERNAL_ERROR
+
+    /**
+     * PCM from the head unit's microphone, little-endian 16-bit at the format the
+     * [EVENT_MIC_READY] event named, into `buffer[offset until offset + size]`, waiting up
+     * to [timeoutMs] for the first byte. Returns the byte count, 0 on a timeout, or a
+     * negative `MIC_*` code. Blocks only the calling thread; never throws.
+     */
+    fun micRead(handle: Long, buffer: ByteArray, offset: Int, size: Int, timeoutMs: Int): Int =
+        if (loadError == null) nativeMicRead(handle, buffer, offset, size, timeoutMs) else MIC_INTERNAL_ERROR
 
     /**
      * Publishes what is playing on the phone; the session sends it on the `media_info`
@@ -284,6 +311,7 @@ object NativeBridge {
                     }
                     if (settings.mediaInfo) append("media_info=true\n")
                     if (settings.audio) append("audio=true\n")
+                    if (settings.carMic) append("mic=true\n")
                     if (settings.navigation) {
                         append("navigation=true\n")
                         append("navigation_units=${settings.navigationUnits}\n")
@@ -346,6 +374,12 @@ object NativeBridge {
 
     @JvmStatic
     private external fun nativeAudioFailed(handle: Long, detail: String)
+
+    @JvmStatic
+    private external fun nativeMicOpen(handle: Long, open: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeMicRead(handle: Long, buffer: ByteArray, offset: Int, size: Int, timeoutMs: Int): Int
 
     @JvmStatic
     private external fun nativeRequestShutdown(handle: Long)
@@ -503,6 +537,12 @@ data class SessionSettings(
      * the native default.
      */
     val congestionRestart: Boolean = true,
+    /**
+     * Open the head unit's own microphone channel (`av_input`) for voice input
+     * (projection only). Written only while Voice input is on; the head unit records
+     * only while a voice button press is listening.
+     */
+    val carMic: Boolean = false,
 ) {
     companion object {
         const val STOP_AFTER_VERSION = "version"

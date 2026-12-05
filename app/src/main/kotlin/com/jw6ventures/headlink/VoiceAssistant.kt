@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * The voice assistant while a dashboard projects (spec §2.1 as amended 30 November 2026):
  * a press opens the conversation panel, [VoiceDialog] decides each turn, and this speaks
- * it ([Speaker.assistant]), listens through the car's microphone ([BluetoothMic]),
+ * it ([Speaker.assistant]), listens through the car's microphone ([CarMic]),
  * transcribes on its own thread ([SpeechModel]), searches the maps ([AddressSearch]) and
  * acts. Main thread only. Notes carry the command kind, the step and the outcome; never a
  * word, a name, a number or a place.
@@ -63,7 +63,7 @@ object VoiceAssistant {
 
     private var dialog: VoiceDialog? = null
     private var generation = 0
-    private var capture: BluetoothMic.Capture? = null
+    private var capture: CarMic.Capture? = null
     private var phase = Phase.IDLE
     private var pendingListen: Next.Listen? = null
     private var shown: VoicePanelContent? = null
@@ -361,7 +361,7 @@ object VoiceAssistant {
         phase = Phase.LISTENING
         status(VoiceSay.LISTENING_READY)
         val gen = generation
-        capture = BluetoothMic.start(app, onListening = { if (gen == generation) status(VoiceSay.LISTENING) }) { result ->
+        capture = CarMic.start(app, onListening = { if (gen == generation) status(VoiceSay.LISTENING) }) { result ->
             if (gen != generation) return@start
             capture = null
             heard(result, next, gen)

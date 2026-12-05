@@ -157,39 +157,24 @@ class ProjectionService : Service() {
     /**
      * Promotes to a connectedDevice foreground service, adding the location type while a
      * location permission is granted: without it Android stops delivering the phone's
-     * position, the map's fallback, once no activity is visible. Likewise the microphone
-     * type while Voice input is on and Microphone is granted, so push-to-talk can listen
-     * with the screen off (spec §5.2 as amended 11 November 2026). Android refuses the
-     * microphone type for a start from the background (a wireless start), and may refuse
-     * location then too, so each refused combination drops the newest type and tries
-     * again; the session still runs on connectedDevice alone, as it did before.
+     * position, the map's fallback, once no activity is visible. Android may refuse
+     * location for a start from the background (a wireless start); the session then runs
+     * on connectedDevice alone. Voice input needs no type of its own: it listens through
+     * the head unit's microphone on the projection link ([CarMic]), not Android's.
      */
     private fun promote() {
         val connected = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         val location = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             .any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-        val microphone = VoiceInputPrefs.enabled(this) &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val locationType = if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        val candidates = listOfNotNull(
-            if (microphone) connected or locationType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else null,
-            if (location) connected or locationType else null,
-        )
-        for (type in candidates) {
+        if (location) {
             try {
-                startForeground(NOTIFICATION_ID, buildNotification(), type)
-                if (microphone) {
-                    val withMic = (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
-                    SessionController.note("foreground microphone type ${if (withMic) "held" else "not held"}")
-                }
+                startForeground(NOTIFICATION_ID, buildNotification(), connected or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                 return
             } catch (e: SecurityException) {
-                val what = if ((type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0) "microphone" else "location"
-                SessionController.note("foreground $what type refused: $e")
+                SessionController.note("foreground location type refused: $e")
             }
         }
         startForeground(NOTIFICATION_ID, buildNotification(), connected)
-        if (microphone) SessionController.note("foreground microphone type not held")
     }
 
     private fun start(generation: Long) {
@@ -347,6 +332,7 @@ class ProjectionService : Service() {
                 videoPreference = settings.videoPreference,
                 encoderFps = settings.encoderFps,
                 congestionRestart = settings.congestionRestart,
+                carMic = settings.stopAfter == SessionSettings.STOP_AFTER_PROJECTION && VoiceInputPrefs.enabled(this),
             ),
         )
         // Ownership of the detached number passes to native on this call.
@@ -428,6 +414,15 @@ class ProjectionService : Service() {
     /** Main thread: projection events from the native session drive the app's encoder. */
     private fun projectionEvent(session: Running, kind: Int, fields: Map<String, String>) {
         when (kind) {
+            // The head unit's microphone, for voice input; see CarMic.
+            NativeBridge.EVENT_MIC_READY -> {
+                CarMic.ready(session.handle, fields)
+                SessionController.note("car microphone ready: ${fields["sample_rate"]}/${fields["bit_depth"]}/${fields["channels"]}")
+            }
+            NativeBridge.EVENT_MIC_GONE -> {
+                CarMic.gone(session.handle)
+                SessionController.note("car microphone gone: ${fields["reason"] ?: "-"}")
+            }
             NativeBridge.EVENT_VIDEO_START -> {
                 // The native session starts video only once the head unit granted focus; later
                 // losses and regains come as EVENT_FOCUS.
@@ -943,6 +938,7 @@ class ProjectionService : Service() {
         // focus grant given back (P8.1). Its counts outlive the release. The voice assistant
         // stops before it, so nothing it says outlives the session.
         VoiceAssistant.stop()
+        CarMic.gone(session.handle)
         NotificationFeed.repliesWanted = false
         Speaker.readingListener = null
         Speaker.release()
@@ -1162,6 +1158,7 @@ class ProjectionService : Service() {
                 val players = session.players
                 session.phone?.release()
                 VoiceAssistant.stop()
+                CarMic.gone(handle)
                 NotificationFeed.repliesWanted = false
                 Speaker.readingListener = null
                 Speaker.release()

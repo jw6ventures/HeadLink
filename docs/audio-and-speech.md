@@ -430,60 +430,77 @@ destination or speed. The event log says only "notification read aloud" or "voic
 - **Synthesis to PCM played through HeadLink's own `AudioTrack`** pinned to the A2DP
   device. This is the fallback if default routing ever misbehaves, and it would be the
   first half of speech-channel work. Not needed so far.
-- **The head unit's `av_input` microphone channel.** Voice input listens over the
-  phone's Bluetooth hands-free link instead (below). Spec.md §2.1, §5.2 and §8.1 were
-  amended on 11 November 2026 to allow it; it is not opened.
 
 ## Voice input: the car's microphone
 
-`BluetoothMic` captures one push-to-talk utterance from the car's hands-free microphone,
-over the phone's ordinary Bluetooth link to the car (HFP/SCO), the path a hands-free call
-uses (spec.md §2.1 and §5.2 as amended 11 November 2026). Recognition (whisper.cpp) and
-the assistant around it are described below.
+`CarMic` captures one push-to-talk utterance from the head unit's own microphone, carried
+as bytes on the projection link's `av_input` channel (spec.md §2.1 and §8.1 as amended
+4 December 2026). It replaced capture over the phone's Bluetooth hands-free link
+(HFP/SCO): on real drives Android refused the `microphone` foreground-service type to
+wirelessly started sessions, so capture came back as digital silence (-120 dBFS) or
+`lost`. Bytes on the projection link are not subject to Android's capture rules, so voice
+input needs no Android permission. Recognition (whisper.cpp) and the assistant around it
+are described below.
 
-- **Never the phone's microphone.** The route is chosen only among SCO ports. If there is
-  none (Bluetooth off, the car not linked for calls), capture fails with
-  `no_bluetooth_mic` and says so. Once recording, the recorder's routed device is checked
-  on the first frame and every 250 ms: anything other than SCO is closed with
-  `not_bluetooth`, or `lost` if the link dropped mid-utterance, and nothing heard is kept.
-- **Routing.** `AudioManager.setCommunicationDevice` to the car's SCO port (API 31+, in
-  place of the deprecated `startBluetoothSco`), then a wait for it to open. If it has not
-  opened after 1.5 s, the audio mode is also set to `MODE_IN_COMMUNICATION`, which some
-  phones need before they open SCO, and the report counts it (`mic_call_mode_needed`).
-  After 4 s it gives up (`route_timeout`). Capture tries the `VOICE_RECOGNITION` source
-  first (least processing) and falls back to `VOICE_COMMUNICATION` only if the first is
-  not routed to the car. Transient exclusive focus (`USAGE_ASSISTANT`) pauses media while
-  listening. Afterwards the route is cleared, the mode put back and focus abandoned, so
-  music returns to A2DP and turn prompts play. While the mode is `MODE_IN_COMMUNICATION`,
-  `Speaker` treats it as a call and says nothing.
+- **Opening the channel.** With Voice input on in a projecting session, the app writes
+  `mic=true` into the native config (`ProjectionConfig::mic`). After the sensor channel is
+  requested, the session opens the advertised `av_input` channel (Ford SYNC 4.0: channel 3,
+  PCM 16000/16/1, from the discovery fixture), sends an AV setup declaring PCM, and on OK
+  emits `MicReady` (channel, rate, bit depth, channels). A refusal, a missing response or
+  a close is recorded and costs only the microphone (`MicGone` if it was ready); the
+  session carries on. Discovery's channel line reads e.g.
+  `discovery_channel_003=av_input codec=1 config=16000/16/1`.
+- **Listening on the wire** (`core/aap-session/src/mic.rs`, `MicLink`). Start:
+  `VOICE_SESSION_REQUEST` (0x0011) `{1: START}` on the control channel, then
+  `AV_INPUT_OPEN_REQUEST` (0x8005) `{open: true, max_unacked: 1}` on the mic channel. The
+  head unit answers 0x8006; both its fields are recorded, and field 2 is used as the ack
+  session id, as Gearslip's CarMic does (aasdk calls them session and value). Media arrives
+  as 0x0000 (8-byte timestamp, then PCM) or 0x0001, and each unit is acknowledged with
+  `AV_MEDIA_ACK` (0x8004) `{session_id, ack_count: 1}`. Stop: the open request with
+  `{open: false}`, then `VOICE_SESSION_REQUEST` `{2: END}`. The app drives this through
+  `nativeMicOpen` and reads PCM with `nativeMicRead`.
+- **Never the phone's microphone.** With no projection, a head unit that offers no
+  microphone, or one that refused it, capture fails with `no_car_mic`. Nothing within 3 s
+  of asking fails with `no_audio`; audio that stalls for 1 s, or a session that ends,
+  fails with `lost`, and nothing heard is kept.
+- **Focus.** Transient exclusive focus (`USAGE_ASSISTANT`) pauses the phone's media while
+  listening, so music does not play into the car's microphone; it is abandoned afterwards.
 - **Format.** 16 kHz mono 16-bit signed PCM in memory (`VoiceClip`), at most 30 s, the
-  speech engine's own cap. Android resamples from the link's own rate (8 kHz narrowband or
-  16 kHz wideband).
+  speech engine's own cap. The head unit's 16-bit PCM at any multiple of 16 kHz, mono or
+  stereo, is converted to that; Ford sends 16 kHz mono.
 - **End of speech.** `UtteranceDetector` works on 20 ms frame levels in dBFS: the noise
   floor is the quietest of the first 100 ms, then follows the cabin (fast down, slowly up,
   at most 1 dB/s while loud). Speech is 3 frames in a row 10 dB over the floor and above
   -50 dBFS; 900 ms of quiet after speech ends the utterance, and no speech in 6 s ends
-  with `no_speech`. A caller can end it early (`finished`) or cancel it. These numbers are
-  a first guess, to be tuned in the car.
-- **Busy and calls.** One capture at a time (`busy`). None during a call or while another
-  app holds call audio (`in_call`).
-- **Report.** `[voice_mic]` holds whether Voice input is on and Microphone granted, the
-  capture count, each outcome's count, the last and slowest route open in ms, how often
-  call mode was needed, the last source that delivered, and the total time heard. The
-  event log has one line per capture with the same kind of numbers and its peak and
-  background levels. No audio, words, device name or address.
-- **Foreground.** `ProjectionService` adds the `microphone` type while Voice input is on
-  and Microphone is granted, so listening works with the screen off. Android refuses that
-  type for a session started from the background (a wireless start); the session then runs
-  without it and the event log says `foreground microphone type not held`.
-- **Settings → Voice input.** Off by default; turning it on asks for Microphone. Beside
-  the model rows and the assistant's part switches (below), **Test car microphone** runs
-  one capture, then shows how long it heard, how much was speech, how fast the link
-  opened, and the levels. The audio is dropped once those numbers are taken.
+  with `no_speech`. A caller can end it early (`finished`) or cancel it (`cancelled`).
+  These numbers are a first guess, to be tuned in the car.
+- **Busy and calls.** One capture at a time (`busy`). None during a ringing or connected
+  call (`in_call`): the head unit's microphone belongs to it.
+- **Report.** `[voice_mic]` holds whether Voice input is on (`voice_input_enabled`), the
+  capture count, each outcome's count, the last and slowest press-to-first-audio time in
+  ms (`mic_open_ms_last`, `mic_open_ms_max`), the total time heard and the lab clips
+  played. The native report adds the channel's side: `car_mic_requested`, `_channel`,
+  `_format`, `_open`, `_refused`, `_setup_status`, `_setup_ms`, and per session
+  `car_mic_opens`, `_closes`, `_open_responses`, `_response_field1`, `_response_field2`,
+  `_units`, `_bytes`, `_acks`, `_first_unit_ms`, `_unhandled`, `_dropped_bytes`. The event
+  log has one line per capture with the same kind of numbers and its peak and background
+  levels, and notes `car microphone ready` and `car microphone gone`. No audio or words.
+- **Foreground.** No microphone foreground-service type is needed or asked for:
+  `ProjectionService` runs as `connectedDevice|location`, and the audio is session data.
+- **Settings → Voice input.** Off by default; turning it on asks for no permission.
+  Beside the model rows and the assistant's part switches (below), **Test car
+  microphone** runs one capture, then shows how long it heard, how much was speech, how
+  fast the microphone started, and the levels. It works only while a projection with a
+  microphone is running. The audio is dropped once those numbers are taken.
 
-Host-tested by `MicCaptureTest`: the route choice, the routed-device check, the clip format,
-levels, end of speech, no speech, road noise, and the report's contents. Not yet tried on
-a phone or in the car.
+Host-tested: the wire exchange by the `core/aap-session` tests
+`the_head_unit_microphone_opens_listens_and_closes_on_the_wire` and
+`the_head_unit_microphone_is_opt_in_and_a_refusal_costs_only_the_microphone`, and by
+`mic.rs`'s unit tests; the app side by `MicCaptureTest` (tools/jni-host-test): format
+conversion, levels, end of speech, no speech, road noise, the failures and the report's
+contents. Not yet tried on a real head unit: whether SYNC answers the open request, what
+its 0x8006 fields mean, and which one it expects acknowledged are still to be confirmed by
+a run's `car_mic_*` lines.
 
 ## Speech recognition
 
@@ -604,7 +621,7 @@ total and slowest recognition times. Never a word, a name or a sample.
 
 A press while a dashboard projects starts one spoken conversation (spec §2.1 as amended
 30 November 2026): navigate somewhere, text or call a contact, reply to a message, or
-control music. It is rule-based and English only. It hears through `BluetoothMic`,
+control music. It is rule-based and English only. It hears through `CarMic`,
 recognises with the speech model above, speaks through `Speaker`, and shows the
 conversation on the car's screen ([dashboard.md](dashboard.md), "Voice assistant").
 
@@ -760,17 +777,17 @@ once transcribed.
 
 ### Lab hooks (debug builds only)
 
-The emulator has no Bluetooth microphone and no model file grant. These hooks stand in
+The emulator has no car microphone and no model file grant. These hooks stand in
 for them, each only when `applicationInfo.flags` has `FLAG_DEBUGGABLE`:
 
 - **Lab speech model.** With no model chosen and `files/lab-speech-model.bin` present,
   `SpeechModel.file` returns that file's URI, opened like any grant.
 - **Lab microphone clips.** When `files/lab-voice/` holds any `*.pcm` (16 kHz mono 16-bit
-  little-endian), `BluetoothMic.start` takes the first by name, deletes it, and plays it in
-  place of the car's link: in real time, 20 ms frames, through the real
+  little-endian), `CarMic.start` takes the first by name, deletes it, and plays it in
+  place of the car's microphone: in real time, 20 ms frames, through the real
   `UtteranceDetector`, ending where the detector ends it. The note is
   `voice mic: lab clip` and `[voice_mic]` counts `mic_lab_clips`. With no clip queued,
-  capture goes the real way (in the emulator, `no_bluetooth_mic`).
+  capture goes the real way (in the emulator, `mic_failed`: no audio from a car microphone).
 - **Lab voice switches.** The lab intent's `lab_voice_parts` extra (a comma list from
   `destinations,text,call,reply,media`, or empty) turns Voice input on and sets exactly
   those parts. The note is `lab voice parts: <list> (debug build)`.

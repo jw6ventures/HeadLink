@@ -112,11 +112,11 @@
 #   notification against a turn prompt, the second tap, the lead-in, one focus grant for
 #   utterances close together and always given back, no prompt in a call — its report's
 #   counts, and what a tapped notification is read as. TextToSpeech needs a phone.
-# * MicCaptureTest: voice input's microphone rules - only the car's hands-free link (SCO)
-#   is chosen and a recorder on any other microphone is refused, the 16 kHz mono clip and
-#   its 30 s cap, dBFS levels, the end of an utterance after speech and quiet, the
-#   no-speech timeout, road noise that never reads as speech, and a report of counts only.
-#   Whether a phone and car open the link, and how fast, needs both (BluetoothMic).
+# * MicCaptureTest: voice input's microphone rules - the head unit's PCM formats turned
+#   into the 16 kHz mono clip and its 30 s cap, dBFS levels, the end of an utterance after
+#   speech and quiet, the no-speech timeout, road noise that never reads as speech, and a
+#   report of counts only. The wire side is core/aap-session's projection tests; a real
+#   head unit's microphone needs a car (CarMic).
 # * VoiceCommandsTest: the voice assistant's words - commands (navigate with a town and a
 #   road, text, call with a number kind, reply, media, play by name, cancel, unknown),
 #   answers (yes, change, cancel, picks), contacts matched by name with one fuzzy letter,

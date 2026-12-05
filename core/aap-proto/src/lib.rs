@@ -88,6 +88,12 @@ pub mod ids {
         pub const STOP_INDICATION: u16 = 0x8002;
         pub const SETUP_RESPONSE: u16 = 0x8003;
         pub const ACK_INDICATION: u16 = 0x8004;
+        /// Phone → head unit on an `av_input` channel: open or close the head unit's
+        /// microphone. No schema in the vendored subset; aasdk's `AVInputOpenRequest`
+        /// carries `open` at field 1 and `max_unacked` at field 4.
+        pub const INPUT_OPEN_REQUEST: u16 = 0x8005;
+        /// Head unit → phone, answering [`INPUT_OPEN_REQUEST`].
+        pub const INPUT_OPEN_RESPONSE: u16 = 0x8006;
         pub const VIDEO_FOCUS_REQUEST: u16 = 0x8007;
         pub const VIDEO_FOCUS_INDICATION: u16 = 0x8008;
         /// Head unit → phone: a new UI configuration for the running stream. Ford SYNC 4.0

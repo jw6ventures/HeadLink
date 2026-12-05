@@ -351,7 +351,7 @@
 # when a clip is missing), recognised by whisper.cpp with the tiny English model
 # ($OPENAUTO_CACHE/whisper/ggml-tiny.en.bin, or LAB_WHISPER_MODEL), which the lab container
 # builds for x86_64 Android and injects beside libaap_jni. The model goes in as
-# files/lab-speech-model.bin; RECORD_AUDIO, READ_CONTACTS, SEND_SMS and CALL_PHONE are granted
+# files/lab-speech-model.bin; READ_CONTACTS, SEND_SMS and CALL_PHONE are granted
 # with pm grant; the contacts John Smith (mobile) and Mom (mobile and home) are added through
 # the contacts provider; and the lab intent turns Voice input on with destinations, text, call
 # and media (lab_voice_parts) and the speech script's Bluetooth override. The speech engine is
@@ -369,16 +369,16 @@
 #   4. the mic bubble: "Text John, I'm on my way", "Yes, send it": sms_sent;
 #   5. key 84: "Call Mom at home": "Calling Mom, home." and called; Android's call log must
 #      show the outgoing call to the home number, and no call may still be up for scene 6;
-#   6. the mic bubble with nothing queued: mic_failed, the real capture path finding no
-#      Bluetooth microphone.
+#   6. the mic bubble with nothing queued: mic_failed, the real capture path getting no
+#      audio from a car microphone.
 # Scenes 1 and 5 use the phrasings tiny.en hears on these clips: with "on 79" and "on
 # mobile" it misses (tools/voice-clips/phrases.tsv marks those rows as known misses).
 # Each scene waits for the app's "voice: outcome" note, and fails naming what was missing.
 # The report must then hold those outcomes, at least one retry, every clip played, an
 # assistant utterance started for every turn that speaks, and no contact, number, message,
 # place or transcript. This proves that the recognizer, the dialog, the place searches and
-# the actions work on real synthesized speech in the app on ART. It does not prove the car's
-# SCO microphone link, real voices or accents, or cabin noise: the clips are clean eSpeak NG
+# the actions work on real synthesized speech in the app on ART. It does not prove the head
+# unit's microphone channel, real voices or accents, or cabin noise: the clips are clean eSpeak NG
 # fed straight into the detector.
 #
 # LAB_SCREENS=1 (P7.7) also photographs the phone screen, after any route or destination
@@ -967,7 +967,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         for flag in ssse3 sse4_1 sse4_2 popcnt; do
             echo "$flags" | grep -qw $flag || fail "the emulator CPU lacks $flag, which the x86_64 whisper build needs"
         done
-        for permission in RECORD_AUDIO READ_CONTACTS SEND_SMS CALL_PHONE; do
+        for permission in READ_CONTACTS SEND_SMS CALL_PHONE; do
             adb shell pm grant $package android.permission.$permission || fail "grant $permission"
         done
         contact() { # display name, then kind:number pairs

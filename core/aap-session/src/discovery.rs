@@ -359,6 +359,27 @@ impl fmt::Display for NavigationChoice {
     }
 }
 
+/// The head unit's microphone, an `av_input` channel. Ford SYNC 4.0 advertises PCM at
+/// 16000/16/1 on channel 3 (fixture `ford-sync4-discovery-response.hex`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MicChoice {
+    pub channel: u8,
+    pub sample_rate: u32,
+    pub bit_depth: u32,
+    pub channel_count: u32,
+}
+
+impl MicChoice {
+    /// What the app can turn into 16 kHz mono speech by averaging: 16-bit, a whole
+    /// multiple of 16000 Hz, one or two channels.
+    pub fn usable(&self) -> bool {
+        self.bit_depth == 16
+            && self.sample_rate >= 16_000
+            && self.sample_rate % 16_000 == 0
+            && matches!(self.channel_count, 1 | 2)
+    }
+}
+
 impl fmt::Display for InputChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -401,6 +422,8 @@ pub struct Capabilities {
     pub media_info: Option<MediaInfoChoice>,
     /// The first advertised `navigation` channel, if any (P6.1).
     pub navigation: Option<NavigationChoice>,
+    /// The first advertised `av_input` microphone this source can read, if any.
+    pub mic: Option<MicChoice>,
     pub issues: Vec<String>,
     pub issue_count: usize,
 }
@@ -557,6 +580,38 @@ impl Capabilities {
                     }
                     // `MediaInfoChannel` is empty, so there is nothing else to report.
                     ("media_info", "now-playing".into())
+                }
+                Some("av_input") => {
+                    let input = descriptor
+                        .av_input_channel
+                        .as_ref()
+                        .expect("service present");
+                    let codec = input.stream_type.unwrap_or(0);
+                    let config = input.audio_config.as_ref();
+                    let detail = format!(
+                        "codec={codec} config={}",
+                        config.map_or("-".into(), |c| format!(
+                            "{}/{}/{}",
+                            c.sample_rate, c.bit_depth, c.channel_count
+                        ))
+                    );
+                    match config.map(|c| MicChoice {
+                        channel: id,
+                        sample_rate: c.sample_rate,
+                        bit_depth: c.bit_depth,
+                        channel_count: c.channel_count,
+                    }) {
+                        Some(mic) if codec == CODEC_AUDIO_PCM && mic.usable() => {
+                            if caps.mic.is_none() {
+                                caps.mic = Some(mic);
+                            }
+                        }
+                        _ => caps.issue(format!(
+                            "av_input channel {id} is not 16-bit PCM at a multiple of 16000 Hz, \
+                             mono or stereo ({detail})"
+                        )),
+                    }
+                    ("av_input", detail)
                 }
                 Some("navigation") => {
                     let nav = descriptor

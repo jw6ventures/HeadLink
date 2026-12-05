@@ -562,6 +562,9 @@ pub fn run(
                 Ok(AppEvent::VoiceSession { kind }) => {
                     println!("scene_voice_session={}", kind.name());
                 }
+                // The harness never listens; it only says the microphone is there or gone.
+                Ok(AppEvent::MicReady(format)) => println!("scene_mic_ready={format}"),
+                Ok(AppEvent::MicGone { reason }) => println!("scene_mic_gone={reason}"),
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }

@@ -70,7 +70,8 @@ default, each part is turned on on its own in Settings > Voice input and is off 
 default too, and each part asks for its permission only when you turn that part on.
 
 - **Microphone.** HeadLink listens only after you press the voice button, through your
-  car's hands-free microphone over Bluetooth. Speech is turned into text on the phone,
+  car's own microphone, whose sound comes over the same connection as the car's screen;
+  it needs no microphone permission and never uses the phone's microphone. Speech is turned into text on the phone,
   with a speech model file you supply. No audio or text is sent anywhere for this. The
   audio is kept in memory only until it is turned into text, and is never saved.
 - **Contacts.** Used only to find the person you name when you say "Text John". Names and

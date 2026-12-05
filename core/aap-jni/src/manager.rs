@@ -13,6 +13,7 @@ use aap_session::{
     accessory::{self, Options, Stop, Teardown},
     discovery::VideoPreference,
     media::{BufferFlags, MediaLink, DEFAULT_AUDIO_LIMIT},
+    mic::{MicLink, MicRead},
     navigation::{GuidanceLink, RouteState, Source, Units},
     now_playing::{NowPlaying, NowPlayingLink},
     projection::{AppEvent, SensorSet, SetupField},
@@ -55,6 +56,13 @@ pub const NOW_PLAYING_UNKNOWN_HANDLE: i32 = -1;
 /// The playback state was not one of the five defined values, or a string was unreadable.
 pub const NOW_PLAYING_INVALID: i32 = -2;
 pub const NOW_PLAYING_INTERNAL_ERROR: i32 = -3;
+
+/// `mic_open` and `mic_read` results below zero; `mic_read` returns a byte count, 0 for a
+/// timeout.
+pub const MIC_UNKNOWN_HANDLE: i32 = -1;
+/// The microphone is not asked for, or is gone for this session.
+pub const MIC_CLOSED: i32 = -2;
+pub const MIC_INTERNAL_ERROR: i32 = -3;
 
 /// `submit_guidance` states (P6.5), mirrored by the Kotlin bridge. Results reuse the
 /// `NOW_PLAYING_*` codes: 0 changed, 1 unchanged, negative for an unknown handle, an
@@ -117,6 +125,11 @@ pub enum EventKind {
     VideoRestart = 15,
     /// The head unit's voice button: `type` = start | stop | unknown. Never answered.
     VoiceSession = 16,
+    /// The head unit's microphone is set up: `channel`, `sample_rate`, `bit_depth`,
+    /// `channels`. Listening may be asked for from now on.
+    MicReady = 17,
+    /// The head unit closed its microphone channel for the rest of the session: `reason`.
+    MicGone = 18,
 }
 
 /// The payload delivered with an app event: one `key=value` field per line, like a
@@ -167,6 +180,11 @@ pub fn event_payload(event: &AppEvent) -> (EventKind, String) {
             (EventKind::VoiceSession, format!("type={}\n", kind.name()))
         }
         AppEvent::Vehicle(state) => (EventKind::Vehicle, format!("{state}\n").replace(' ', "\n")),
+        AppEvent::MicReady(format) => (
+            EventKind::MicReady,
+            format!("{format}\n").replace(' ', "\n"),
+        ),
+        AppEvent::MicGone { reason } => (EventKind::MicGone, format!("reason={reason}\n")),
         AppEvent::Restriction {
             driving_status,
             night,
@@ -354,6 +372,10 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
             }
             "media_interval_ms" => {
                 session.projection.media_interval = wait(key, value, 1)?;
+                projection_keys = true;
+            }
+            "mic" => {
+                session.projection.mic = boolean(key, value)?;
                 projection_keys = true;
             }
             "audio" => {
@@ -555,6 +577,7 @@ struct Entry {
     audio: Arc<MediaLink>,
     now_playing: Arc<NowPlayingLink>,
     guidance: Arc<GuidanceLink>,
+    mic: Arc<MicLink>,
     worker: Option<JoinHandle<()>>,
     worker_thread: ThreadId,
     report: Arc<Mutex<Vec<u8>>>,
@@ -644,6 +667,11 @@ impl Manager {
         // the next restatement.
         let waker = stop.clone();
         guidance.set_waker(Arc::new(move || waker.wake()));
+        let mic = Arc::new(MicLink::default());
+        config.session.mic = Some(mic.clone());
+        // An ask to listen reaches the head unit without waiting for the next timer.
+        let waker = stop.clone();
+        mic.set_waker(Arc::new(move || waker.wake()));
         let report = Arc::new(Mutex::new(Vec::new()));
         let worker = Worker {
             config,
@@ -666,6 +694,7 @@ impl Manager {
                     audio,
                     now_playing,
                     guidance,
+                    mic,
                     worker_thread: handle.thread().id(),
                     worker: Some(handle),
                     report,
@@ -816,6 +845,46 @@ impl Manager {
             .as_ref()
             .filter(|e| e.generation as i64 == handle)?;
         Some(entry.media.clone())
+    }
+
+    /// App thread: ask for (`open`) or release the head unit's microphone. Returns 0, or
+    /// [`MIC_UNKNOWN_HANDLE`], or [`MIC_CLOSED`] when it is gone for this session.
+    pub fn mic_open(&self, handle: i64, open: bool) -> i32 {
+        let Some(mic) = self.mic(handle) else {
+            return MIC_UNKNOWN_HANDLE;
+        };
+        if !open {
+            mic.close();
+            return 0;
+        }
+        if mic.open() {
+            0
+        } else {
+            MIC_CLOSED
+        }
+    }
+
+    /// App thread: PCM from the head unit's microphone into `out`, waiting up to
+    /// `timeout`. Returns the byte count, 0 on a timeout, or a negative `MIC_*` code.
+    /// Blocks only this thread; the session thread never waits for it.
+    pub fn mic_read(&self, handle: i64, out: &mut [u8], timeout: Duration) -> i32 {
+        let Some(mic) = self.mic(handle) else {
+            return MIC_UNKNOWN_HANDLE;
+        };
+        match mic.read(out, timeout) {
+            MicRead::Data(n) => i32::try_from(n).unwrap_or(MIC_INTERNAL_ERROR),
+            MicRead::Timeout => 0,
+            MicRead::Closed => MIC_CLOSED,
+        }
+    }
+
+    fn mic(&self, handle: i64) -> Option<Arc<MicLink>> {
+        let inner = lock(&self.inner);
+        let entry = inner
+            .current
+            .as_ref()
+            .filter(|e| e.generation as i64 == handle)?;
+        Some(entry.mic.clone())
     }
 
     fn audio(&self, handle: i64) -> Option<Arc<MediaLink>> {
