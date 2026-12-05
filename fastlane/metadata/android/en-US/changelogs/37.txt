@@ -1,0 +1,1 @@
+Voice input now listens through the car's own microphone over the projection connection instead of Bluetooth, so it works when the phone is locked or HeadLink started in the background, and it needs no microphone permission. Not yet tried in a car.
