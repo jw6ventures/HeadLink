@@ -445,16 +445,20 @@ are described below.
 - **Opening the channel.** With Voice input on in a projecting session, the app writes
   `mic=true` into the native config (`ProjectionConfig::mic`). After the sensor channel is
   requested, the session opens the advertised `av_input` channel (Ford SYNC 4.0: channel 3,
-  PCM 16000/16/1, from the discovery fixture), sends an AV setup declaring PCM, and on OK
-  emits `MicReady` (channel, rate, bit depth, channels). A refusal, a missing response or
-  a close is recorded and costs only the microphone (`MicGone` if it was ready); the
+  PCM 16000/16/1, from the discovery fixture), sends an AV setup declaring PCM and emits
+  `MicReady` (channel, rate, bit depth, channels) at once, without waiting for an answer,
+  since on the truck (report a1c004e8) no setup answer ever reached the old
+  10 s wait, which also held the picture back. An answer is recorded when it comes
+  (`car_mic_setup_status`), and anything else the head unit sends on the channel is kept as
+  `car_mic_unhandled_last` (id and 16 body bytes). A refused open, a refused setup or a
+  close is recorded and costs only the microphone (`MicGone` if it was ready); the
   session carries on. Discovery's channel line reads e.g.
   `discovery_channel_003=av_input codec=1 config=16000/16/1`.
 - **Listening on the wire** (`core/aap-session/src/mic.rs`, `MicLink`). Start:
   `VOICE_SESSION_REQUEST` (0x0011) `{1: START}` on the control channel, then
   `AV_INPUT_OPEN_REQUEST` (0x8005) `{open: true, max_unacked: 1}` on the mic channel. The
   head unit answers 0x8006; both its fields are recorded, and field 2 is used as the ack
-  session id, as Gearslip's CarMic does (aasdk calls them session and value). Media arrives
+  session id (aasdk calls them session and value). Media arrives
   as 0x0000 (8-byte timestamp, then PCM) or 0x0001, and each unit is acknowledged with
   `AV_MEDIA_ACK` (0x8004) `{session_id, ack_count: 1}`. Stop: the open request with
   `{open: false}`, then `VOICE_SESSION_REQUEST` `{2: END}`. The app drives this through

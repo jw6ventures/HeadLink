@@ -703,7 +703,6 @@ pub(crate) enum Step {
     /// [`ProjectionState::extra`].
     OpenExtra(usize),
     OpenMic,
-    MicSetup,
     AwaitFocus,
     Streaming,
 }
@@ -723,7 +722,6 @@ impl Step {
             Step::SensorStart(_) => "sensor-start",
             Step::OpenExtra(_) => "open-extra",
             Step::OpenMic => "open-mic",
-            Step::MicSetup => "mic-setup",
             Step::AwaitFocus => "video-focus",
             Step::Streaming => "streaming",
         }
@@ -899,8 +897,7 @@ struct MicChannel {
     listening: bool,
     /// When the latest open request went out, until its first media unit.
     opened_at: Option<Instant>,
-    /// Field 2 of the latest open response, which the acknowledgements carry, as
-    /// Gearslip's shipped `CarMic` does.
+    /// Field 2 of the latest open response, which the acknowledgements carry.
     ack_session: i32,
 }
 
@@ -2289,7 +2286,7 @@ impl Session {
             Step::OpenNavigation => p.navigation.as_ref().map_or(0, |n| n.channel),
             Step::OpenSensor | Step::SensorStart(_) => p.sensor.as_ref().map_or(0, |s| s.channel),
             Step::OpenExtra(i) => p.extra.get(i).copied().unwrap_or(0),
-            Step::OpenMic | Step::MicSetup => p.mic.as_ref().map_or(0, |m| m.format.channel),
+            Step::OpenMic => p.mic.as_ref().map_or(0, |m| m.format.channel),
             Step::Streaming => 0,
         };
         match step {
@@ -2333,7 +2330,7 @@ impl Session {
                 self.open_sensor_channel(now)
             }
             // Optional like every integration: voice input simply has no microphone.
-            Step::OpenMic | Step::MicSetup => {
+            Step::OpenMic => {
                 self.projection_report().mic.refused = true;
                 self.drop_mic("no answer from the head unit", now);
                 self.open_next_extra(now)
@@ -4304,52 +4301,49 @@ impl Session {
         }
     }
 
-    /// `AVChannelSetupRequest` on the microphone channel, declaring PCM.
+    /// `AVChannelSetupRequest` on the microphone channel, declaring PCM, and then the rest
+    /// of the chain without waiting. Listening may be asked for at once: Ford SYNC 4.0
+    /// never answered this setup in a form that reached
+    /// the old wait (report a1c004e8: one unhandled message, then the 10 s timeout, which
+    /// also held the picture back). The answer, when one comes, is recorded, and only an
+    /// explicit refusal drops the microphone.
     fn request_mic_setup(&mut self, now: Instant) {
-        let Some(channel) = self.projection_mut().mic.as_ref().map(|m| m.format.channel) else {
+        let format = self.projection_mut().mic.as_mut().map(|m| {
+            m.setup = true;
+            m.format
+        });
+        let Some(format) = format else {
             return self.open_next_extra(now);
         };
-        self.set_step(Step::MicSetup);
-        self.stage_deadline = Some(now + self.config.projection.setup_wait);
         let request = AvChannelSetupRequest {
             media_codec_type: CODEC_AUDIO_PCM,
         };
-        let _ = self.send_on(
-            channel,
+        let sent = self.send_on(
+            format.channel,
             false,
             false,
             encode_message(ids::av::SETUP_REQUEST, &request),
             true,
             now,
         );
+        if sent {
+            self.push_app_event(AppEvent::MicReady(format));
+        }
+        self.open_next_extra(now)
     }
 
     fn mic_setup_response(&mut self, body: &[u8], now: Instant) {
-        if self.projection_mut().step != Step::MicSetup {
-            self.projection_report().mic.unhandled += 1;
-            return;
-        }
         let at = self.elapsed(now);
-        self.stage_deadline = None;
         let status = decode::<AvChannelSetupResponse>(body)
             .ok()
             .map(|r| r.media_status);
         let report = &mut self.projection_report().mic;
         report.setup_at = Some(at);
         report.setup_status = status;
-        if status == Some(av_channel_setup_status::Enum::Ok as i32) {
-            let format = self.projection_mut().mic.as_mut().map(|m| {
-                m.setup = true;
-                m.format
-            });
-            if let Some(format) = format {
-                self.push_app_event(AppEvent::MicReady(format));
-            }
-        } else {
+        if status.is_some_and(|s| s != av_channel_setup_status::Enum::Ok as i32) {
             self.projection_report().mic.refused = true;
             self.drop_mic("the head unit refused the microphone setup", now);
         }
-        self.open_next_extra(now)
     }
 
     /// A message on the open microphone channel.
@@ -4408,7 +4402,12 @@ impl Session {
                     self.projection_report().mic.acks += 1;
                 }
             }
-            _ => self.projection_report().mic.unhandled += 1,
+            _ => {
+                let body = aap_tls::identity::hex(&body[..body.len().min(16)]);
+                let report = &mut self.projection_report().mic;
+                report.unhandled += 1;
+                report.unhandled_last = Some(format!("0x{id:04x}:{body}"));
+            }
         }
     }
 

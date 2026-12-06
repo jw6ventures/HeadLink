@@ -3990,6 +3990,25 @@ fn the_head_unit_microphone_opens_listens_and_closes_on_the_wire() {
         1,
         "PCM"
     );
+    let ready: Vec<_> = s
+        .take_app_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::MicReady(format) => Some(format),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ready.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["channel=3 sample_rate=16000 bit_depth=16 channels=1"]
+    );
+    // The picture is not held back for an answer Ford never gave (report a1c004e8).
+    assert!(hu.ids().contains(&ids::av::VIDEO_FOCUS_REQUEST));
+    hu.send_raw(3, false, true, vec![0x80, 0x99, 0x08, 0x01]);
+    pump(&mut s, &mut hu, t0);
+    assert!(s.report().to_string().contains(
+        "car_mic_unhandled=1 car_mic_dropped_bytes=0\ncar_mic_unhandled_last=0x8099:0801\n"
+    ));
     hu.send_raw(
         3,
         false,
@@ -4004,18 +4023,6 @@ fn the_head_unit_microphone_opens_listens_and_closes_on_the_wire() {
         ),
     );
     pump(&mut s, &mut hu, t0);
-    let ready: Vec<_> = s
-        .take_app_events()
-        .into_iter()
-        .filter_map(|e| match e {
-            AppEvent::MicReady(format) => Some(format),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        ready.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["channel=3 sample_rate=16000 bit_depth=16 channels=1"]
-    );
 
     let mic = s.mic();
     let mut out = [0u8; 64];

@@ -19,10 +19,9 @@
 //!
 //! The vendored schema subset has no message for the open request and response or the
 //! voice notification, so they are written and read field by field here. Field meanings
-//! follow aasdk's `AVInputOpenRequest`/`AVInputOpenResponse` and Gearslip's `CarMic`
-//! (a 2024 VW answered a bare open request, outside a voice session, with status -7).
-//! Both response fields are kept in the report, since the two references read them
-//! differently and no head unit here has answered one yet.
+//! follow aasdk's `AVInputOpenRequest`/`AVInputOpenResponse`. Both response fields are kept
+//! in the report, since aasdk's reading of them is unconfirmed and no head unit here has
+//! answered one yet.
 use std::{
     collections::VecDeque,
     fmt,
@@ -222,8 +221,7 @@ pub(crate) fn voice_notification(start: bool) -> Vec<u8> {
 }
 
 /// Varint fields 1 and 2 of an `AVInputOpenResponse` body, as read; anything else is
-/// skipped. aasdk names them `session` and `value`; Gearslip reads them as status and
-/// session.
+/// skipped. aasdk names them `session` and `value`.
 pub(crate) fn open_response(body: &[u8]) -> (Option<i64>, Option<i64>) {
     let (mut first, mut second) = (None, None);
     let mut at = 0;
@@ -296,6 +294,9 @@ pub struct MicReport {
     /// From the latest open request to its first media unit.
     pub first_unit_ms: Option<u128>,
     pub unhandled: u64,
+    /// The latest message nothing here reads: its id and up to 16 body bytes in hex. What
+    /// the head unit sends on this channel beyond the known messages is still a question.
+    pub unhandled_last: Option<String>,
     pub dropped_bytes: u64,
 }
 
@@ -333,6 +334,11 @@ impl fmt::Display for MicReport {
             opt(&self.first_unit_ms),
             self.unhandled,
             self.dropped_bytes,
+        )?;
+        writeln!(
+            f,
+            "car_mic_unhandled_last={}",
+            self.unhandled_last.as_deref().unwrap_or("-")
         )
     }
 }
