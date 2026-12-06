@@ -21,8 +21,8 @@ android {
         applicationId = "com.jw6ventures.headlink"
         minSdk = 33
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.13.1"
+        versionCode = 38
+        versionName = "0.13.2"
         ndk {
             abiFilters += "arm64-v8a"
         }

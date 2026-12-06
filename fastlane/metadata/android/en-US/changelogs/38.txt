@@ -1,0 +1,1 @@
+Voice input: fixes the car's microphone never becoming ready on Ford SYNC, which also delayed the car's screen by about 10 seconds at connect. Not yet confirmed in a car.
