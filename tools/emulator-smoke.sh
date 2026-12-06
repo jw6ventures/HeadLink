@@ -17,7 +17,8 @@ cd "$(dirname "$0")/.."
 . tools/podman-env.sh
 EMULATOR_IMAGE=localhost/openauto-emulator:smoke
 [ -f app/build/outputs/apk/debug/app-debug.apk ] || { echo "run tools/android-build.sh first" >&2; exit 1; }
-[ -e /dev/kvm ] || { echo "emulator-smoke: /dev/kvm is required" >&2; exit 1; }
+# OPENAUTO_REMOTE_KVM=1: the container engine is remote and has /dev/kvm where this shell does not.
+[ -e /dev/kvm ] || [ "${OPENAUTO_REMOTE_KVM:-}" = 1 ] || { echo "emulator-smoke: /dev/kvm is required" >&2; exit 1; }
 out=$CACHE_ROOT/emulator-smoke/$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out" "$CACHE_ROOT/emulator-avd"
 name=openauto-emulator-smoke-$$

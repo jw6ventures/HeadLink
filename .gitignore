@@ -14,3 +14,5 @@
 *.jks
 *.keystore
 /dist/
+# Lab assets, caches and the local Podman-to-Docker shim (.lab/env.sh).
+/.lab/

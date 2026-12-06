@@ -504,7 +504,8 @@ if [ "$NAVIGATION_FORCE" = 1 ]; then NAVIGATION_EXPECT=sequence; else NAVIGATION
 work=$CACHE_ROOT/receiver
 [ -f app/build/outputs/apk/debug/app-debug.apk ] || { echo "run tools/android-build.sh first" >&2; exit 1; }
 [ -x "$work/build/lab-receiver" ] || { echo "run tools/lab-receiver.sh build first" >&2; exit 1; }
-[ -e /dev/kvm ] || { echo "emulator-lab: /dev/kvm is required" >&2; exit 1; }
+# OPENAUTO_REMOTE_KVM=1: the container engine is remote and has /dev/kvm where this shell does not.
+[ -e /dev/kvm ] || [ "${OPENAUTO_REMOTE_KVM:-}" = 1 ] || { echo "emulator-lab: /dev/kvm is required" >&2; exit 1; }
 out=$CACHE_ROOT/emulator-lab/$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out" "$CACHE_ROOT/emulator-avd"
 # LAB_VIDEO_CONFIG=1920x1080 advertises the resolution the vehicle actually projects,
