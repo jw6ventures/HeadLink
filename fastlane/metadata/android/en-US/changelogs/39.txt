@@ -1,0 +1,1 @@
+Voice assistant: the place to confirm and short pick lists now fit the panel instead of being cut off in oversized text, and long titles shrink to fit.
