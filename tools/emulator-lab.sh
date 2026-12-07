@@ -791,12 +791,13 @@ podman run -d --pod "$pod" --name "$pod-receiver" --security-opt label=disable \
         # A picture a second from the app-encoded stream, as projection evidence.
         ffmpeg -v error -i /out/video.h264 -vf fps=1 /out/frames/%03d.png >> /out/ffmpeg.txt 2>&1 || true
         # P10: the pictures the weather, POI and assistant scripts named, whole, for the
-        # renders. The receiver counts decoded pictures from one, ffmpeg from zero.
+        # renders. The receiver counts decoded pictures from one, ffmpeg from zero; -nostdin
+        # keeps ffmpeg from eating the next line this loop reads.
         grep -E "^receiver_(weather|poi|assistant)=render " /out/receiver.txt | while read -r line; do
             name=$(echo "$line" | sed "s/^receiver_[a-z]*=render \([^ ]*\) .*/\1/")
             n=$(echo "$line" | sed "s/.* picture=\([0-9]*\).*/\1/")
             mkdir -p /out/renders
-            ffmpeg -v error -i /out/video.h264 -vf "select=eq(n\,$((n - 1)))" -vsync 0 -frames:v 1 "/out/renders/$name.png" \
+            ffmpeg -nostdin -v error -i /out/video.h264 -vf "select=eq(n\,$((n - 1)))" -vsync 0 -frames:v 1 "/out/renders/$name.png" \
                 >> /out/ffmpeg.txt 2>&1 || true
         done
     fi

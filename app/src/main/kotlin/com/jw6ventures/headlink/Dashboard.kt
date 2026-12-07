@@ -582,9 +582,12 @@ class DashboardLayout @JvmOverloads constructor(
         Box(voicePanelTitle.x, top, voicePanelTitle.width, maxOf(0, voicePanelButton(0).y - margin - top))
     }
 
-    /** Row [index] of [count] in the pick list: the body shared equally among at most five. */
+    /**
+     * Row [index] of [count] in the pick list: the body shared equally among at most five,
+     * and never more than a third of it, so one or two rows keep a list row's size.
+     */
     fun voicePanelRow(index: Int, count: Int): Box {
-        val h = voicePanelBody.height / count.coerceIn(1, VOICE_PANEL_ROWS)
+        val h = voicePanelBody.height / count.coerceIn(VOICE_PANEL_MIN_SLOTS, VOICE_PANEL_ROWS)
         return Box(voicePanelBody.x, voicePanelBody.y + index * h, voicePanelBody.width, h)
     }
 
@@ -1106,6 +1109,9 @@ class DashboardLayout @JvmOverloads constructor(
 
         /** The most rows the voice panel's pick list shows. */
         const val VOICE_PANEL_ROWS = 5
+
+        /** The fewest slots the pick list's body is divided into, however few rows it has. */
+        const val VOICE_PANEL_MIN_SLOTS = 3
 
         /** The longest traffic credit (P9.3), which its box is sized for; [TrafficDisplay.LONGEST_ATTRIBUTION]. */
         const val TRAFFIC_ATTRIBUTION = TrafficDisplay.LONGEST_ATTRIBUTION

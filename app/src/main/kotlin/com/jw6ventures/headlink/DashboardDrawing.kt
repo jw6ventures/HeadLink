@@ -2184,6 +2184,7 @@ object DashboardDrawing {
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
         paint.textSize = title.height * 0.55f
+        shrinkToFit(paint, content.title, title.width.toFloat())
         canvas.drawText(fit(paint, content.title, title.width.toFloat()), title.x.toFloat(), title.y + title.height * 0.72f, paint)
         paint.typeface = typeface
 
@@ -2191,6 +2192,7 @@ object DashboardDrawing {
             val box = layout.voicePanelStatus
             paint.color = palette.accent
             paint.textSize = box.height * 0.7f
+            shrinkToFit(paint, status, box.width.toFloat())
             canvas.drawText(fit(paint, status, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.8f, paint)
         }
 
@@ -2200,7 +2202,8 @@ object DashboardDrawing {
             paint.textSize = panel.height / 14f
             val step = paint.textSize * 1.25f
             var y = body.y + paint.textSize
-            for (line in WeatherDrawing.wrap(paint, text, body.width.toFloat(), 4)) {
+            val lines = (((body.height - paint.textSize) / step).toInt() + 1).coerceIn(1, 4)
+            for (line in WeatherDrawing.wrap(paint, text, body.width.toFloat(), lines)) {
                 canvas.drawText(line, body.x.toFloat(), y, paint)
                 y += step
             }
@@ -2220,9 +2223,11 @@ object DashboardDrawing {
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
             paint.textSize = h * 0.38f
+            shrinkToFit(paint, row.label, width)
             canvas.drawText(fit(paint, row.label, width), left, box.y + h * 0.44f, paint)
             paint.typeface = typeface
             paint.textSize = h * 0.28f
+            shrinkToFit(paint, row.detail, width)
             paint.color = palette.dim
             canvas.drawText(fit(paint, row.detail, width), left, box.y + h * 0.86f, paint)
         }
@@ -2446,6 +2451,16 @@ object DashboardDrawing {
         return text.take(paint.breakText(text, true, room, null)) + ELLIPSIS
     }
 
+    /**
+     * Lowers [paint]'s text size until [text] fits [width], to no less than [MIN_SHRINK]
+     * of the size it had; [fit] ellipsizes whatever is still too long.
+     */
+    private fun shrinkToFit(paint: Paint, text: String, width: Float) {
+        val measured = paint.measureText(text)
+        if (measured <= width || measured <= 0f) return
+        paint.textSize *= maxOf(MIN_SHRINK, width / measured)
+    }
+
     /** The eight-point compass name for a bearing in degrees. */
     fun compassPoint(bearing: Double): String {
         val normalised = ((bearing % 360) + 360) % 360
@@ -2456,5 +2471,6 @@ object DashboardDrawing {
     private val TAIL = Math.toRadians(140.0)
     private const val CORNER = 12f
     private const val ELLIPSIS = "…"
+    private const val MIN_SHRINK = 0.7f
     private const val ATTRIBUTION = "© OpenStreetMap contributors (ODbL)"
 }
