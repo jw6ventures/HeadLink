@@ -222,7 +222,9 @@ object Guide {
      * a sample for that, and whoever is holding the phone is often not the driver.
      */
     fun voiceChanged(settings: VoiceSettings) {
-        voice.settings = settings.copy(enabled = true)
+        val next = settings.copy(enabled = true)
+        if (voice.settings != next) Speaker.prefetchGuidance(emptyList())
+        voice.settings = next
         if (Speaker.guidanceEnabled == settings.enabled) return
         Speaker.guidanceOn(settings.enabled)
         voiceListener?.invoke(settings.enabled)
@@ -243,6 +245,7 @@ object Guide {
 
     /** [Routing] has a new route to follow: a first route, a new destination, or a re-route. */
     fun onRoute(route: Route) {
+        Speaker.prefetchGuidance(emptyList())
         generation++
         closureRerouting = false
         routesFollowed++
@@ -604,7 +607,8 @@ object Guide {
                 )
             },
         )
-        // P8.2: at most one prompt for what this publish says, handed to the speaker.
+        // Play what is due before replacing the cache with the upcoming stages.
+        val guiding = follower != null && !rerouting && stranded == null && result?.state != FollowState.ARRIVED
         when {
             follower == null -> null
             rerouting -> voice.onRerouting()
@@ -613,6 +617,9 @@ object Guide {
             step == null -> null
             else -> voice.onStep(step, lastSpeed, SystemClock.elapsedRealtime())
         }?.let(::speak)
+        if (Speaker.prefetchesGuidance) {
+            Speaker.prefetchGuidance(if (guiding && step != null) voice.upcoming(step) else emptyList())
+        }
         if (handle <= 0L) return
         val code = when {
             follower == null -> NativeBridge.submitGuidance(

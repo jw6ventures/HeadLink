@@ -128,6 +128,29 @@ class VoicePrompts(
     }
 
     /**
+     * Wording worth rendering after [onStep], without consuming or changing a stage.
+     * At the turn has stable wording and the least time to spare. Distance prompts
+     * predict the next threshold; playback still uses the actual distance on the fix.
+     */
+    fun upcoming(step: NextStep): List<VoicePrompt> {
+        val state = current?.takeIf { it.id == step.id && settings.enabled } ?: return emptyList()
+        return buildList {
+            if (state.reached < AT_TURN && allowed(state, step, AT_TURN)) {
+                add(phrase(state, step, AT_TURN, step.metres))
+            }
+            for (level in max(state.reached + 1, EARLY)..PREPARE) {
+                if (allowed(state, step, level)) {
+                    add(phrase(state, step, level, threshold(level, lastSpeed, settings.timing)))
+                }
+            }
+            if (settings.announceArrival && step.maneuver.type == Maneuvers.DESTINATION) {
+                add(VoicePrompt(ARRIVED, PromptStage.ARRIVAL))
+            }
+            if (settings.announceReroute) add(VoicePrompt(REROUTING, PromptStage.REROUTE))
+        }
+    }
+
+    /**
      * The follower left the route and a re-route is in flight. Said once per re-route
      * however often [Guide] publishes it; the next route's first step re-arms it.
      */
@@ -253,15 +276,25 @@ class VoicePrompts(
     }
 
     private fun say(state: StepState, step: NextStep, level: Int, nowMs: Long): VoicePrompt {
+        if (level == AT_TURN && chained(step) != null) suppressNextPrepare = true
+        spoken.addLast(Spoken(nowMs, odometer + step.metres, step.maneuver.type, level))
+        return phrase(state, step, level, step.metres)
+    }
+
+    private fun chained(step: NextStep): LaterStep? {
+        if (settings.detail != PromptDetail.FULL || !settings.atTurn) return null
+        return step.later.firstOrNull()?.takeIf {
+            it.maneuver.type != Maneuvers.STRAIGHT && it.metres - step.metres <= CHAIN_M
+        }
+    }
+
+    private fun phrase(state: StepState, step: NextStep, level: Int, metres: Double): VoicePrompt {
         val full = settings.detail == PromptDetail.FULL
         var instruction = SpokenText.instruction(step, settings.streetNames)
         val text = when (level) {
             AT_TURN -> {
-                val next = step.later.firstOrNull()
-                if (full && settings.atTurn && next != null && next.maneuver.type != Maneuvers.STRAIGHT &&
-                    next.metres - step.metres <= CHAIN_M
-                ) {
-                    suppressNextPrepare = true
+                val next = chained(step)
+                if (next != null) {
                     "$instruction, then ${SpokenText.lowerFirst(SpokenText.laterInstruction(next.maneuver))}"
                 } else {
                     instruction
@@ -272,10 +305,9 @@ class VoicePrompts(
                     val side = if (state.previousType == Maneuvers.KEEP_LEFT) "keep left" else "keep right"
                     instruction = "$side, then ${SpokenText.lowerFirst(instruction)}"
                 }
-                SpokenText.inDistance(step.metres, unit, instruction)
+                SpokenText.inDistance(metres, unit, instruction)
             }
         }
-        spoken.addLast(Spoken(nowMs, odometer + step.metres, step.maneuver.type, level))
         return VoicePrompt(text, STAGES[level])
     }
 

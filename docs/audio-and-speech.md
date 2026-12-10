@@ -211,7 +211,7 @@ running, wired or wireless. It never speaks on the phone's own speaker.
   stream's volume sits far below media's, and the volume rocker doesn't reach it, so on
   the truck a read notification was barely audible while turn prompts were fine.
 - **Media pause or duck.** Android's TTS service doesn't take audio focus for the
-  caller, so `Speaker` requests it just before `speak`. The kind follows **While
+  caller, so `Speaker` requests it just before playback. The kind follows **While
   speaking**:
   - **Pause media** (default): `AUDIOFOCUS_GAIN_TRANSIENT`. Well-behaved players pause
     and resume on their own, so HeadLink never presses play and never restarts something
@@ -227,10 +227,9 @@ running, wired or wireless. It never speaks on the phone's own speaker.
   stops (`focus_lost`). If Android refuses focus, nothing is said (`no_focus`), and
   nothing already playing is cut off. A dangling grant would leave the phone's music
   paused, so every stop path gives it back.
-- **Lead-in.** After 3 s of quiet (`LEAD_IN_AFTER_IDLE_MS`), each utterance starts with
-  300 ms of `playSilentUtterance` (`LEAD_IN_MS`). An idle A2DP stream takes a moment to
-  start and would clip the first syllable. Both figures are constants and haven't been
-  tuned on the truck.
+- **Lead-in.** After 3 s of quiet (`LEAD_IN_AFTER_IDLE_MS`), playback has a 300 ms
+  lead-in (`LEAD_IN_MS`), whether live or cached. Both figures are constants and
+  haven't been tuned on the truck.
 - **Held during calls.** Turn prompts, weather alerts and the sample are skipped while a
   call is ringing or connected (`in_call`). SYNC may drop A2DP for HFP, which would lose
   the prompt. Or it may keep A2DP up and speak the prompt over the call. Silence is
@@ -242,7 +241,7 @@ running, wired or wireless. It never speaks on the phone's own speaker.
 
   | Arriving | While this is being said | Result |
   | --- | --- | --- |
-  | Turn prompt | Anything | Cuts it off (`QUEUE_FLUSH`). A cut-off notification isn't resumed |
+  | Turn prompt | Anything | Cuts it off. A cut-off notification isn't resumed |
   | Notification tap | A turn prompt or weather alert | Dropped, not queued |
   | Notification tap | Another notification | Newest tap wins (`replaced`) |
   | Notification tap | The same notification | Stops it (`stopped_by_tap`) |
@@ -296,6 +295,14 @@ stage fires on the first update where the distance to the maneuver is at or unde
 
 Timing **Earlier / Normal / Later** multiplies the lead by 1.3 / 1.0 / 0.75. The minimums
 never scale. These numbers are a starting point and haven't been tuned on a drive.
+
+**Slow speech engines.** HeadLink asks the engine to render upcoming prompts while
+speech is idle. A finished clip with the exact words plays at the normal trigger,
+using the same Bluetooth, call and audio-focus rules as live speech. At the turn has
+stable wording; distance prompts can miss the cache if the driving speed or the
+distance at the triggering fix changes the words. If there is no matching clip ready
+when a prompt is due, HeadLink requests live speech immediately; it never waits on
+the cache. This reduces provider delays but cannot guarantee timing on a miss.
 
 Rules that keep it quiet:
 

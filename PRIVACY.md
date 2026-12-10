@@ -134,8 +134,9 @@ connection.
 ## Other apps HeadLink works with
 
 - **Text-to-speech.** Spoken turn prompts and alerts are produced by whichever speech
-  engine is the system default on your phone. If that engine uses the network, its
-  publisher's policy applies.
+  engine is the system default on your phone. HeadLink may send upcoming turn prompts
+  to that engine in advance. The resulting audio is cached temporarily and is not
+  kept after projection. If the engine uses the network, its publisher's policy applies.
 - **Sharing.** If you export a diagnostic report, or share a destination into HeadLink,
   the app you share with or from handles that data under its own policy.
 - **The car.** Like any Android Auto source, HeadLink sends the car the video it draws,

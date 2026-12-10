@@ -10,6 +10,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -97,9 +98,8 @@ fun interface NotificationTextSource {
  * **Threads.** Main thread only. The engine's callbacks arrive on its binder thread and
  * are posted here.
  *
- * **Privacy.** Words go from [ReadAloudText] or a [GuidePrompt] straight to the engine.
- * They are not kept, logged or reported; the event log says "notification read aloud" or
- * "voice prompt (stage)" and nothing more.
+ * **Privacy.** Only upcoming turn prompts are rendered to temporary, unlinked audio.
+ * Words and audio are never logged or reported; the event log only names the event or stage.
  */
 object Speaker {
     private val main = Handler(Looper.getMainLooper())
@@ -108,6 +108,14 @@ object Speaker {
     private var appContext: Context? = null
     private var audio: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
+    private val guidanceAudio = GuidanceAudio()
+    private var cachedPlayer: MediaPlayer? = null
+    private var cachedPromptsStarted = 0
+
+    private val speechAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
 
     /** Bumped on every bind and release, so a late init callback cannot revive a released engine. */
     private var generation = 0
@@ -171,7 +179,7 @@ object Speaker {
             val speaking = queue.speaking != null
             if (queue.focusLost(now())) abandonFocus()
             if (speaking) {
-                tts?.stop()
+                stopSpeech()
                 readingChanged()
             }
         }
@@ -184,7 +192,7 @@ object Speaker {
             if (removedDevices?.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } != true) return
             if (bluetooth()) return
             if (queue.interrupt(SpeechEnd.BLUETOOTH_LOST, now())) {
-                tts?.stop()
+                stopSpeech()
                 lingerThenAbandon()
                 // Weather alerts waiting their turn meet the gate now, and are counted.
                 releaseWaiting()
@@ -217,7 +225,13 @@ object Speaker {
 
         private fun post(id: String?, end: SpeechEnd) {
             if (id == null) return
-            main.post { finished(id, end) }
+            main.post {
+                if (guidanceAudio.rendered(id, end, speechAttributes)) {
+                    prefetchWhenIdle()
+                } else {
+                    finished(id, end)
+                }
+            }
         }
     }
 
@@ -253,6 +267,7 @@ object Speaker {
                 }
             }
         }
+        cachedPromptsStarted = 0
         ready = false
         unavailable = null
         readySeen = false
@@ -270,6 +285,8 @@ object Speaker {
         sampleOwnsEngine = false
         main.removeCallbacks(abandonCheck)
         if (queue.end(now())) abandonFocus()
+        stopCached()
+        guidanceAudio.update(emptyList())
         tts?.let {
             it.stop()
             it.shutdown()
@@ -300,7 +317,7 @@ object Speaker {
         if (sampleOwnsEngine) return
         when (val action = queue.read(notification.key, now(), conditions())) {
             is SpeechAction.Stop -> {
-                tts?.stop()
+                stopSpeech()
                 lingerThenAbandon()
                 SessionController.note("notification read aloud stopped")
             }
@@ -328,10 +345,26 @@ object Speaker {
     fun guide(prompt: GuidePrompt) {
         if (sampleOwnsEngine) return
         when (val action = queue.guide(prompt.stage, now(), conditions())) {
-            is SpeechAction.Speak -> if (say(action, prompt.text)) SessionController.note("voice prompt (${prompt.stage})")
+            is SpeechAction.Speak -> if (say(action, prompt.text, prompt)) SessionController.note("voice prompt (${prompt.stage})")
             else -> Unit
         }
         readingChanged()
+    }
+
+    internal val prefetchesGuidance: Boolean
+        get() = tts != null && !sampleOwnsEngine && queue.guidanceOn
+
+    internal fun prefetchGuidance(prompts: List<VoicePrompt>) {
+        // A render exists only while no foreground utterance is using the engine.
+        if (guidanceAudio.update(prompts)) tts?.stop()
+        prefetchWhenIdle()
+    }
+
+    private fun prefetchWhenIdle() {
+        if (!prefetchesGuidance || !ready || queue.speaking != null) return
+        val engine = tts ?: return
+        val context = appContext ?: return
+        guidanceAudio.prefetch(engine, context)
     }
 
     /**
@@ -426,7 +459,7 @@ object Speaker {
         dropWaitingAssistant()
         if (queue.speaking != SpeechKind.ASSISTANT) return
         if (queue.interrupt(SpeechEnd.STOPPED, now())) {
-            tts?.stop()
+            stopSpeech()
             lingerThenAbandon()
             releaseWaiting()
         }
@@ -487,7 +520,7 @@ object Speaker {
     fun stopGuidance() {
         if (queue.speaking != SpeechKind.GUIDANCE && queue.speaking != SpeechKind.ALERT) return
         if (queue.interrupt(SpeechEnd.STOPPED, now())) {
-            tts?.stop()
+            stopSpeech()
             lingerThenAbandon()
             releaseWaiting()
         }
@@ -496,7 +529,10 @@ object Speaker {
     /** The trip panel's toggle, as saved; prompts with it off are counted `toggle_off`. */
     fun guidanceOn(on: Boolean) {
         queue.guidanceOn = on
-        if (!on) stopGuidance()
+        if (!on) {
+            prefetchGuidance(emptyList())
+            stopGuidance()
+        }
     }
 
     /** Whether prompts are let through: the toggle's state in the bound queue. */
@@ -585,19 +621,27 @@ object Speaker {
     fun report(): String =
         "speech_engine=${engine?.packageName ?: "none"} speech_engine_internet=${engine?.internet ?: false} " +
             "speech_ready=$readySeen speech_media=${media.key} speech_read_aloud=${queue.readAloud} " +
-            "speech_gate=${if (labBluetooth) "lab" else "bluetooth"}\n" + queue.report()
+            "speech_gate=${if (labBluetooth) "lab" else "bluetooth"} voice_prompts_cached=$cachedPromptsStarted\n" + queue.report()
 
-    /** Carries out [action]: focus, lead-in, words. Returns whether the engine took them. */
-    private fun say(action: SpeechAction.Speak, text: String): Boolean {
+    /** Carries out [action]: focus, lead-in, then a prepared clip or live TTS. */
+    private fun say(action: SpeechAction.Speak, text: String, prompt: GuidePrompt? = null): Boolean {
         val engine = tts ?: return false
-        val attributes = attributes(action.kind)
-        if (action.requestFocus && !requestFocus(attributes)) {
+        if (action.requestFocus && !requestFocus(speechAttributes)) {
             queue.refused(action)
             return false
         }
         main.removeCallbacks(abandonCheck)
-        engine.setAudioAttributes(attributes)
+        val usingTts = queue.speaking != null && cachedPlayer == null
+        stopCached()
+        val cancelledRender = guidanceAudio.cancelRender()
+        val clip = prompt?.let(guidanceAudio::take)
         val now = now()
+        if (clip != null) {
+            if (usingTts || cancelledRender) engine.stop()
+            queue.began(action, now)
+            return playCached(clip, action)
+        }
+        engine.setAudioAttributes(speechAttributes)
         var mode = TextToSpeech.QUEUE_FLUSH
         if (action.leadInMs > 0) {
             engine.playSilentUtterance(action.leadInMs, TextToSpeech.QUEUE_FLUSH, "${action.id}-lead")
@@ -611,12 +655,58 @@ object Speaker {
         return true
     }
 
+    private fun playCached(player: MediaPlayer, action: SpeechAction.Speak): Boolean {
+        cachedPlayer = player
+        fun end(reason: SpeechEnd) {
+            if (cachedPlayer !== player) return
+            stopCached()
+            finished(action.id, reason)
+        }
+        fun start(): Boolean {
+            if (cachedPlayer !== player) return false
+            if (!bluetooth()) {
+                end(SpeechEnd.BLUETOOTH_LOST)
+                return false
+            }
+            try {
+                player.start()
+            } catch (_: IllegalStateException) {
+                end(SpeechEnd.ERROR)
+                return false
+            }
+            cachedPromptsStarted++
+            return true
+        }
+        player.setOnCompletionListener { end(SpeechEnd.COMPLETED) }
+        player.setOnErrorListener { _, _, _ ->
+            end(SpeechEnd.ERROR)
+            true
+        }
+        if (action.leadInMs == 0L) return start()
+        // Android's silent utterance is a timed wait. Keep the same delay on a hit
+        // without routing playback through the synthesis engine again.
+        main.postDelayed({ start() }, action.leadInMs)
+        return true
+    }
+
+    private fun stopCached() {
+        val player = cachedPlayer ?: return
+        cachedPlayer = null
+        player.release()
+    }
+
+    private fun stopSpeech() {
+        stopCached()
+        tts?.stop()
+    }
+
     private fun finished(id: String, end: SpeechEnd) {
         if (!queue.finished(id, end, now())) return
         lingerThenAbandon()
         // P10: the next weather alert waiting its turn goes now, before the next prompt.
         releaseWaiting()
         readingChanged()
+        prefetchWhenIdle()
     }
 
     /** Gives focus back [SpeechQueue.FOCUS_LINGER_MS] after the last utterance, unless another starts. */
@@ -655,6 +745,7 @@ object Speaker {
         if (sampleDone != null && sampleId == null) {
             if (ready) speakSample() else sampleOver(SampleOutcome.NO_ENGLISH)
         }
+        prefetchWhenIdle()
     }
 
     /**
@@ -681,18 +772,6 @@ object Speaker {
         audio?.abandonAudioFocusRequest(request)
         focusRequest = null
     }
-
-    /**
-     * Both kinds speak as navigation guidance. An earlier design gave a read notification
-     * `USAGE_ASSISTANT`, but that plays on the assistant stream, whose own volume sits far
-     * below media's and which the rocker doesn't reach unless an assistant is active: on
-     * the truck a read notification was barely audible while turn prompts were fine.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun attributes(kind: SpeechKind): AudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
 
     private fun conditions() = SpeechConditions(engineReady = ready && tts != null, bluetooth = bluetooth(), inCall = inCall())
 

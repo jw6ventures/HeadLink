@@ -47,6 +47,8 @@ public final class VoicePromptsTest {
         stageToggles();
         timingFactors();
         turningGuidanceOnConfirms();
+        upcomingPromptsMatchOnlyWhenWordingStillFits();
+        previewingAChainDoesNotConsumeTheNextPrepare();
         System.out.println("jni-host-test: ok " + passed + " voice prompt checks");
     }
 
@@ -426,6 +428,54 @@ public final class VoicePromptsTest {
         check(inside.onStep(step(1, 0, right, "Main Street", START, 110, 8, new LaterStep[0]), MPH30, 1000L) == null,
             "and is not said twice");
         check(inside.confirm(null, MPH30, 0L) == null, "no step, no confirmation");
+    }
+
+    private static void upcomingPromptsMatchOnlyWhenWordingStillFits() {
+        Maneuver right = Maneuvers.INSTANCE.of(TurnCommand.TURN_RIGHT, 0);
+        Maneuver left = Maneuvers.INSTANCE.of(TurnCommand.TURN_LEFT, 0);
+        LaterStep[] none = {};
+        VoicePrompts vp = new VoicePrompts();
+        NextStep approach = step(1, 0, right, "Main Street", START, 1000, 75, none);
+        check(vp.onStep(approach, MPH30, 0L) == null, "nothing due at the first fix");
+        List<VoicePrompt> upcoming = vp.upcoming(approach);
+        VoicePrompt early = vp.onStep(step(1, 0, right, "Main Street", START, 790, 59, none), MPH30, 16_000L);
+        check(upcoming.contains(early), "Early was renderable from the first fix: " + text(early));
+        VoicePrompt prepare = vp.onStep(step(1, 0, right, "Main Street", START, 140, 10, none), MPH30, 48_000L);
+        check(text(prepare).equals("In 500 feet, turn right onto Main Street") && !upcoming.contains(prepare),
+            "late fix uses real distance, not the predicted Prepare wording: " + text(prepare));
+        NextStep turning = step(1, 0, right, "Main Street", START, 45, 3, none);
+        VoicePrompt atTurn = vp.onStep(turning, MPH30, 55_000L);
+        check(upcoming.contains(atTurn) && atTurn.getStage() == PromptStage.AT_TURN,
+            "stable At the turn can use the clip rendered from the first fix");
+        check(vp.upcoming(turning).stream().noneMatch(p -> p.getStage() == PromptStage.AT_TURN),
+            "no more rendering an announced turn");
+
+        NextStep rerouted = step(2, 0, left, "Oak Avenue", START, 1000, 75, none);
+        vp.onStep(rerouted, MPH30, 56_000L);
+        check(vp.upcoming(approach).isEmpty(), "the replaced maneuver is no longer a candidate");
+        check(vp.upcoming(rerouted).contains(new VoicePrompt("Turn left onto Oak Avenue", PromptStage.AT_TURN)),
+            "the new route offers its own turn");
+        check(vp.upcoming(rerouted).contains(vp.onRerouting()), "reroute wording is renderable in advance");
+
+        Maneuver end = Maneuvers.INSTANCE.of(TurnCommand.END, 0);
+        NextStep destination = step(3, 0, end, null, START, 300, 22, none);
+        vp.onStep(destination, MPH30, 57_000L);
+        check(vp.upcoming(destination).contains(vp.onArrived()), "arrival wording is renderable on the final approach");
+    }
+
+    private static void previewingAChainDoesNotConsumeTheNextPrepare() {
+        Maneuver right = Maneuvers.INSTANCE.of(TurnCommand.TURN_RIGHT, 0);
+        Maneuver left = Maneuvers.INSTANCE.of(TurnCommand.TURN_LEFT, 0);
+        VoicePrompts vp = new VoicePrompts();
+        NextStep first = step(1, 0, right, "Main Street", START, 180, 13,
+            new LaterStep[] {new LaterStep(left, 280)});
+        vp.onStep(first, MPH30, 0L);
+        check(vp.upcoming(first).contains(new VoicePrompt("Turn right onto Main Street, then turn left", PromptStage.AT_TURN)),
+            "the cache can render the full chained wording");
+        NextStep second = step(1, 1, left, "Oak Avenue", "Main Street", 90, 7, new LaterStep[0]);
+        VoicePrompt prepare = vp.onStep(second, MPH30, 14_000L);
+        check(prepare != null && prepare.getStage() == PromptStage.PREPARE,
+            "jumping past the unsaid chain still gives the second turn's Prepare");
     }
 
     // --- the harness --------------------------------------------------------------------
