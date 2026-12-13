@@ -1,0 +1,1 @@
+Navigation prepares upcoming turn prompts in advance to reduce delays from slow text-to-speech engines.
