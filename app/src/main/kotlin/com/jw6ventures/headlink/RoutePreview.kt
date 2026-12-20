@@ -4,6 +4,9 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -30,109 +33,265 @@ class PreviewRequest @JvmOverloads constructor(
     val route: Route,
     val nogos: List<Nogo> = emptyList(),
 ) {
-    /** The request for the engine's own alternative [index] over the same trip. */
-    fun alternative(index: Int): RouteRequest =
-        RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, index, nogos = nogos)
+    /** The engine's best route over the same trip. */
+    fun best(): RouteRequest = RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, nogos = nogos)
 
     /** The best route over the same trip that passes through one point. */
     fun through(lat: Double, lon: Double): RouteRequest =
-        RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, 0, lat, lon, nogos)
+        RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, lat, lon, nogos)
 }
 
 /**
- * The preview's alternatives: routes that leave the route on show where they have to and
- * rejoin it where that is best, rather than the engine's own alternatives, which avoid
- * every road the best route uses.
+ * Other ways to [PreviewRequest.route]'s destination, each through a different **corridor**:
+ * Rockdale to Schertz offers MoPac, SH 130 to US 183 South, SH 130 to SH 142 and US 77 to
+ * SH 304 besides the route over US 290 and I 35, rather than routes that all keep to I 35
+ * and differ only at the ends.
  *
- * The engine finds its alternative *k* by searching again with each road an earlier route
- * used costing its time over again ([RouteRequest.alternative]), and that is strong: with
- * the engine before OsmAnd's, around Austin its alternatives shared under a tenth of the
- * best route's points and ran 30 to 100 minutes longer. Austin to Temple offered 91 and
- * 101 minutes against 65; a driver would rather leave I 35 for a stretch and come back to it.
+ * **Where to look.** A fan of points across the straight line from the start to the
+ * destination ([FAN_FRACTIONS] of the way along, [FAN_OFFSETS] of its length to either
+ * side), each moved onto the nearest motorway, trunk or primary road
+ * ([RouteEngine.majorRoadNear]): a point in open country would otherwise send the route
+ * down a farm road and back. The best route through each point is one candidate; a point
+ * on a route already found is skipped, since the route through it would be that route.
+ * A candidate that turns back at its point ([uTurnAt]) is tried once more through its
+ * own point on its best class of road, off the route on show, nearest the fan point
+ * ([anchor]): the corridor it found, without the spur.
  *
- * So each of the engine's alternatives is used only to find **a different corridor**: a
- * few of its points ([FRACTIONS] of the way along) that are at least [minimumDeviation]
- * from the route on show become candidate via points, and the ordinary best route through
- * each one is computed. The fastest that is not a U-turn at its via point and not a
- * [RoutePreview.duplicate] of a route already offered is the alternative. When none is,
- * the engine's own alternative is offered instead, if it is not a duplicate itself. Around
- * Austin this gave Temple 71 minutes sharing 55% with the best route, College Station 134
- * against 131 sharing 58%, and Dallas 204 against 176 sharing 70%.
+ * **What to offer** ([choose]). The candidates from the fastest, each kept when it has at
+ * least [novelMetres] of road that neither the route on show nor any route kept so far
+ * drives, is no more than [maxExtraSeconds] slower, and is not by the same main road as
+ * one kept, up to [RoutePreview.ALTERNATIVES]. Shared roads do not count against a route:
+ * every way out of Rockdale starts on the same road, and a different way through Austin is
+ * still a different way.
  *
- * Costly: the engine's alternative *k* is *k*+1 searches, and each candidate is another.
- * Each alternative is handed to [find]'s callback as soon as it is chosen.
+ * The engine's own alternatives, each search pricing again every road the routes before it
+ * used, went the other way: around Austin they kept off I 35 and SH 130 altogether, ran 30
+ * to 100 minutes longer, and never offered MoPac.
+ *
+ * Costly: up to [FAN_FRACTIONS] × [FAN_OFFSETS] searches and one more for each that turns
+ * back, less those skipped. The alternatives go to [find]'s callback once every candidate
+ * is in, fastest first.
  */
-class AlternativeFinder(
+class AlternativeFinder @JvmOverloads constructor(
     private val router: RouteEngine,
     private val trip: PreviewRequest,
     private val maxRunningMs: Long = RoutePlanner.MAX_RUNNING_MS,
     /** Receives each engine before its search, so the caller can stop it. */
     private val started: (SearchHandle) -> Unit = {},
-    /** Checked between searches; true stops the search for more. */
+    /**
+     * Checked between searches, after each road lookup and while anchoring, and as each
+     * search's engine arrives, which is then stopped; true stops the search for more, and
+     * nothing is offered.
+     */
     private val cancelled: () -> Boolean = { false },
+    /**
+     * Routes on offer already besides the route on show (live traffic's way round,
+     * [AlternativeSearch]): an alternative must differ from them as from one kept ([choose]).
+     */
+    private val offered: List<Route> = emptyList(),
 ) {
     /**
-     * Finds up to [RoutePreview.ALTERNATIVES] alternatives to [PreviewRequest.route], each
-     * given to [found] as it is chosen. Returns the last routing failure, or null.
+     * Finds up to [RoutePreview.ALTERNATIVES] alternatives to [PreviewRequest.route], less
+     * those [offered] already, and gives each to [found], fastest first ([choose]). Returns
+     * the last failure, a search's or a road lookup's, or null; each costs its own candidate
+     * only.
      */
     fun find(found: (Route) -> Unit): String? {
         val best = trip.route
-        val offered = mutableListOf(best)
+        val minimum = minimumDeviation(best)
+        val pool = ArrayList<Route>()
+        // The route on show first, then the routes offered and found: built once each, so a
+        // fan point or a candidate's point asks a few cells, not every point of every route.
+        val grids = ArrayList<RouteGrid>()
+        grids += RouteGrid(best, minimum)
+        for (route in offered) grids += RouteGrid(route, minimum)
         var failure: String? = null
-        for (k in 1..RoutePreview.ALTERNATIVES) {
+        fun known(point: DoubleArray): Boolean = grids.any { it.near(point[0], point[1], KNOWN_M) }
+        fun keep(route: Route) {
+            pool += route
+            grids += RouteGrid(route, minimum)
+        }
+        // A search that begins as the caller cancels is stopped as its handle arrives, as
+        // [RoutePlanner.explore] stops one a newer request supersedes: a preview closing
+        // between the check before a search and the engine's handle would otherwise miss it.
+        val handed: (SearchHandle) -> Unit = { handle ->
+            started(handle)
+            if (cancelled()) handle.terminate()
+        }
+        // A failure, whatever it is, costs its own candidate and not those found before it:
+        // they are offered only once every candidate is in. A map tile that will not read
+        // reaches here as OsmAnd's RuntimeException; a search's graph is garbage once this
+        // unwinds, so running out of memory costs that search alone too.
+        fun through(point: DoubleArray): Route? = try {
+            router.compute(trip.through(point[0], point[1]), maxRunningMs, handed)
+        } catch (e: RoutingException) {
+            failure = e.message
+            null
+        } catch (e: RuntimeException) {
+            failure = e.toString()
+            null
+        } catch (e: OutOfMemoryError) {
+            failure = "route search ran out of memory"
+            null
+        }
+        for (aim in fan(trip)) {
             if (cancelled()) return failure
-            val strict = try {
-                router.compute(trip.alternative(k), maxRunningMs, started)
-            } catch (e: RoutingException) {
-                failure = e.message
+            val point = try {
+                router.majorRoadNear(aim[0], aim[1]) ?: aim
+            } catch (e: RuntimeException) {
+                failure = e.toString()
+                continue
+            } catch (e: OutOfMemoryError) {
+                failure = "road lookup ran out of memory"
                 continue
             }
-            var chosen: Route? = null
-            for (point in candidates(strict, best)) {
-                if (cancelled()) return failure
-                val via = try {
-                    router.compute(trip.through(strict.latitudes[point], strict.longitudes[point]), maxRunningMs, started)
-                } catch (e: RoutingException) {
-                    failure = e.message
-                    continue
-                }
-                if (uTurnAt(via, strict.latitudes[point], strict.longitudes[point])) continue
-                if (RoutePreview.duplicate(via, offered)) continue
-                if (chosen == null || via.seconds < chosen.seconds) chosen = via
+            // The lookup reads map tiles and can take a while: the caller may have gone since.
+            if (cancelled()) return failure
+            if (known(point)) continue
+            val route = through(point) ?: continue
+            if (!uTurnAt(route, point[0], point[1])) {
+                keep(route)
+                continue
             }
-            val offer = chosen ?: strict.takeUnless { RoutePreview.duplicate(it, offered) } ?: continue
-            offered += offer
-            found(offer)
+            // Null when cancelled part way too: the loop's next check then returns.
+            val corridor = anchor(route, grids[0], point, minimum, cancelled) ?: continue
+            if (known(corridor) || cancelled()) continue
+            val anchored = through(corridor) ?: continue
+            if (!uTurnAt(anchored, corridor[0], corridor[1])) keep(anchored)
         }
+        if (cancelled()) return failure
+        choose(best, pool, offered).forEach(found)
         return failure
     }
 
-    /** Points of [strict] at [FRACTIONS] of the way along that are far enough off [best]. */
-    private fun candidates(strict: Route, best: Route): List<Int> {
-        val minimum = minimumDeviation(best)
-        return FRACTIONS.map { (it * (strict.points - 1)).toInt() }
-            .distinct()
-            .filter { index -> offset(best, strict.latitudes[index], strict.longitudes[index]) >= minimum }
-    }
-
     companion object {
-        /** Where along the engine's alternative a via point is tried. */
-        val FRACTIONS = listOf(0.3, 0.5, 0.7)
+        /** Where along the straight line from start to destination the fan's points are. */
+        val FAN_FRACTIONS = listOf(0.35, 0.5, 0.65)
+
+        /** How far to either side of that line, as a share of its length; negative is left. */
+        val FAN_OFFSETS = listOf(-0.25, -0.12, -0.05, 0.05, 0.12, 0.25)
+
+        /** A point this near a route already found is on it, metres. */
+        const val KNOWN_M = 50.0
+
+        /** The least new road an alternative must have, metres, however short the trip. */
+        const val MIN_NOVEL_M = 5_000.0
+
+        /** The least new road as a share of the route on show. */
+        const val NOVEL_SHARE = 0.08
+
+        /** The most an alternative may be slower, seconds, however short the trip. */
+        const val MIN_EXTRA_S = 1_200
+
+        /** The most an alternative may be slower as a share of the route on show's time. */
+        const val EXTRA_SHARE = 0.35
+
+        /**
+         * The fan's points for [trip] ([FAN_FRACTIONS], [FAN_OFFSETS]), [latitude,
+         * longitude] each, on a flat projection about the start: the trips it serves are a
+         * few hundred kilometres at most.
+         */
+        fun fan(trip: PreviewRequest): List<DoubleArray> {
+            // The destination on the start's side of the antimeridian, so the length and the
+            // bearing are the short way's, as the interpolation below is.
+            val dLon = RouteGrid.longitudeDifference(trip.fromLon, trip.toLon)
+            val toLon = trip.fromLon + dLon
+            val length = RouteFollower.distance(trip.fromLat, trip.fromLon, trip.toLat, toLon)
+            val bearing = Math.toRadians(RouteFollower.bearing(trip.fromLat, trip.fromLon, trip.toLat, toLon))
+            val east = METRES_PER_DEGREE * Math.cos(Math.toRadians(trip.fromLat)).coerceAtLeast(0.01)
+            return FAN_FRACTIONS.flatMap { fraction ->
+                val lat = trip.fromLat + (trip.toLat - trip.fromLat) * fraction
+                val lon = trip.fromLon + dLon * fraction
+                FAN_OFFSETS.map { share ->
+                    // Right of the direction of travel is the bearing plus 90°.
+                    val metres = share * length
+                    val north = -metres * Math.sin(bearing)
+                    val eastward = metres * Math.cos(bearing)
+                    doubleArrayOf(
+                        (lat + north / METRES_PER_DEGREE).coerceIn(-89.0, 89.0),
+                        ((lon + eastward / east) % 360.0 + 540.0) % 360.0 - 180.0,
+                    )
+                }
+            }
+        }
+
+        /**
+         * The point of [route]'s own corridor to route through instead of [near], where it
+         * turned back: of its points at least [minimum] off the route on show ([best], its
+         * grid), one on the best class of road it drives there (a highway before a major road
+         * before a minor one; never a local street or a ramp), the nearest [near]. Null when
+         * it has no such point or no road classes, or when [cancelled] says so part way: a
+         * long route takes a while, and a re-route waits behind it on the routing thread.
+         *
+         * One pass, each point's class and distance worked out once; [best] is asked only
+         * about a point that would beat the one held.
+         */
+        @JvmOverloads
+        fun anchor(route: Route, best: RouteGrid, near: DoubleArray, minimum: Double, cancelled: () -> Boolean = { false }): DoubleArray? {
+            if (route.paceClasses.size != route.points) return null
+            var at = -1
+            var atRoad = Int.MAX_VALUE
+            var atMetres = Double.MAX_VALUE
+            for (i in 0 until route.points) {
+                if (i % CANCEL_STRIDE == 0 && cancelled()) return null
+                val road = PaceRoad.road(route.paceClasses[i])
+                if (road !in PaceRoad.HIGHWAY..PaceRoad.MINOR || road > atRoad) continue
+                val lat = route.latitudes[i]
+                val lon = route.longitudes[i]
+                val metres = RouteFollower.distance(near[0], near[1], lat, near[1] + RouteGrid.longitudeDifference(near[1], lon))
+                if (road == atRoad && metres >= atMetres) continue
+                if (best.near(lat, lon, minimum)) continue
+                at = i
+                atRoad = road
+                atMetres = metres
+            }
+            return if (at < 0) null else doubleArrayOf(route.latitudes[at], route.longitudes[at])
+        }
+
+        /** How many of a route's points [anchor] takes between looks at its `cancelled`. */
+        const val CANCEL_STRIDE = 1_024
+
+        /**
+         * The alternatives to offer from [candidates], fastest first: each with at least
+         * [novelMetres] of road neither [best] nor any kept before it drives, no more than
+         * [maxExtraSeconds] slower than [best], and not by the same main road as one kept
+         * ([RoutePreview.via] against [best]: MoPac to Loop 360 and MoPac to FM 1626 are both
+         * "via MoPac" to the driver, one way through Austin), up to [RoutePreview.ALTERNATIVES].
+         * The one rule for what is offered: neither the preview nor the car screen filters
+         * them again. [offered] (live traffic's way round) count as kept, towards the limit
+         * too, and are not returned.
+         */
+        @JvmOverloads
+        fun choose(best: Route, candidates: List<Route>, offered: List<Route> = emptyList()): List<Route> {
+            val kept = ArrayList<Route>(offered)
+            val names = HashSet<String>()
+            for (route in offered) RoutePreview.via(route, listOf(best))?.let { names += it }
+            val novel = novelMetres(best)
+            val slowest = best.seconds + maxExtraSeconds(best)
+            for (candidate in candidates.sortedBy { it.seconds }) {
+                if (kept.size >= RoutePreview.ALTERNATIVES) break
+                if (candidate.seconds > slowest) continue
+                if (RoutePreview.ownMetres(candidate, kept + best) < novel) continue
+                val name = RoutePreview.via(candidate, listOf(best))
+                if (name != null && !names.add(name)) continue
+                kept += candidate
+            }
+            return kept.subList(offered.size, kept.size)
+        }
+
+        /** [MIN_NOVEL_M], or [NOVEL_SHARE] of [best] when that is more. */
+        fun novelMetres(best: Route): Double = maxOf(MIN_NOVEL_M, best.distanceM * NOVEL_SHARE)
+
+        /** [MIN_EXTRA_S], or [EXTRA_SHARE] of [best]'s time when that is more. */
+        fun maxExtraSeconds(best: Route): Int = maxOf(MIN_EXTRA_S, (best.seconds * EXTRA_SHARE).toInt())
+
+        private const val METRES_PER_DEGREE = 6_371_000.0 * Math.PI / 180.0
 
         /**
          * How far off the route on show a via point must be: a point on it only gives the
          * same route back. 2% of the trip, and never under a kilometre.
          */
         fun minimumDeviation(best: Route): Double = maxOf(1_000.0, best.distanceM * 0.02)
-
-        /** Metres from ([lat], [lon]) to the nearest point of [route]. */
-        fun offset(route: Route, lat: Double, lon: Double): Double {
-            var nearest = Double.MAX_VALUE
-            for (i in 0 until route.points) {
-                nearest = minOf(nearest, RouteFollower.distance(route.latitudes[i], route.longitudes[i], lat, lon))
-            }
-            return nearest
-        }
 
         /**
          * Whether [route] turns back on itself at its via point: a via point on the wrong
@@ -177,18 +336,108 @@ class AlternativeFinder(
 }
 
 /**
+ * [route]'s points in cells about [cellM] across, so how near a place is to the route is
+ * answered from the few cells around it rather than from every point. The finder asks it
+ * of every point of a candidate against the route on show ([AlternativeFinder.anchor]) and
+ * of every fan point against each route found; scanning every point instead, two routes
+ * of 20,000 points were 400 million distances on the one routing thread, with a re-route
+ * waiting behind them.
+ *
+ * Distances are [RouteFollower.distance]'s over the shorter longitude difference, so a
+ * route across the antimeridian is near itself on either side of it. A query's cost grows
+ * with its radius against [cellM]; the finder's radii are at most the cell.
+ */
+class RouteGrid(private val route: Route, cellM: Double) {
+    private val cellLat: Double
+    private val cellLon: Double
+    private val lonCells: Int
+
+    /** Each cell's last point; [next] chains every point to the one before it in its cell, -1 ending. */
+    private val heads = HashMap<Long, Int>()
+    private val next = IntArray(route.points)
+
+    init {
+        require(cellM > 0.0) { "cell size must be positive" }
+        cellLat = cellM / METRES_PER_DEGREE
+        var poleward = 0.0
+        for (i in 0 until route.points) poleward = max(poleward, abs(route.latitudes[i]))
+        // At least cellM wide at the route's most poleward point, and a whole number of
+        // cells round the world, so the ones either side of the antimeridian meet.
+        lonCells = max(1, (360.0 / (cellLat / max(cos(Math.toRadians(poleward)), MIN_COS))).toInt())
+        cellLon = 360.0 / lonCells
+        for (i in 0 until route.points) {
+            val key = key(latCell(route.latitudes[i]), lonCell(route.longitudes[i]))
+            next[i] = heads[key] ?: -1
+            heads[key] = i
+        }
+    }
+
+    /** Whether any point of the route is less than [metres] from ([lat], [lon]). */
+    fun near(lat: Double, lon: Double, metres: Double): Boolean = scan(lat, lon, metres, true) < metres
+
+    /** Metres from ([lat], [lon]) to the route's nearest point when that is less than [within], else infinity. */
+    fun nearest(lat: Double, lon: Double, within: Double): Double = scan(lat, lon, within, false)
+
+    /** The nearest point under [within], or with [any] the first found under it. */
+    private fun scan(lat: Double, lon: Double, within: Double, any: Boolean): Double {
+        val rLat = within / METRES_PER_DEGREE
+        // A point within reach is at most rLat away in latitude, and no further in longitude
+        // than the radius spans at the most poleward latitude it could have.
+        val cosine = cos(Math.toRadians(min(90.0, abs(lat) + rLat)))
+        val rLon = if (cosine > 0.0) rLat / cosine else 360.0
+        val firstLon = floor((lon + 180.0 - rLon) / cellLon)
+        val lastLon = floor((lon + 180.0 + rLon) / cellLon)
+        val all = lastLon - firstLon + 1.0 >= lonCells
+        val lonSpan = if (all) lonCells else (lastLon - firstLon).toInt() + 1
+        val lonStart = if (all) 0 else Math.floorMod(firstLon.toLong(), lonCells.toLong()).toInt()
+        var nearest = Double.POSITIVE_INFINITY
+        for (row in latCell(max(-90.0, lat - rLat))..latCell(min(90.0, lat + rLat))) {
+            for (k in 0 until lonSpan) {
+                var i = heads[key(row, (lonStart + k) % lonCells)] ?: continue
+                while (i >= 0) {
+                    val pointLon = route.longitudes[i]
+                    val metres = RouteFollower.distance(lat, lon, route.latitudes[i], lon + longitudeDifference(lon, pointLon))
+                    if (metres < nearest) {
+                        if (any && metres < within) return metres
+                        nearest = metres
+                    }
+                    i = next[i]
+                }
+            }
+        }
+        return if (nearest < within) nearest else Double.POSITIVE_INFINITY
+    }
+
+    private fun latCell(lat: Double): Int = floor(lat / cellLat).toInt()
+
+    private fun lonCell(lon: Double): Int = Math.floorMod(floor((lon + 180.0) / cellLon).toInt(), lonCells)
+
+    companion object {
+        /** [to] less [from], degrees of longitude, the shorter way round: -180 up to 180. */
+        fun longitudeDifference(from: Double, to: Double): Double = ((to - from) % 360.0 + 540.0) % 360.0 - 180.0
+
+        private fun key(row: Int, column: Int): Long = (row.toLong() shl 32) or (column.toLong() and 0xFFFFFFFFL)
+
+        /** The least cosine of latitude a cell's width is worked out with, so near a pole the cells stay few. */
+        private const val MIN_COS = 0.01
+
+        private const val METRES_PER_DEGREE = 6_371_000.0 * Math.PI / 180.0
+    }
+}
+
+/**
  * The preview's two files and their format: [PreviewRequest] in, the chosen route out.
  * Pure JVM, so the host test checks the round trip. A version number leads each file, so
  * a file left by another build is refused rather than misread.
  */
 object RoutePreview {
-    /** How many of the engine's alternatives the preview asks for, beyond the route itself. */
-    const val ALTERNATIVES = 2
+    /** How many alternatives the preview and the car screen's Routes offer, beyond the route itself ([AlternativeFinder]). */
+    const val ALTERNATIVES = 4
 
     /**
-     * An alternative sharing more than this fraction of its points with a route already
-     * on offer is dropped as the same route. The engine prices the roads earlier searches
-     * used, so on the Texas trips measured they shared under a fifth.
+     * A route sharing more than this fraction of its points with another is the same way:
+     * the traffic offer's test against a way kept or a bubble ([TrafficFeed.sameWay]). The
+     * alternatives themselves are chosen by road of their own ([AlternativeFinder.choose]).
      */
     const val DUPLICATE_SHARE = 0.8
 
@@ -212,6 +461,7 @@ object RoutePreview {
         }
         out.writeInt(o.topSpeedKmh)
         out.writeInt(o.etaPercent)
+        out.writeInt(o.tollSavingPercent)
         writeRoute(out, request.route)
     }
 
@@ -238,6 +488,7 @@ object RoutePreview {
             showAlternatives = flags[6],
             topSpeedKmh = input.readInt(),
             etaPercent = input.readInt(),
+            tollSavingPercent = input.readInt(),
         ).repaired()
         PreviewRequest(token, fromLat, fromLon, toLat, toLon, bearing, options, readRoute(input))
     }
@@ -452,6 +703,21 @@ object RoutePreview {
     /** Whether [candidate] is a route already on offer under another name. */
     fun duplicate(candidate: Route, offered: List<Route>): Boolean = offered.any { shared(candidate, it) > DUPLICATE_SHARE }
 
+    /**
+     * Metres of [candidate] on steps neither end of which is a point of any of [others]:
+     * the road it drives that they do not.
+     */
+    fun ownMetres(candidate: Route, others: List<Route>): Double {
+        val points = HashSet<Long>()
+        for (other in others) for (i in 0 until other.points) points += key(other.latitudes[i], other.longitudes[i])
+        var metres = 0.0
+        for (i in 0 until candidate.points - 1) {
+            if (key(candidate.latitudes[i], candidate.longitudes[i]) in points || key(candidate.latitudes[i + 1], candidate.longitudes[i + 1]) in points) continue
+            metres += RouteFollower.distance(candidate.latitudes[i], candidate.longitudes[i], candidate.latitudes[i + 1], candidate.longitudes[i + 1])
+        }
+        return metres
+    }
+
     /** South, west, north and east edges around every route given, degrees. */
     fun bounds(routes: List<Route>): DoubleArray {
         var south = 90.0
@@ -475,9 +741,10 @@ object RoutePreview {
     /**
      * 2: routes carry their via point. 3: and whether traffic shaped them (P9). 4: and their
      * exit signs. 5: and their pace classes and time scale. 6: a preview request carries
-     * one flag fewer; routes are as at 5.
+     * one flag fewer; routes are as at 5. 7: a preview request carries the toll saving after
+     * the time adjustment; routes are as at 5.
      */
-    private const val VERSION = 6
+    private const val VERSION = 7
     /** The oldest still read: 2, written before P9, as when 3 was current. */
     private const val OLDEST_VERSION = 2
 

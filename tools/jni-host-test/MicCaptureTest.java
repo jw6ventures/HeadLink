@@ -3,27 +3,47 @@
 // turned into the 16 kHz mono clip the speech engine takes, levels in dBFS, the end of an
 // utterance after speech and quiet, the no-speech timeout, road noise that never counts
 // as speech, a report of counts and milliseconds only, and the emulator lab's clip played
-// through the same end-of-speech logic. MicRules, UtteranceDetector, UtteranceCapture,
-// MicTally and MicLabClip are pure Kotlin; CarMic, the glue to the native session's
-// microphone and the lab clip's queue and pacing, needs a phone and a car.
+// through the same end-of-speech logic; and when the assistant's microphone opens after the
+// start tone (MicOpening): only once a turn prompt begun during the tone has ended or the
+// listen's wait has run out, once, and never after a press or Done stopped it first; no
+// tone while the listen's focus is lost (ListenFocus); the microphone reserved before the
+// listen's focus and start tone and held through its stop tone, against the Settings test
+// in either order (MicSlot, ListenOrder); and "One moment…" shown before the stop tone ends.
+// MicRules, UtteranceDetector, UtteranceCapture, MicTally, MicLabClip, MicOpening,
+// ListenFocus, MicSlot and ListenOrder are pure Kotlin; CarMic, the glue to the native
+// session's microphone and the lab clip's queue and pacing, and ListenTones, which plays
+// the tones, need a phone and a car.
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import kotlin.Pair;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
+import com.jw6ventures.headlink.ListenFocus;
+import com.jw6ventures.headlink.ListenOrder;
 import com.jw6ventures.headlink.MicEnd;
 import com.jw6ventures.headlink.MicFailure;
 import com.jw6ventures.headlink.MicLabClip;
+import com.jw6ventures.headlink.MicOpening;
 import com.jw6ventures.headlink.MicResult;
 import com.jw6ventures.headlink.MicRules;
+import com.jw6ventures.headlink.MicSlot;
 import com.jw6ventures.headlink.MicStats;
 import com.jw6ventures.headlink.MicTally;
 import com.jw6ventures.headlink.UtteranceDetector;
 import com.jw6ventures.headlink.UtteranceTuning;
 import com.jw6ventures.headlink.VoiceClip;
+import com.jw6ventures.headlink.VoiceSay;
 
 public final class MicCaptureTest {
     private static int passed;
     private static final MicRules RULES = MicRules.INSTANCE;
+
+    /** AudioManager's AUDIOFOCUS_ change values; android.jar is not on the host classpath. */
+    private static final int GAIN = 1;
+    private static final int LOSS = -1;
+    private static final int LOSS_TRANSIENT = -2;
+    private static final int LOSS_TRANSIENT_CAN_DUCK = -3;
 
     public static void main(String[] args) {
         theCarsFormatsBecomeSpeech();
@@ -37,6 +57,11 @@ public final class MicCaptureTest {
         theReportHoldsCountsOnly();
         aLabClipEndsWhereTheDetectorEndsIt();
         aLabClipStopsLikeCapture();
+        theMicrophoneWaitsForATurnPromptBegunDuringTheTone();
+        aStopBeforeTheMicrophoneOpensMeansItNeverOpens();
+        noToneWhileTheListensFocusIsLost();
+        theAssistantAndTheSettingsTestNeverShareTheMicrophone();
+        oneMomentShowsBeforeTheStopTonePlaysOut();
         System.out.println("jni-host-test: ok " + passed + " microphone checks");
     }
 
@@ -254,6 +279,186 @@ public final class MicCaptureTest {
         MicResult.Heard capped = lab.play(endless, new UtteranceTuning(), frame -> true);
         check(capped.getEnd() == MicEnd.MAX_LENGTH && capped.getClip().getSamples().length == MicRules.MAX_SAMPLES,
                 "speech past 30 s stops at the cap");
+    }
+
+    /**
+     * The start tone ends at 1 s; a turn prompt began half-way through it and goes on to
+     * 1.6 s. The microphone opens only after the prompt, once, and a prompt still going at
+     * the listen's deadline (10 s) no longer holds it back.
+     */
+    private static void theMicrophoneWaitsForATurnPromptBegunDuringTheTone() {
+        MicOpening opening = new MicOpening(10_000);
+        check(opening.next(1_000, true) == MicOpening.Step.WAIT, "a prompt being said as the tone ends: the microphone waits");
+        check(opening.next(1_250, true) == MicOpening.Step.WAIT, "and waits while it goes on");
+        check(opening.next(1_750, false) == MicOpening.Step.OPEN, "and opens once it has ended");
+        check(opening.next(2_000, false) == MicOpening.Step.NEVER, "once only");
+        check(new MicOpening(10_000).next(1_000, false) == MicOpening.Step.OPEN, "no prompt: it opens as the tone ends");
+        check(new MicOpening(10_000).next(10_000, true) == MicOpening.Step.OPEN,
+            "a prompt still going at the deadline holds it back no longer");
+    }
+
+    /** A press or Done during the tone, or during a prompt after it: the microphone never opens. */
+    private static void aStopBeforeTheMicrophoneOpensMeansItNeverOpens() {
+        MicOpening duringTone = new MicOpening(10_000);
+        check(duringTone.stop(), "stopped during the tone: nothing was heard");
+        check(duringTone.next(1_000, false) == MicOpening.Step.NEVER, "and the tone's end opens nothing");
+        check(!duringTone.stop(), "a second press is not a second stop");
+        MicOpening duringPrompt = new MicOpening(10_000);
+        check(duringPrompt.next(1_000, true) == MicOpening.Step.WAIT, "waiting on a prompt");
+        check(duringPrompt.stop() && duringPrompt.next(1_250, false) == MicOpening.Step.NEVER,
+            "stopped while waiting on it: still never opens");
+        MicOpening open = new MicOpening(10_000);
+        check(open.next(1_000, false) == MicOpening.Step.OPEN && !open.stop(),
+            "once open, a stop is the capture's to finish");
+    }
+
+    /**
+     * The listen's focus lost between the start and stop tones: a tone playing ends at once
+     * and the stop tone is skipped while it is away; regained after a transient loss, the
+     * stop tone plays.
+     */
+    private static void noToneWhileTheListensFocusIsLost() {
+        check(!new ListenFocus().getHeld(), "a refused request plays neither tone");
+
+        ListenFocus transientLoss = new ListenFocus();
+        transientLoss.granted();
+        check(transientLoss.getHeld(), "granted: the start tone plays");
+        check(transientLoss.changed(LOSS_TRANSIENT), "lost for a while: the tone playing ends");
+        check(!transientLoss.getHeld(), "and no stop tone while it is away");
+        check(!transientLoss.changed(GAIN) && transientLoss.getHeld(), "regained: the stop tone plays");
+
+        ListenFocus ducked = new ListenFocus();
+        ducked.granted();
+        check(ducked.changed(LOSS_TRANSIENT_CAN_DUCK) && !ducked.getHeld(), "a loss that would duck it is a loss too");
+
+        ListenFocus permanent = new ListenFocus();
+        permanent.granted();
+        check(permanent.changed(LOSS) && !permanent.getHeld(), "lost for good: the tone ends and no stop tone plays");
+
+        ListenFocus thenForGood = new ListenFocus();
+        thenForGood.granted();
+        check(thenForGood.changed(LOSS_TRANSIENT), "lost for a while");
+        check(!thenForGood.changed(LOSS) && !thenForGood.getHeld(), "then for good: nothing more to end, still no stop tone");
+    }
+
+    /** A listen's parts over a shared microphone, with tones that end only at their playback marker ([marker]). */
+    private static final class FakeListen implements ListenOrder.Parts {
+        final MicSlot slot;
+        final Object owner = new Object();
+        final List<String> steps = new ArrayList<>();
+        private Function0<Unit> toneEnd;
+
+        FakeListen(MicSlot slot) {
+            this.slot = slot;
+        }
+
+        @Override
+        public boolean reserveMic() {
+            boolean reserved = slot.reserve(owner);
+            steps.add(reserved ? "reserve" : "busy");
+            return reserved;
+        }
+
+        @Override
+        public void releaseMic() {
+            slot.release(owner);
+            steps.add("release");
+        }
+
+        @Override
+        public void startTone(Function0<Unit> then) {
+            steps.add("focus and start tone");
+            toneEnd = then;
+        }
+
+        @Override
+        public void stopTone(Function0<Unit> then) {
+            steps.add("stop tone");
+            toneEnd = then;
+        }
+
+        @Override
+        public void showStatus(String text) {
+            steps.add("status " + text);
+        }
+
+        /** The tone playing reaches its last frame. */
+        void marker() {
+            Function0<Unit> end = toneEnd;
+            toneEnd = null;
+            end.invoke();
+        }
+    }
+
+    private static Function0<Unit> nothing() {
+        return () -> Unit.INSTANCE;
+    }
+
+    /**
+     * The assistant's listen and the Settings microphone test, in both orders: whichever
+     * comes second finds the microphone busy, and a busy listen takes no focus and plays
+     * no tone. The listen holds it from before its start tone to after its stop tone.
+     */
+    private static void theAssistantAndTheSettingsTestNeverShareTheMicrophone() {
+        MicSlot slot = new MicSlot();
+        Object settings = new Object();
+        FakeListen listen = new FakeListen(slot);
+        ListenOrder order = new ListenOrder(listen);
+        check(order.start(nothing()), "the listen starts");
+        check(listen.steps.equals(Arrays.asList("reserve", "status " + VoiceSay.LISTENING_READY, "focus and start tone")),
+            "the microphone reserved before the focus and the start tone: " + listen.steps);
+        check(!slot.reserve(settings), "the Settings test during the start tone is busy");
+        listen.marker();
+        check(slot.open(listen.owner) && !slot.reserve(settings), "and during the capture");
+        slot.closed(listen.owner);
+        order.closed(nothing());
+        check(!slot.reserve(settings), "and under the stop tone, after the capture closed");
+        listen.marker();
+        check(slot.reserve(settings), "free once the stop tone has played");
+
+        MicSlot recording = new MicSlot();
+        check(recording.reserve(settings) && recording.open(settings), "the Settings test records");
+        FakeListen busy = new FakeListen(recording);
+        check(!new ListenOrder(busy).start(nothing()), "a listen then is busy");
+        check(busy.steps.equals(Arrays.asList("busy")), "with no focus, tone or status: " + busy.steps);
+        recording.release(settings);
+        check(!new ListenOrder(new FakeListen(recording)).start(nothing()),
+            "a test stopped with its microphone still open keeps it");
+        recording.closed(settings);
+        FakeListen after = new FakeListen(recording);
+        check(new ListenOrder(after).start(nothing()) && after.steps.contains("focus and start tone"),
+            "and frees it once closed");
+
+        MicSlot stopped = new MicSlot();
+        Object early = new Object();
+        check(stopped.reserve(early), "a listen reserves the microphone");
+        stopped.release(early);
+        check(!stopped.open(early), "given back before it opened (a press during the start tone), it never opens");
+        check(stopped.reserve(settings), "and the microphone is free");
+    }
+
+    /**
+     * The microphone closes and the stop tone's playback marker comes late: "One moment…"
+     * is on the panel before it does, and what was heard goes on, with the microphone
+     * given back, only after it.
+     */
+    private static void oneMomentShowsBeforeTheStopTonePlaysOut() {
+        FakeListen listen = new FakeListen(new MicSlot());
+        ListenOrder order = new ListenOrder(listen);
+        order.start(nothing());
+        listen.marker();
+        listen.steps.clear();
+        List<String> heard = new ArrayList<>();
+        order.closed(() -> {
+            heard.add("heard");
+            return Unit.INSTANCE;
+        });
+        check(listen.steps.equals(Arrays.asList("status " + VoiceSay.WORKING, "stop tone")),
+            "the status before the stop tone has played: " + listen.steps);
+        check(heard.isEmpty(), "what was heard waits for the tone");
+        listen.marker();
+        check(heard.size() == 1 && listen.steps.get(listen.steps.size() - 1).equals("release"),
+            "and goes on once it has played: " + listen.steps);
     }
 
     private static void check(boolean condition, String what) {

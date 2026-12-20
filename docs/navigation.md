@@ -232,6 +232,7 @@ destination reachable only that way can come back with no route.
 | Setting | Default | OsmAnd |
 | --- | --- | --- |
 | Avoid highways / toll roads / unpaved roads | off | `avoid_motorway`, `avoid_toll`, `avoid_unpaved` |
+| Use toll roads when | whenever faster; 5% to 50% faster or more | none; `OsmAndRouter` compares with an `avoid_toll` search (below) |
 | Go around towns | off | none; `RequestRouter` prices city and town circles (below) |
 | Allow tracks | off | none; off, `RequestRouter` refuses `highway=track` and `highway=road` (below) |
 | Top speed | **75 mph** (121 km/h), 56 to 85 mph | `max_speed` (the car profile's own ceiling is 130 km/h, 81 mph) |
@@ -245,6 +246,37 @@ Dallas came out at 3 h 42 min against about 3 h driven. At 121 km/h it was 2 h 5
 OsmAnd's car profile on its own allows up to 130 km/h; the setting replaces that with its
 own `max_speed`. A higher top speed also makes highways more attractive, so it changes
 routes too.
+
+**Use toll roads when** (whenever faster by default). Tolls cost money, so a toll road can
+be asked to save a share of the trip's time before it is taken. When the route found
+drives a `toll=yes` road or passes a `barrier=toll_booth` (what the profile's `avoid_toll`
+prices), its `Route.searchCost` is put up by 100 / (100 − p) and the same request is
+searched again with every such road and booth refused outright. Refused, not just
+`avoid_toll`: that only lowers a toll road's priority to a tenth, which a short tolled
+shortcut survives, so the comparison would have been against another toll route and the
+toll road kept whatever saving was asked. The toll-free route is taken when it weighs
+less: at 20%, a toll route weighed at 48 min or less beats a 60 min free
+one, and at 49 min it does not. Weights, not free-flow times, are compared, so live
+traffic's jams and towns gone round count in both. There is no toll-free route when the
+trip starts, stops or ends on a toll road (the refused search would only start or end on
+another road beside it), when no other road joins its points, or when the refused search
+reaches one of them only from more than 250 m further off than the toll route; the toll
+route is kept. A toll-free route that had to open a
+closure never replaces one that keeps out of every closure. The toll-free search failing
+for any reason (no route, out of time or memory, a map that will not read) keeps the toll
+route; only the caller's stop ends the request. The route followed keeps
+the raised weight, so the re-route guard and every later comparison see the same price.
+A route on no toll road costs nothing more; one on a toll road costs a second search,
+with the same time limit as the first. No effect while Avoid toll roads is on.
+
+**Report.** `routing_toll_checked` (routes on a toll road compared with a toll-free one)
+and `routing_toll_avoided` (those where the toll-free route was taken) in `[routing]`;
+for the last route, `routing_toll_check` (`kept`, `avoided`, `no_toll_free`, `closed`,
+`failed`, or `-` when no check ran) and `routing_toll_saved_percent` (how much less the
+toll route weighed than the toll-free one, before the toll price). Each route's event
+note ends with the same ("toll check: toll road saves 21.5%, asked 25%; toll-free route
+taken", "toll-free search failed; toll road kept", and so on), and route capture writes
+it as a `tolls` line. Percentages and outcomes only, no places.
 
 **Allow tracks** (off by default). OsmAnd's car profile routes over tracks and
 `highway=road` (roads of unknown class); with the switch off `RequestRouter.acceptLine`
@@ -290,7 +322,8 @@ Routing → Forget learned pace deletes the file. The report has counts and the 
 factor (`guidance_pace_learned_*`), never squares.
 
 A change that can alter the route recomputes the route on show from where the vehicle is
-(`Navigation.optionsChanged`).
+(`Navigation.optionsChanged`). The toll saving alone does not while Avoid toll roads is
+on: it is kept, and counts once avoidance is turned off.
 
 BRouter's two traps with these switches (a profile cache keyed on a hash sum that mixed up
 `avoid_toll` and `avoid_motorways`, and long trips failing above 90 km/h, retried at lower
@@ -363,8 +396,8 @@ own files came later and complements shares.
 so the driver stays in the sharing app. The manifest adds no permission for it.
 
 **The destination and route are saved** (`NavigationStore`, `files/navigation/current.bin`,
-the preview's route format, written at version 6; saved routes and preview choices read
-versions 2 to 6): the destination, its label and source, a chosen via
+the preview's route format, written at version 7; saved routes and preview choices read
+versions 2 to 7): the destination, its label and source, a chosen via
 point, and the route itself, plus whether traffic shaped it, its road names and exit
 signs as computed. It is written off the main
 thread when the route changes, deleted when the route is cleared or ends, and read when the
@@ -667,7 +700,7 @@ names the start and destination by coordinates; it becomes "out of routing memor
 OsmAnd's other errors lose their coordinates, because route errors reach the report.
 
 **Large heap.** The plain search still runs for every request the hierarchy cannot price
-(live traffic, alternatives, going round towns), and in a dense city it needs more than
+(live traffic, going round towns), and in a dense city it needs more than
 85 MB: the Lexington lab position to Boston Common, 21 km, ran out of the budget at a
 256 MB heap and routed in 4.9 s with 170 MB (2026-11-24). The app therefore asks for
 `android:largeHeap="true"`, and the budget stays a third of whatever heap the phone grants
@@ -684,16 +717,16 @@ against 1.5 s straight to the plain search. Updating every map in OsmAnd at once
 them back in one build.
 
 **Traffic and future knobs.** With nothing to steer round, OsmAnd's precomputed highway
-hierarchy answers in milliseconds. A request with traffic points or earlier alternatives
+hierarchy answers in milliseconds. A request with traffic points
 uses the plain search with `RequestRouter`, a `GeneralRouter` whose per-step obstacle
-time is where every penalty goes: a closure makes a step impassable; a jam adds the metres
-inside its circle times its weight, in seconds per metre (`TrafficCost`, below); and a
-step an earlier alternative drove costs its time over again. Closures with no way
-round are opened rather than failing,
+time is where every penalty goes: a closure makes a step impassable, and a jam adds the
+metres inside its circle times its weight, in seconds per metre (`TrafficCost`, below).
+Closures with no way round are opened rather than failing,
 and a route whose end lands more than 250 m from the destination is treated the same way.
 The plain search needs the app's large heap on dense city trips (**Large heap**, above).
-Toll penalties, a learned preferred route and other knobs are meant to be added here, as
-more per-step costs, each behind its own switch.
+A learned preferred route and other knobs are meant to be added here, as more per-step
+costs, each behind its own switch. Use toll roads when is not one: it compares whole
+routes ([Route preferences](#route-preferences)).
 
 **What the route carries.** Geometry, per-point times (scaled by the time adjustment),
 maneuvers from OsmAnd's turn types, road names or refs ([Street names](#street-names)),
@@ -707,7 +740,7 @@ drops.
 
 **Verified:** host tests on a synthetic file built from the proto (`OsmAndRoutingTest`): the
 exit with its number and signs (and an unsigned exit named by its junction), times,
-closures, jams (an absurd one still weighed), opened closures, the second alternative, a
+closures, jams (an absurd one still weighed), opened closures, a point moved onto a major road, a
 stopped search, a track check out of time leaving the found route, a stop or place only a
 track reaches refused, and no maps. With `OBF_DIR`, the same test under a 256 MB
 heap routes Taylor to downtown Austin with a jam, and Austin to San Antonio over two
@@ -716,6 +749,160 @@ found, COMPLEX matching the hierarchy's distance and time where both ran. Emulat
 (`osmand` script, 2026-11-13): with 23 traffic points held, downtown Austin to Taylor came
 back in 8 to 9 s on the debug build, 56.9 km and traffic-priced; the build from before the
 fix gave up after its 300 s limit with no route. Not yet on the Pixel or in the car.
+
+### Re-route guard
+
+**What.** A re-route because the vehicle left the route, while it is moving (it has a
+heading) and with no chosen via point to keep to, also tries the road the vehicle is
+already on: after OsmAnd's own route, `RoadAhead` asks `OsmAndRouter.roadAhead` for the
+point 5 km ahead along the motorway, trunk or primary road under the vehicle, and when
+the route does not already pass within 20 m of it, searches again through that point.
+The better of the two is followed, as a plain route: the point is not kept as a via
+point, so the next re-route asks afresh. Re-routes round a closure are not guarded (the
+road ahead is the closed one), nor are first routes, retries, or a destination under
+10 km away.
+
+**Which is better.** The one OsmAnd's search weighed less (`Route.searchCost`: the sum of
+its segments' routing time, or for a hierarchy route the hierarchy's own whole cost, which
+keeps the cost of a one-step segment OsmAnd drops where two of its chunks meet), never
+the one with less free-flow time (`Route.seconds`).
+Live traffic's jams, towns to go round, avoided toll roads or motorways and a toll road
+that must save time are prices on the search, not time: a route made to keep to SH 130
+through a 15-minute jam, or onto a toll road with tolls avoided, would win on seconds
+against the very route those prices chose. A route through the point that could only be
+found by opening a closure (`closuresOpened`) never replaces one that keeps out of every
+closure, whatever it weighs: a route that opened closures is not re-routed round them
+again (`TrafficFeed`).
+Both searches carry the same settings and traffic points, and the same towns to go round:
+the point ahead is no stop (`RouteRequest.viaStop` false), so a town round it is priced as
+in the engine's own route, where the town round a chosen stop is not. OsmAnd searches the
+two legs either side of the point separately, and when it cannot reach the point (a
+closure over it) moves a leg's end to a road beside it; a route whose legs do not meet
+there within 5 m is no route (`OsmAndRouter.LEGS_APART`), and the first route is kept.
+
+**Why.** On the 13 December 2026 drive to Schertz, three re-routes along SH 130 came back
+longer each time (83, 89, then 91 min), while live alternatives through a via point
+offered up to 20 min less, and the one chosen saved 20 min. OsmAnd's searches are not
+guaranteed to find the fastest route: COMPLEX plans over the base roads first and looks
+for the detail only near that plan, the plain search's estimate of the time still to go
+can overshoot, and a start just before an exit can be placed on the exit.
+
+**How `roadAhead` walks.** From the major-road stretch within 30 m that can be driven
+within 45° of the heading, it follows the stretch's own points, then at its end the
+major road sharing that point that carries on within 45°, preferring the same route
+number, then the same name, then the same class, then the straighter. Which way a road
+may be driven is the car profile's own rule (`oneway:motorcar`, `oneway:motor_vehicle`
+and the rest before `oneway`), not the map's generic one-way flag. Slip roads are not
+major roads, so a motorway is followed past its exits. It stops where the road has come
+round more than 90° from the vehicle's heading: the route through the point is searched
+in two legs, and OsmAnd charges a leg that starts against the vehicle's heading as setting
+off backwards (300 s), which would weigh the road ahead down for nothing. It gives up (no
+second search) when the road ends, or comes round, before 2.5 km.
+
+**Cost.** One extra search, only when the route leaves the road within 5 km. Its time is
+held to twice the first search's, at least 30 s. Any failure after the first route (the
+road's lookup or the second search failing, stopped, out of memory or throwing anything,
+such as a map tile that will not read) keeps the first route.
+
+**Report.** `routing_road_ahead_searched` and `routing_road_ahead_taken` in `[routing]`,
+and each route's event note ends with what the guard did ("route already keeps to the
+road ahead", "road ahead weighed 77 s less; taken instead", "road ahead only through a
+closure; route kept", and so on). Counts and seconds only, no places.
+
+**Measured** on the host over the Austin, San Antonio, Waco and Victoria maps, at
+129 km/h, re-routing to Schertz from every 5 km along SH 130 (Pflugerville to
+Lockhart), I-35 (Austin to New Braunfels) and MoPac, each heading as the road runs: 42
+starts, with no traffic and with 300 synthetic traffic points (jams on I-35 through
+Austin and US 290, 170 closures scattered near the three roads). Real traffic was not
+available, so these show the searches' own behaviour, not the drive's 20 minutes. These
+were measured when the guard still compared free-flow seconds; they have not been taken
+again since it compares `searchCost`.
+
+| | No traffic (hierarchy) | Traffic (COMPLEX) |
+| --- | --- | --- |
+| Plain NORMAL search faster than the app's | 0 of 42 | 3 of 42, by 16 to 17 s |
+| NORMAL search failed (out of routing memory at a 1 GB heap) | 0 | 2, after 107 s and 161 s |
+| Guard searched a second time | 4 | 4 |
+| Guard took the road ahead | 1, 77 s faster | 1, 41 s faster |
+
+The plain NORMAL search, without COMPLEX's base-road stage, was never better by more
+than 17 s, took up to 40 times as long with traffic where it finished, and twice ran out of memory, so
+COMPLEX stays. The guard's two wins were both routes the NORMAL search missed as well.
+
+**OsmAnd's deviation bug.** `PrecalculatedRouteDirection.getDeviationDistance`, which
+COMPLEX's second stage uses for its distance from the base-road plan, passes
+`pointsX[nind]` where `pointsY[nind]` belongs. Patched, the same 84 searches gave the
+same routes to the second, so the vendored source is left as OsmAnd ships it.
+
+**Verified:** `RoadAheadTest` over a stand-in engine (taken, tie, slower, faster only in
+free flow, through an opened closure, already on the road, no road, no heading, via
+point, near, failed second search, lookup or search throwing, unguarded request), and
+with `OBF_DIR` the point ahead on SH 130 and I-35 driven to in 4.5 to 5.6 km, nothing
+from a slip road, the guarded SH 130 re-route to Schertz no slower than the plain one
+(with the San Antonio map), and a re-route on SH 130 to Mustang Ridge with a jam (its
+cost in the route's `searchCost`, not its time), a closure, tolls avoided and towns gone
+round: the guarded route never weighed dearer than the engine's own nor through a
+closure it keeps out of. With tolls avoided the route through SH 130 ahead was faster
+in free flow than the engine's own (which leaves SH 130) yet weighed 487 s more, and was
+not taken: the case comparing seconds got wrong. A closure over the point ahead itself
+opens the closure or finds no route, never two legs either side of it; and going round
+towns, a route through a point on I-35 in Round Rock weighs Round Rock in as the guard's
+point, and not as a stop. `OsmAndRoutingTest` walks SyntheticObf roads whose
+`oneway:motorcar` says the opposite of `oneway`. Not yet on the Pixel or in the car.
+
+### Route capture
+
+**What.** Diagnostics → Route → **Capture routes for replay**, off by default and saved
+(`SavedSettings.routeCapture`, key `route_capture`). While on, every answered request
+for the held destination appends one entry to `files/route-capture/capture.txt`
+(`RouteCapture`): first route, re-routes and Navigation's automatic retries alike, and
+failures as well as routes found, since a failed search is what a replay is most often
+for. So even a drive on which no route is ever found leaves a trail of positions, one as
+often as every ten seconds while moving; the switch's description and
+[PRIVACY.md](../PRIVACY.md) say so. An
+entry holds the time, who asked (`reroute`, `closure`, `retry` or the destination's
+source), where the start came from (`vehicle` or `phone`), the start, heading,
+destination and via point exactly as the request held them (a heading rounded across
+the re-route guard's 45° would replay differently), the routing settings that shape a
+route, the number of traffic points and closures, and the answer (length and time or the
+failure, search time, the re-route guard's and the toll check's outcomes, the roads
+driven). Past 1 MB the file
+becomes `capture.old.txt` and a new one starts, so at most about 2 MB is kept.
+**Export route capture** saves both, oldest first, through Android's file picker, and
+says "Route capture exported" (or that it failed), never the report's words;
+**Delete route capture** removes them and says so only once they are gone, or that they
+could not be deleted. Saves, the export's read and the delete run in turn on one thread,
+so an export holds every entry saved before it was asked for and none deleted before it.
+
+**Cut writes.** An entry cut short by the phone stopping mid-write is dropped on reading,
+never joined to the next: a file not ending in a line break is ended before anything else
+is appended or it becomes `capture.old.txt`, an export ends each file it joins, and a
+block is read only whole, every line known and none twice, with a route or a failure but
+not both.
+
+**Places.** The capture holds where the vehicle was, so it is its own file and is never
+read into a report, the session's events or a saved report. It leaves the phone only
+through Export. That is also why the switch, unlike the per-attempt options, may be
+saved ([phone-app.md](phone-app.md)): it never puts a position into a report.
+
+**No traffic.** Traffic points are made from HERE's and TomTom's data, which is held in
+memory only ([Live traffic](#live-traffic-here-tomtom)), so an entry counts them and no
+more. A replay is therefore without traffic: it shows what the search does from exactly
+that place and heading, and the counts show whether traffic was in play.
+
+**Replay.** `tools/jni-host-test/RouteReplay.java`, compiled with the host tests:
+`java -Xmx1g -cp <test classpath> RouteReplay capture.txt <OBF_DIR>` prints, per entry,
+the phone's answer, the plain search's and the guarded one's. It opens the maps in
+`OBF_DIR` the phone would open from the same folder (`ObfRules.readable`, regular files
+only, and `ObfRules.check`: no newer format, none cut short).
+
+**Verified:** `RouteCaptureTest` (an entry read back as the same request, settings and
+answer, headings either side of 45° and coordinates exactly; traffic points absent from
+the text and counted; a cut or malformed block skipped, and an entry cut mid-line then
+appended to reading back as only the later one; the file begun again past its size;
+export and delete queued behind saves, a delete that leaves a file reported as failed;
+every failed retry recorded while on and none while off; the replay's map selection) and
+`AppSettingsTest` (off by default, stored, read back). Not yet on the Pixel.
 
 ## Drawing the map from OsmAnd maps
 
@@ -775,7 +962,7 @@ the car.
 
 **Phone preview.** Home → **Preview route and alternatives** opens `PreviewActivity`: the
 route fitted to the screen with pinch, drag, + / − and "Whole route", the current route
-and up to two alternatives listed with time, extra time, distance and the road each
+and up to four alternatives listed with time, extra time, distance and the road each
 drives furthest on ("via I 35"). **Use this route** follows the chosen one. It needs no
 projection: set the route on the couch, then drive.
 
@@ -787,26 +974,50 @@ startup work in `:preview`. The processes share files only: the main process wri
 `files/preview/choice.bin`; `Routing.adopt` takes the choice only if the token still names
 the route on show, so a choice made stale by a re-route is refused. Both files are
 versioned, written to `.part` and renamed, and bounds-checked on read: a preview request
-must be version 6 (seven option flags), and a choice reads versions 2 to 6.
+must be version 7 (seven option flags, then the top speed, time adjustment and toll
+saving), and a choice reads versions 2 to 7.
 
-**Why via-point alternatives** (`AlternativeFinder` in `RoutePreview.kt`). An engine's own
-alternatives charge every road an earlier route used, so they share little of the best
-route and run much longer: with BRouter (`alternativeIdx`, measured before 0.12) under 10%
-shared and 30 to 100 minutes longer. The finder uses the engine's alternative *k*
-(`OsmAndRouter`: every road the earlier routes used costs its time over again) only to
-find another corridor:
-it takes points 30%, 50% and 70% along it that are at least 1 km (or 2% of the trip) off
-the best route, routes the ordinary best route **through** each, drops any that turn back
-at the via point or share over 80% of points with one already offered, and keeps the
-fastest. Austin to Temple (BRouter): best 65 min, BRouter's alternatives 91 and 101,
-offered 71 min.
-Up to 11 searches for two alternatives.
+**Corridor alternatives** (`AlternativeFinder` in `RoutePreview.kt`). The alternatives are
+meant to be different ways, not variations on the best route's highway. The finder lays a
+fan of points across the straight line from start to destination (35%, 50% and 65% of the
+way along, 5%, 12% and 25% of its length to either side), moves each onto the nearest
+motorway, trunk or primary road within about 5 km, or 9 km when there is none
+(`OsmAndRouter.majorRoadNear`), and routes the ordinary best route **through** it. A
+point already on a route found is skipped. A route that turns back at its point is tried
+once more through its own point on the best class of road it drives off the best route,
+nearest the fan point, which drops the spur and keeps the corridor. Of the routes found,
+fastest first, each is offered when at least 5 km or 8% of the trip (whichever is more) is
+road that neither the best route nor any route offered before it drives, it is no more
+than 20 minutes or 35% slower, and its main road (the "via" the preview names it by) is
+not an offered route's too; up to four. Roads shared with other routes do not count
+against a route: every way out of Rockdale starts on the same road, and a 12 km corridor
+of its own on a 100 km trip is offered though 88% of its points are the best route's.
+That choice is the only rule: the preview lists every route the finder offers, and the car
+screen's bubbles are chosen the same way with live traffic's way round (below) counted as
+offered already, so a corridor must differ from it too and it counts towards the four. The
+way round itself is kept whenever it leaves the route, however much of the route it
+shares. "Near a route" (a fan point on one found, a point off the best route) is looked up
+in a grid of each route's points, not by scanning them, and a cancelled search stops part
+way through a long route, so a re-route on the same thread is not kept waiting behind it.
+A road lookup or search that fails, a map tile that will not read included, costs its own
+fan point and not the routes found before it. Closing the preview stops the running search,
+starts none after the lookup in progress, and stops one whose engine arrives after it.
+
+Rockdale to Schertz (maps of 2026-12-01, 80 mph, no traffic, `RoutePreviewTest`): best
+135 min over SH 130, US 290 and I 35; offered MoPac (+8), SH 130 to US 183 South (+9),
+SH 130 to SH 142 (+11) and US 77 to SH 304 (+19), found in 9.4 s on the host. Before
+this, the finder took via points off the engine's own alternatives, each search pricing
+again every road the earlier routes used: those kept off I 35 and SH 130 altogether
+(US 77 and SH 21, then SH 21 and FM 908), so both offers were east of Austin and MoPac
+never came up.
 
 **Live alternatives on the car screen** (`LiveAlternatives`). While a route is followed on
 the head unit (not re-routing, more than 3 km left, "Show other routes on the map" on), it
 searches from a point about 45 s ahead of the vehicle (at least 400 m), first 30 s after a
 route starts, then every 5 minutes. Each is a grey line with a "+N min" bubble 300 m into
-the part it does not share; tapping the bubble routes through its via point. Not shown:
+the part it shares with neither the route nor another bubble's alternative, so two that
+leave at one exit and part later have their bubbles apart; tapping the bubble routes
+through its via point. Not shown:
 more than 10 minutes longer, or a quarter of the time left when that is more. An
 alternative disappears once the vehicle passes the last point it shares. Two lab lessons
 behind the numbers: searched from the vehicle, alternatives split at the next junction,
@@ -1001,13 +1212,13 @@ keeps the old route.
 **The offer.** After an update with at least 3 minutes of delay ahead, one alternatives
 search runs with the points. Its first search is the engine's own best route with them,
 the way round the traffic; it is laid on the traffic and offered the moment it returns,
-and the bubbles' alternatives (up to eight more searches, as slow as the first, every one
+and the bubbles' alternatives (a dozen or more searches, as slow as the first, every one
 a plain search because of the points) follow only when Show other routes on the map is
 on, after which the offer is decided again over all of them. With the bubbles on, the way
 round alone is provisional: it never swaps or takes down a different offer already up;
 that is left to the full decision. A newer update stops a look at once: its running
-search is terminated, and so is each search it would start after (OsmAnd's alternative
-*k* is *k* + 1 searches), as its handle arrives. What a stopped look found decides
+search is terminated, and so is each search it would start after (one route request can
+be more than one search), as its handle arrives. What a stopped look found decides
 nothing, even when it was stopped after its searches ended while its answer waited for the
 main thread (`LookStop.complete`), and every look carries the points it searched with, so
 a result that arrives once newer points are held (a refresh in between) gives its

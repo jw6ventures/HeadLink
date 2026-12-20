@@ -32,6 +32,14 @@ turned off for all of it, so none of it is copied to a cloud backup or a new pho
   location, destinations, routes, callers, phone numbers, contacts, notification content,
   or anything you said. Device
   serial numbers are redacted and Wi-Fi network names are replaced by a salted hash.
+- **Route capture**, only if you turn on Capture routes for replay in Diagnostics (it is
+  off until you do). Every route request for your destination writes an entry to its own
+  file, including unsuccessful attempts, re-routes and the automatic retries made while
+  no route is found, so even a drive where no route was found leaves a record of where
+  you went. An entry holds the start position (the car's or your phone's), its heading,
+  the destination, any via point, your routing settings, and the route's length, time
+  and road names. It is never put in a diagnostic report, holds no traffic data, and
+  keeps about the last 2 MB. **Delete route capture** deletes it.
 - **Your HERE and TomTom API keys**, if you enter them.
 - **Your Home Assistant server address, service, target and access token**, if you set up
   the Home Assistant button. The token is encrypted with a key held in the Android
@@ -137,8 +145,9 @@ connection.
   engine is the system default on your phone. HeadLink may send upcoming turn prompts
   to that engine in advance. The resulting audio is cached temporarily and is not
   kept after projection. If the engine uses the network, its publisher's policy applies.
-- **Sharing.** If you export a diagnostic report, or share a destination into HeadLink,
-  the app you share with or from handles that data under its own policy.
+- **Sharing.** If you export a diagnostic report or a route capture, or share a
+  destination into HeadLink, the app you share with or from handles that data under its
+  own policy.
 - **The car.** Like any Android Auto source, HeadLink sends the car the video it draws,
   media and navigation information, and touch responses, over USB or the car's own
   Wi-Fi. What the car does with it is up to the car's maker.

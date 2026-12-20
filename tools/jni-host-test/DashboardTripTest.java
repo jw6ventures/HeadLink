@@ -11,6 +11,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import com.jw6ventures.headlink.AlternativeBubble;
+import com.jw6ventures.headlink.LiveAlternative;
 import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.Dashboard;
@@ -59,6 +60,7 @@ public final class DashboardTripTest {
         theMarkerMovesDownUnderTheCard();
         aFingerOnTheCardDoesNotPanTheMap();
         anAlternativesBubbleIsATapAndNotAPan();
+        twoAlternativesOffOneExitHaveBubblesApart();
         theIdlePaneListsPlayersAndResumes();
         aPausedSessionKeepsItsPane();
         theReportCountsAndNamesNothing();
@@ -508,6 +510,55 @@ public final class DashboardTripTest {
             check(d.takeAlternativePick() == null, size[0] + ": a press dragged off it takes nothing");
             d.alternatives(List.of());
             check(d.nextFrame(NOON).getAlternativeBubbles().isEmpty(), size[0] + ": and they go when the list does");
+        }
+    }
+
+    /**
+     * Two alternatives off the same exit that share their first 384 m and then part, one
+     * north and one on east: each bubble set against the followed route alone is at one
+     * point, the one beneath never tappable. Laid out together, each sits on its own road
+     * past where they part, both drawn apart, and a tap on each takes that one.
+     */
+    private static void twoAlternativesOffOneExitHaveBubblesApart() {
+        Route ahead = line(30.270, -97.74, 30.271, -97.74, 30.28, -97.74, 30.29, -97.74, 30.30, -97.74);
+        Route north = line(30.270, -97.74, 30.271, -97.74,
+            30.271, -97.739, 30.271, -97.738, 30.271, -97.737, 30.271, -97.736, 30.271, -97.735,
+            30.272, -97.735, 30.273, -97.735, 30.274, -97.735, 30.275, -97.735, 30.276, -97.735,
+            30.29, -97.735, 30.30, -97.74);
+        Route east = line(30.270, -97.74, 30.271, -97.74,
+            30.271, -97.739, 30.271, -97.738, 30.271, -97.737, 30.271, -97.736, 30.271, -97.735,
+            30.271, -97.734, 30.271, -97.733, 30.271, -97.732, 30.271, -97.731, 30.271, -97.730, 30.271, -97.729,
+            30.29, -97.729, 30.30, -97.74);
+        LiveAlternative alone1 = LiveAlternative.Companion.of(1L, ahead, north);
+        LiveAlternative alone2 = LiveAlternative.Companion.of(2L, ahead, east);
+        check(alone1.getLabelLat() == alone2.getLabelLat() && alone1.getLabelLon() == alone2.getLabelLon(),
+            "against the followed route alone, both bubbles at one point: " + alone1.getLabelLat() + "," + alone1.getLabelLon());
+        List<LiveAlternative> made = LiveAlternative.Companion.apart(List.of(alone1, alone2), ahead);
+        LiveAlternative a = made.get(0);
+        LiveAlternative b = made.get(1);
+        check(a.getId() == 1L && a.getLabelLat() == 30.275 && a.getLabelLon() == -97.735,
+            "the north one's bubble is on its own road past where they part: " + a.getLabelLat() + "," + a.getLabelLon());
+        check(b.getId() == 2L && b.getLabelLat() == 30.271 && b.getLabelLon() == -97.730,
+            "and the east one's on its own: " + b.getLabelLat() + "," + b.getLabelLon());
+        check(a.getSplitLat() == 30.271 && a.getSplitLon() == -97.74 && b.getSplitLat() == 30.271 && b.getSplitLon() == -97.74,
+            "both still leave the followed route at the exit");
+
+        DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        // The vehicle between the two bubbles, so both are on the pane at any tile size.
+        d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.273, -97.7325, null, null, null, true));
+        d.mapCamera();
+        d.nextFrame(NOON);
+        List<AlternativeMark> marks = new ArrayList<>();
+        for (LiveAlternative m : made) marks.add(new AlternativeMark(m.getId(), m.getLabelLat(), m.getLabelLon(), m.getLabel(), m.getRoute()));
+        d.alternatives(marks);
+        List<AlternativeBubble> bubbles = d.nextFrame(NOON).getAlternativeBubbles();
+        check(bubbles.size() == 2 && !overlaps(bubbles.get(0).getBox(), bubbles.get(1).getBox()),
+            "both drawn, apart: " + bubbles);
+        for (AlternativeBubble bubble : bubbles) {
+            tap(d, bubble.getBox().getCenterX(), bubble.getBox().getCenterY());
+            Long picked = d.takeAlternativePick();
+            check(picked != null && picked == bubble.getId(), "a tap on " + bubble.getId() + "'s bubble takes it: " + picked);
         }
     }
 

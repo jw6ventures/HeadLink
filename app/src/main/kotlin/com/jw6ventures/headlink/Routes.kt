@@ -38,13 +38,13 @@ data class ExitSign(val number: String?, val toward: String?) {
  * [options] are the Routing settings in force when the request was made, so a re-route
  * takes whatever the screen says now.
  *
- * [alternative] asks for the engine's alternative route of that number, 0 being the best.
- * Alternative k is found by searching k+1 times, each search pricing the roads the
- * earlier ones used, so the second costs about twice the first and the third three times.
- * Only the route preview asks for one.
- *
  * [viaLat] and [viaLon], both or neither, put one point the route must pass through
- * between the two ends. The preview's own alternatives are made this way ([AlternativeFinder]).
+ * between the two ends. The alternatives are made this way ([AlternativeFinder]).
+ * [viaStop] says whether that point is a stop the trip was asked to make (an
+ * alternative's, a chosen route's): the town round a stop, like the towns round the two
+ * ends, is not gone round. False for the re-route guard's own point ([RoadAhead]), which
+ * only steers the search: the route through it must be priced as the route it is weighed
+ * against was, and its two legs must meet there ([OsmAndRouter]).
  *
  * [nogos] (P9.5) are live traffic's closures and jams as no-go points ([TrafficNogos]): a
  * hard one is a circle the route may not enter, a weighted one charges the metres of road
@@ -58,14 +58,13 @@ class RouteRequest @JvmOverloads constructor(
     val toLon: Double,
     val startBearing: Double? = null,
     val options: RouteOptions = RouteOptions(),
-    val alternative: Int = 0,
     val viaLat: Double? = null,
     val viaLon: Double? = null,
     val nogos: List<Nogo> = emptyList(),
+    val viaStop: Boolean = true,
 ) {
     init {
         require(valid(fromLat, fromLon) && valid(toLat, toLon)) { "coordinates out of range" }
-        require(alternative in 0..MAX_ALTERNATIVE) { "alternative out of range" }
         require((viaLat == null) == (viaLon == null)) { "a via point needs both coordinates" }
         require(viaLat == null || valid(viaLat, viaLon!!)) { "via point out of range" }
         require(startBearing == null || startBearing.isFinite()) { "bearing out of range" }
@@ -74,15 +73,9 @@ class RouteRequest @JvmOverloads constructor(
 
     /** This request with [nogos] in place of its own, everything else the same. */
     fun withNogos(nogos: List<Nogo>): RouteRequest =
-        RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, alternative, viaLat, viaLon, nogos)
+        RouteRequest(fromLat, fromLon, toLat, toLon, startBearing, options, viaLat, viaLon, nogos, viaStop)
 
     companion object {
-        /**
-         * Each alternative costs one more full search ([alternative]), so past the third
-         * the preview would wait longer than the choice is worth.
-         */
-        const val MAX_ALTERNATIVE = 3
-
         private fun valid(lat: Double, lon: Double): Boolean =
             lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
@@ -197,6 +190,23 @@ class Route @JvmOverloads constructor(
      * HERE's places, and after a restart the closure is re-routed round at most once more.
      */
     val endClosures: List<Nogo> = emptyList(),
+    /**
+     * What the engine's search weighed this route at, in its seconds: [seconds] with every
+     * price the request put on its roads (live traffic's jams, towns gone round, a closure
+     * opened) and the profile's own preferences (an avoided toll road or motorway counts
+     * many times its time) added, and, when toll roads must save time, the whole times
+     * [RouteOptions.tollFactor] for a route that drives one. The figure the engine chose this
+     * route by, so the one to compare two routes for the same trip by ([RoadAhead]); [seconds]
+     * alone would let a route through a jam or a toll road win on free-flow time. Scaled with
+     * [seconds] by [withTimeScale]. Never saved: [seconds] where not known.
+     */
+    val searchCost: Double = seconds.toDouble(),
+    /**
+     * What the toll check did for this route ([RouteOptions.tollSavingPercent], [TollCheck]),
+     * or null when it did not run: no saving asked for, tolls avoided, or no toll road on the
+     * route. Never saved.
+     */
+    val tollCheck: TollCheck? = null,
 ) {
     val points: Int get() = latitudes.size
 
@@ -219,7 +229,7 @@ class Route @JvmOverloads constructor(
         return Route(
             latitudes, longitudes, distanceM, (seconds * factor).roundToInt(), maneuverIndices, exitNumbers, commands,
             FloatArray(pointSeconds.size) { (pointSeconds[it] * factor).toFloat() }, roadStarts, roadNames, topSpeedKmh, via,
-            nogoCount, closuresOpened, exitSigns, paceClasses, timeScale * factor, endClosures,
+            nogoCount, closuresOpened, exitSigns, paceClasses, timeScale * factor, endClosures, searchCost * factor, tollCheck,
         )
     }
 
@@ -230,7 +240,30 @@ class Route @JvmOverloads constructor(
     @JvmOverloads
     fun withNogos(count: Int, opened: Boolean, endClosures: List<Nogo> = emptyList()): Route = Route(
         latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
-        pointSeconds, roadStarts, roadNames, topSpeedKmh, via, count, opened, exitSigns, paceClasses, timeScale, endClosures,
+        pointSeconds, roadStarts, roadNames, topSpeedKmh, via, count, opened, exitSigns, paceClasses, timeScale, endClosures, searchCost,
+        tollCheck,
+    )
+
+    /**
+     * This route without its [via]: a route the re-route guard ([RoadAhead]) made through
+     * a point of its own is followed as the plain best route, never as a chosen one.
+     */
+    fun withoutVia(): Route = if (via == null) this else Route(
+        latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
+        pointSeconds, roadStarts, roadNames, topSpeedKmh, null, nogoCount, closuresOpened, exitSigns, paceClasses, timeScale, endClosures,
+        searchCost, tollCheck,
+    )
+
+    /**
+     * This route marked with what the toll check did ([check]) and weighed at [costFactor]
+     * times its [searchCost], nothing else changed: a route that drives a toll road when toll
+     * roads must save time carries [RouteOptions.tollFactor] in its weight ([OsmAndRouter]).
+     */
+    @JvmOverloads
+    fun withTollCheck(check: TollCheck, costFactor: Double = 1.0): Route = Route(
+        latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
+        pointSeconds, roadStarts, roadNames, topSpeedKmh, via, nogoCount, closuresOpened, exitSigns, paceClasses, timeScale, endClosures,
+        searchCost * costFactor, check,
     )
 
     /**
@@ -275,7 +308,7 @@ class Route @JvmOverloads constructor(
 }
 
 /** How one request ended. Exactly one of [route] and [error] is set. */
-class RouteResult(
+class RouteResult @JvmOverloads constructor(
     /** The request's place in the order they were made; a later one supersedes it. */
     val sequence: Long,
     val route: Route?,
@@ -286,7 +319,44 @@ class RouteResult(
     val thread: String,
     /** A newer request arrived first, so this one was abandoned or never started. */
     val superseded: Boolean,
+    /** What the re-route guard did ([RoadAhead.Outcome]), or null when it was not asked to run. */
+    val ahead: RoadAhead.Outcome? = null,
 )
+
+/**
+ * What the toll check did ([RouteOptions.tollSavingPercent]), for the session's notes, the
+ * report and route capture: percentages and outcomes, never places. [askedPercent] is the
+ * saving the settings asked of a toll road; [savedPercent] is how much less the toll route
+ * weighed than the toll-free one before the toll price ([Route.searchCost]), or null when no
+ * toll-free route was had to compare.
+ */
+class TollCheck(val kind: Kind, val askedPercent: Int, val savedPercent: Double? = null) {
+    /**
+     * [KEPT]: the toll road saves enough. [AVOIDED]: it does not, and the toll-free route was
+     * taken. The rest keep the toll road: [NO_TOLL_FREE], no route keeps off toll roads (the
+     * trip starts, stops or ends on one, or no other road joins its points); [CLOSED], the
+     * toll-free route had to open a closure the toll route keeps
+     * out of; [FAILED], the toll-free search failed or ran out of time.
+     */
+    enum class Kind { KEPT, AVOIDED, NO_TOLL_FREE, CLOSED, FAILED }
+
+    /** Whether the toll-free route replaced the toll road. */
+    val avoided: Boolean get() = kind == Kind.AVOIDED
+
+    /** [savedPercent] to one decimal, as the notes and the report show it. */
+    val savedPercentShown: Double? get() = savedPercent?.let { (it * 10).roundToInt() / 10.0 }
+
+    override fun toString(): String {
+        val saving = savedPercentShown?.let { "toll road saves $it%, asked $askedPercent%; " } ?: ""
+        return saving + when (kind) {
+            Kind.KEPT -> "toll road kept"
+            Kind.AVOIDED -> "toll-free route taken"
+            Kind.NO_TOLL_FREE -> "no toll-free route; toll road kept"
+            Kind.CLOSED -> "toll-free route only through a closure; toll road kept"
+            Kind.FAILED -> "toll-free search failed; toll road kept"
+        }
+    }
+}
 
 /**
  * A route could not be had. [stopped] when the search was stopped rather than failed: a
@@ -311,6 +381,22 @@ interface RouteEngine {
      */
     @Throws(RoutingException::class)
     fun compute(request: RouteRequest, maxRunningMs: Long, started: (SearchHandle) -> Unit = {}): Route
+
+    /**
+     * A point on the major road (motorway, trunk or primary) nearest ([lat], [lon]) within
+     * a few kilometres, [latitude, longitude], or null when there is none or the engine
+     * cannot tell: the alternatives' via points are moved onto one ([AlternativeFinder]),
+     * so a route through it follows that road rather than detouring down a side street.
+     */
+    fun majorRoadNear(lat: Double, lon: Double): DoubleArray? = null
+
+    /**
+     * A point [metres] ahead of ([lat], [lon]) along the major road (motorway, trunk or
+     * primary) the vehicle is on, heading [bearing], [latitude, longitude]; null when it is
+     * on no major road, or the road ends well short of that. The re-route guard routes
+     * through it ([RoadAhead]).
+     */
+    fun roadAhead(lat: Double, lon: Double, bearing: Double, metres: Double): DoubleArray? = null
 }
 
 /**
@@ -342,11 +428,15 @@ class RoutePlanner @JvmOverloads constructor(
             }, THREAD).apply { isDaemon = true }
         }
 
-    /** Queues [request], stopping any search in progress. Returns its sequence number. */
-    fun request(request: RouteRequest, done: (RouteResult) -> Unit): Long {
+    /**
+     * Queues [request], stopping any search in progress. Returns its sequence number.
+     * [ahead] runs the re-route guard as well ([RoadAhead]).
+     */
+    @JvmOverloads
+    fun request(request: RouteRequest, ahead: Boolean = false, done: (RouteResult) -> Unit): Long {
         val sequence = latest.incrementAndGet()
         running?.terminate()
-        executor.execute { run(sequence, request, done) }
+        executor.execute { run(sequence, request, ahead, done) }
         return sequence
     }
 
@@ -393,20 +483,26 @@ class RoutePlanner @JvmOverloads constructor(
         }
     }
 
-    private fun run(sequence: Long, request: RouteRequest, done: (RouteResult) -> Unit) {
+    private fun run(sequence: Long, request: RouteRequest, ahead: Boolean, done: (RouteResult) -> Unit) {
         val thread = Thread.currentThread().name
         if (sequence != latest.get()) {
             done(RouteResult(sequence, null, "superseded before it started", 0, thread, true))
             return
         }
         val start = System.nanoTime()
+        val started: (SearchHandle) -> Unit = { engine ->
+            running = engine
+            // A newer request may have arrived between the check above and now.
+            if (sequence != latest.get()) engine.terminate()
+        }
         val result = try {
-            val route = router().compute(request, maxRunningMs) { engine ->
-                running = engine
-                // A newer request may have arrived between the check above and now.
-                if (sequence != latest.get()) engine.terminate()
+            if (ahead) {
+                val (route, outcome) = RoadAhead.route(router(), request, maxRunningMs, started)
+                RouteResult(sequence, route, null, elapsedMs(start), thread, sequence != latest.get(), outcome)
+            } else {
+                val route = router().compute(request, maxRunningMs, started)
+                RouteResult(sequence, route, null, elapsedMs(start), thread, sequence != latest.get())
             }
-            RouteResult(sequence, route, null, elapsedMs(start), thread, sequence != latest.get())
         } catch (e: RoutingException) {
             RouteResult(sequence, null, e.message ?: "routing failed", elapsedMs(start), thread, sequence != latest.get())
         } catch (e: RuntimeException) {

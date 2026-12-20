@@ -385,6 +385,54 @@ object MicLabClip {
 }
 
 /**
+ * The car's microphone, one capture at a time, held from before it opens until its caller
+ * is done with it: the voice assistant's listen reserves it before its focus and start
+ * tone and gives it back after its stop tone, so the microphone test in Settings, whether
+ * already recording or started meanwhile, never hears a tone, and whichever comes second
+ * finds it [MicFailure.BUSY]. A capture given back while its microphone is still open
+ * keeps it until that has closed. Pure, so the host test can race the two.
+ */
+class MicSlot {
+    private var holder: Any? = null
+    private var capturing = false
+    private var given = false
+
+    /** Reserves it for [owner]: false when another holds it. */
+    @Synchronized
+    fun reserve(owner: Any): Boolean {
+        if (holder != null) return false
+        holder = owner
+        capturing = false
+        given = false
+        return true
+    }
+
+    /** [owner]'s capture opens the microphone: false when it no longer holds it (given back first). */
+    @Synchronized
+    fun open(owner: Any): Boolean {
+        if (holder !== owner) return false
+        capturing = true
+        return true
+    }
+
+    /** [owner]'s capture has closed the microphone: free if it was given back meanwhile. */
+    @Synchronized
+    fun closed(owner: Any) {
+        if (holder !== owner) return
+        capturing = false
+        if (given) holder = null
+    }
+
+    /** [owner] is done with it: free now, or once its capture has closed the microphone. Safe twice. */
+    @Synchronized
+    fun release(owner: Any) {
+        if (holder !== owner) return
+        given = true
+        if (!capturing) holder = null
+    }
+}
+
+/**
  * The session side: asks the native session for the head unit's microphone, reads its PCM,
  * converts it to 16 kHz mono, stops at the end of the utterance, and always releases the
  * microphone so the head unit closes its voice session.
@@ -403,8 +451,7 @@ object CarMic {
     @Volatile
     private var source: Source? = null
 
-    @Volatile
-    private var current: Capture? = null
+    private val slot = MicSlot()
 
     /** The session's `MicReady` event: the head unit's microphone is set up. */
     fun ready(handle: Long, fields: Map<String, String>) {
@@ -423,7 +470,11 @@ object CarMic {
     /** Whether the running projection offers a microphone. Cheap; for a status line. */
     fun available(): Boolean = source != null
 
-    /** A running capture. [finish] keeps what was heard; [cancel] drops it. Either is safe twice. */
+    /**
+     * A capture: reserved ([reserve]), then started ([start]). [finish] keeps what was heard;
+     * [cancel] drops it and gives the microphone back; [release] gives it back once the
+     * caller is done with it. Each is safe twice.
+     */
     class Capture internal constructor() {
         @Volatile internal var finishing = false
 
@@ -435,31 +486,45 @@ object CarMic {
 
         fun cancel() {
             cancelled = true
+            release()
+        }
+
+        fun release() {
+            slot.release(this)
         }
     }
 
     /**
-     * Starts listening on its own thread and calls [onResult] once, on the main thread.
+     * Reserves the microphone for a capture, before anything that must not be heard by
+     * another (the assistant's focus and start tone); null when one holds it already
+     * ([MicFailure.BUSY]). The caller gives it back with [Capture.release] or [Capture.cancel].
+     */
+    fun reserve(): Capture? = Capture().takeIf { slot.reserve(it) }
+
+    /**
+     * Starts listening with [capture], from [reserve], on its own thread and calls
+     * [onResult] once, on the main thread; a capture given back first never opens and ends
+     * [MicFailure.CANCELLED]. The microphone stays reserved after the result until the
+     * caller releases it, so the assistant holds it through its stop tone.
      * [onListening] is called once, on the main thread, when the head unit's audio first
      * arrives, so a screen can switch from "getting ready" to "listening".
-     * Returns null, after calling [onResult] with [MicFailure.BUSY], if a capture is already running.
+     * [holdFocus] false when the caller already holds the audio focus for the capture
+     * (the voice assistant's [ListenTones]): a second grant would take it from the caller.
      */
     fun start(
         context: Context,
+        capture: Capture,
         tuning: UtteranceTuning = UtteranceTuning(),
+        holdFocus: Boolean = true,
         onListening: () -> Unit = {},
         onResult: (MicResult) -> Unit,
-    ): Capture? {
+    ) {
         val app = context.applicationContext
         val main = Handler(Looper.getMainLooper())
-        val capture = Capture()
-        synchronized(this) {
-            if (current != null) {
-                val busy = MicResult.Failed(MicFailure.BUSY, null)
-                main.post { onResult(busy) }
-                return null
-            }
-            current = capture
+        if (!slot.open(capture)) {
+            val cancelled = MicResult.Failed(MicFailure.CANCELLED, null)
+            main.post { onResult(cancelled) }
+            return
         }
         Thread({
             var labClip = false
@@ -470,16 +535,15 @@ object CarMic {
                     SessionController.note("voice mic: lab clip")
                     playLabClip(clip, capture, tuning) { main.post { onListening() } }
                 } else {
-                    run(app, capture, tuning) { main.post { onListening() } }
+                    run(app, capture, tuning, holdFocus) { main.post { onListening() } }
                 }
             } finally {
-                synchronized(this) { current = null }
+                slot.closed(capture)
             }
             tally.record(result, labClip)
             SessionController.note("voice mic: ${describe(result)}")
             main.post { onResult(result) }
         }, "voice-mic").start()
-        return capture
     }
 
     /**
@@ -530,24 +594,35 @@ object CarMic {
     }
 
     /**
-     * Holds transient exclusive audio focus while listening, so music pauses and nothing the
-     * phone plays talks over the driver into the car's microphone.
+     * With [holdFocus], holds transient exclusive audio focus while listening, so music
+     * pauses and nothing the phone plays talks over the driver into the car's microphone.
+     * The request has its own listener, so Android keeps it apart from the assistant's
+     * listen ([ListenTones]): giving either back never gives back the other. Refused focus
+     * is noted and listening goes on: the driver asked to be heard.
      */
-    private fun run(context: Context, capture: Capture, tuning: UtteranceTuning, listening: () -> Unit): MicResult {
+    private fun run(context: Context, capture: Capture, tuning: UtteranceTuning, holdFocus: Boolean, listening: () -> Unit): MicResult {
         val audio = context.getSystemService(AudioManager::class.java)
         if (inCall(audio)) return MicResult.Failed(MicFailure.IN_CALL, null)
         val src = source ?: return MicResult.Failed(MicFailure.NO_CAR_MIC, null)
         val pressed = SystemClock.elapsedRealtime()
         if (NativeBridge.micOpen(src.handle, true) != 0) return MicResult.Failed(MicFailure.NO_CAR_MIC, null)
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .build()
-        audio?.requestAudioFocus(focus)
+        val focus = if (holdFocus) {
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener { change ->
+                    if (change < 0) SessionController.note("voice mic: focus lost")
+                }
+                .build()
+                .takeIf { audio?.requestAudioFocus(it) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
+                .also { if (it == null) SessionController.note("voice mic: focus refused") }
+        } else {
+            null
+        }
         try {
             val utterance = UtteranceCapture(tuning)
             val pcm = ByteArray(READ_BYTES)
@@ -585,7 +660,7 @@ object CarMic {
             }
         } finally {
             NativeBridge.micOpen(src.handle, false)
-            audio?.abandonAudioFocusRequest(focus)
+            focus?.let { audio?.abandonAudioFocusRequest(it) }
         }
     }
 
@@ -594,7 +669,7 @@ object CarMic {
      * as Speaker judges it: [CallControl]'s phase while Call controls is on, and the audio
      * mode, which needs no permission, whether it is or not.
      */
-    private fun inCall(audio: AudioManager?): Boolean {
+    internal fun inCall(audio: AudioManager?): Boolean {
         val phase = CallControl.state.phase
         if (phase != CallPhase.NONE && phase != CallPhase.ENDED) return true
         return when (audio?.mode) {

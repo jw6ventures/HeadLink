@@ -18,6 +18,10 @@
 // Two variants for OsmAndRoutingTest: the ramp with no destination signs, with or without a
 // junction:name of its own; and a far track, in a root box and data block of its own, on
 // east 6.7 km from the corner, its far end 3 km from any other road.
+//
+// And files of other roads alone (network): a toll shortcut beside a slightly longer free
+// detour (tollShortcut), and primary roads whose direction only the car profile's own rules
+// tell (onewayRules).
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +35,8 @@ final class SyntheticObf {
 
     // Rules, numbered from 1 in file order.
     private static final int MOTORWAY = 1, LINK = 2, JUNCTION = 3, REF = 4, NAME = 5, DEST = 6, DEST_REF = 7, PRIMARY = 8,
-        DEST_FWD = 9, DEST_BWD = 10, TRACK = 11, UNCLASSIFIED = 12, RESIDENTIAL = 13, JUNCTION_NAME = 14;
+        DEST_FWD = 9, DEST_BWD = 10, TRACK = 11, UNCLASSIFIED = 12, RESIDENTIAL = 13, JUNCTION_NAME = 14, TOLL = 15,
+        ONEWAY = 16, ONEWAY_MOTORCAR = 17, ONEWAY_MOTORCAR_NO = 18;
 
     /** The ramp's text tags in the usual file: destination:ref I 35 South, destination Waco;Temple. */
     private static final int[][] SIGNED_RAMP = {{DEST_REF, 2}, {DEST, 3}};
@@ -117,21 +122,93 @@ final class SyntheticObf {
     }
 
     private static byte[] file(byte[] address, int[][] rampNames, boolean farTrack) throws IOException {
+        return file(address, routingSection(rampNames, farTrack));
+    }
+
+    private static byte[] file(byte[] address, byte[] routing) {
         ByteArrayOutputStream f = new ByteArrayOutputStream();
         tag(f, 1, 0); varint(f, 2);
         if (address != null) {
             tag(f, 7, 6); be4(f, address.length); f.write(address, 0, address.length);
         }
-        byte[] routing = routingSection(rampNames, farTrack);
         tag(f, 9, 6); be4(f, routing.length); f.write(routing, 0, routing.length);
         tag(f, 32, 0); varint(f, 2);
         return f.toByteArray();
     }
 
+    /** One road of a [network]: its points and its rules (types). */
+    static final class Road {
+        final double[][] points;
+        final int[] types;
+
+        Road(double[][] points, int... types) {
+            this.points = points;
+            this.types = types;
+        }
+    }
+
+    /** A file holding [roads] alone, in one root box and data block 0.01 degrees round them. */
+    static byte[] network(Road... roads) throws IOException {
+        double south = 90, north = -90, west = 180, east = -180;
+        for (Road r : roads) {
+            for (double[] p : r.points) {
+                south = Math.min(south, p[0]); north = Math.max(north, p[0]);
+                west = Math.min(west, p[1]); east = Math.max(east, p[1]);
+            }
+        }
+        long left = ObfTiles.INSTANCE.x31(west - 0.01), right = ObfTiles.INSTANCE.x31(east + 0.01);
+        long top = ObfTiles.INSTANCE.y31(north + 0.01), bottom = ObfTiles.INSTANCE.y31(south - 0.01);
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        for (int i = 0; i < roads.length; i++) {
+            message(b, 6, road(left, top, roads[i].points, roads[i].types, new int[0][], new int[0][], new int[0][], i + 1));
+        }
+        return file(null, section(head(), List.of(new long[] {left, right, top, bottom}), List.of(b.toByteArray())));
+    }
+
+    /** [n] + 1 points evenly from ([lat0], [lon0]) to ([lat1], [lon1]). */
+    static double[][] line(double lat0, double lon0, double lat1, double lon1, int n) {
+        double[][] p = new double[n + 1][];
+        for (int i = 0; i <= n; i++) p[i] = new double[] {lat0 + (lat1 - lat0) * i / n, lon0 + (lon1 - lon0) * i / n};
+        return p;
+    }
+
+    /** Where the toll shortcut's trip starts and ends, the toll road's middle, and the free detour's far corner. */
+    static final double[] TOLL_FROM = {LAT, LON}, TOLL_TO = {LAT, LON + 0.16}, TOLL_ROAD = {LAT, LON + 0.15025},
+        TOLL_DETOUR = {LAT + 0.004, LON + 0.1505};
+
+    /**
+     * Primary roads east from TOLL_FROM: 14.4 km to a junction, then 50 m of toll road to the
+     * next, and 900 m east to TOLL_TO; beside the toll road, a detour 450 m north, 50 m east
+     * and back down, about 950 m with no toll. The toll road saves under a minute of some
+     * fifteen: little enough that the car profile's avoid_toll, a tenth of its priority on
+     * 50 m, still takes it, and well under any saving the settings can ask for. The trip is
+     * kept under 18 km, past which OsmAnd's COMPLEX search plans over base roads this file
+     * does not have.
+     */
+    static byte[] tollShortcut() throws IOException {
+        double[] p = {LAT, LON + 0.15}, q = {LAT, LON + 0.1505};
+        return network(
+            new Road(line(TOLL_FROM[0], TOLL_FROM[1], p[0], p[1], 30), PRIMARY),
+            new Road(new double[][] {p, TOLL_ROAD, q}, PRIMARY, TOLL),
+            new Road(new double[][] {p, {TOLL_DETOUR[0], p[1]}, TOLL_DETOUR, q}, PRIMARY),
+            new Road(line(q[0], q[1], TOLL_TO[0], TOLL_TO[1], 2), PRIMARY));
+    }
+
+    /**
+     * Two primary roads 3 km long, each stored west to east, 5 km apart: the southern one
+     * oneway=yes and oneway:motorcar=no (both ways for a car), the northern one
+     * oneway:motorcar=yes alone (east only for a car). Neither joins anything.
+     */
+    static byte[] onewayRules() throws IOException {
+        return network(
+            new Road(line(LAT, LON, LAT, LON + 0.03, 6), PRIMARY, ONEWAY, ONEWAY_MOTORCAR_NO),
+            new Road(line(LAT + 0.045, LON, LAT + 0.045, LON + 0.03, 6), PRIMARY, ONEWAY_MOTORCAR));
+    }
+
     private static final List<String> STRINGS = List.of("23A", "Main Street", "I 35 South", "Waco;Temple", "Dallas", "Nowhere",
         "I 35", "FM 1825", " ", "Lamar Boulevard");
 
-    private static byte[] routingSection(int[][] rampNames, boolean farTrack) throws IOException {
+    private static ByteArrayOutputStream head() throws IOException {
         ByteArrayOutputStream head = new ByteArrayOutputStream();
         string(head, 1, "Synthetic");
         rule(head, "highway", "motorway");
@@ -148,7 +225,15 @@ final class SyntheticObf {
         rule(head, "highway", "unclassified");
         rule(head, "highway", "residential");
         rule(head, "junction:name", "");
+        rule(head, "toll", "yes");
+        rule(head, "oneway", "yes");
+        rule(head, "oneway:motorcar", "yes");
+        rule(head, "oneway:motorcar", "no");
+        return head;
+    }
 
+    private static byte[] routingSection(int[][] rampNames, boolean farTrack) throws IOException {
+        ByteArrayOutputStream head = head();
         // Each root box with its data block: {left, right, top, bottom} and the block.
         List<long[]> boxes = new java.util.ArrayList<>();
         List<byte[]> blocks = new java.util.ArrayList<>();
@@ -173,6 +258,11 @@ final class SyntheticObf {
             boxes.add(new long[] {farLeft, farRight, farTop, farBottom});
             blocks.add(far.toByteArray());
         }
+        return section(head, boxes, blocks);
+    }
+
+    /** [head], then a root box for each of [boxes] with its data block from [blocks]. */
+    private static byte[] section(ByteArrayOutputStream head, List<long[]> boxes, List<byte[]> blocks) throws IOException {
         // Two passes: a root box's shiftToData is fixed-width, so its length does not move.
         // Only the first box has the nonsense child.
         int n = boxes.size();

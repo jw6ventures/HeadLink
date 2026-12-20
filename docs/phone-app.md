@@ -266,13 +266,14 @@ route. Mechanics are in
 | --- | --- | --- |
 | Avoid highways | off | Motorways and their ramps made much more costly |
 | Avoid toll roads | off | Toll-tagged roads and booths all but closed |
+| Use toll roads when | whenever faster | A toll route is taken only when it is at least this much faster than the best route without tolls (5% to 50%). When the route uses a toll road a second, toll-free search runs to compare. No effect while Avoid toll roads is on |
 | Avoid unpaved roads | off | Tracks and unpaved or very rough surfaces closed |
 | Go around towns | off | Goes round each city (10 km circle) and town (4 km) on the way, except where the trip starts and ends; routes can get much longer (Austin to Temple: 109 km, 70 min → 132 km, 116 min) |
 | Allow tracks | off | Off, farm and forest tracks and roads of unknown class are not used at all; a destination or stop only a track reaches says so ("Only a track goes there") |
 | Top speed | 75 mph (121 km/h) | The router's top speed, from 56 to 85 mph (OsmAnd's car profile alone allows up to 81 mph). It changes routes as well as times. |
 | Time adjustment | as estimated | −15% to +30% on every estimated time; changes no route |
 | Learn my pace | on | Corrects the time left by your pace learned across drives (per road kind, surroundings and 15 mile area) and by how this drive compares; Forget learned pace clears it |
-| Show other routes on the map | on | Up to two grey alternatives with "+N min" while a route is followed. Routes on the trip panel shows them while open even when off |
+| Show other routes on the map | on | Up to four grey alternatives with "+N min" while a route is followed, each a different way through ([Corridor alternatives](navigation.md#route-preview-and-alternatives)). Routes on the trip panel shows them while open even when off |
 
 The 75 mph default was chosen in P6 because BRouter's own 56 mph timed Austin to Dallas at
 3 h 42 min, and was kept for OsmAnd. James has not confirmed it. **Verified:** host tests
@@ -503,7 +504,17 @@ position into every later report without anyone choosing it.
 
 Further cards:
 
-- **Route**: the destination, where it came from, and the routing line.
+- **Route**: the destination, where it came from, and the routing line. Below them,
+  **Capture routes for replay** (off), **Export route capture** and **Delete route
+  capture**. Unlike the per-attempt options, the switch is saved and stays on until
+  turned off. While on, every route request for the destination is written to
+  `files/route-capture/`, unsuccessful attempts, re-routes and automatic retries
+  included: the start position (the vehicle or the phone), its heading, the destination,
+  any via point, the routing settings, and what came back, road names included. It holds
+  places, so it is its own file and never part of a report. Live traffic points are only
+  counted, because HERE's data is never written anywhere. Delete confirms only once the
+  files are gone and says when they could not be deleted. See
+  [navigation.md](navigation.md), "Route capture".
 - **Reports**: below.
 - **Wireless probe**: opens `WirelessProbeActivity`. It asks for Nearby devices when
   opened, checks whether a paired device offers wireless Android Auto, can read its

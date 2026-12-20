@@ -69,6 +69,8 @@ Incomplete from a previous run: %3$s</string>
     <string name="notifications_denied">Notification permission is not granted. A session still runs, but its notification may be hidden; use Stop on this screen.</string>
     <string name="export_done">Report exported</string>
     <string name="export_failed">Report export failed: %1$s</string>
+    <string name="capture_export_done">Route capture exported</string>
+    <string name="capture_export_failed">Route capture export failed: %1$s</string>
     <string name="notification_channel">Head-unit session</string>
     <string name="notification_title">Head-unit session active</string>
     <string name="scene_label">Projected scene</string>
@@ -125,6 +127,12 @@ Incomplete from a previous run: %3$s</string>
     <string name="help_icon">ⓘ</string>
     <string name="help_about">About %1$s</string>
     <string name="route_title">Route</string>
+    <string name="route_capture_label">Capture routes for replay</string>
+    <string name="route_capture_help">Writes an entry every time a route is asked for the destination, so the drive can be routed again on a computer: unsuccessful attempts, re-routes and the automatic retries made while no route is found all count, so even a drive with no route leaves a trail of positions. Each entry holds the start position (the vehicle or this phone), heading, destination, any via point, your routing settings and the names of the roads on the route. It stays in its own file on this phone, never in a report, until you export it. Live traffic is counted, not saved. Stays on until you turn it off</string>
+    <string name="route_capture_export">Export route capture</string>
+    <string name="route_capture_delete">Delete route capture</string>
+    <string name="route_capture_deleted">Route capture deleted</string>
+    <string name="route_capture_delete_failed">Route capture could not be deleted</string>
     <string name="parking_title">Your car</string>
     <string name="parking_saved">Saved where the drive ended, at %1$s.</string>
     <string name="parking_walk">Walk to car</string>
@@ -228,6 +236,8 @@ Incomplete from a previous run: %3$s</string>
     <string name="route_avoid_highways_help">Roads mapped as motorways, and their ramps, are made much more costly, so a route leaves them for almost any other way and can take much longer. That is the interstates and most freeways; a highway with junctions and traffic lights is not a motorway and is not avoided.</string>
     <string name="route_avoid_tolls">Avoid toll roads</string>
     <string name="route_avoid_tolls_help">Roads tagged as toll roads, and toll booths, are all but closed. Around Austin this keeps a route off SH 130. A toll road missing its tag on OpenStreetMap is not avoided.</string>
+    <string name="route_toll_saving_label">Use toll roads when</string>
+    <string name="route_toll_saving_help">A route on a toll road is taken only when it is at least this much faster than the best route without one, since tolls cost money. At 20 percent, a toll route must take 48 min or less to beat a 60 min free route. Live traffic and the other preferences count in both times. When a route uses a toll road, a second route without tolls is searched to compare, so it can take longer to find. Has no effect while Avoid toll roads is on.</string>
     <string name="route_avoid_unpaved">Avoid unpaved roads</string>
     <string name="route_avoid_unpaved_help">Roads mapped as gravel, dirt or other unpaved surfaces, and tracks, are closed to the route, so a place only such a road reaches gets no route. Unpaved roads are already avoided where there is a good paved way; this rules them out. A road with no surface on the map is taken to be paved.</string>
     <string name="route_bypass_towns">Go around towns</string>
@@ -240,7 +250,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="route_eta_help">Adds to or takes from every time the route estimates: the time to the destination, the arrival time, and the time to each turn. Use it if arrivals are always early or late by about the same share. It changes no route.</string>
     <string name="route_learn_pace_label">Learn my pace</string>
     <string name="route_show_alternatives_label">Show other routes on the map</string>
-    <string name="route_show_alternatives_help">While a route is followed on the car\'s screen, the phone looks for up to two other ways to the destination about every five minutes and draws them in grey, each with how much longer it is (\"+6 min\"). Tap a bubble on the car\'s screen to take that route. One goes away once you pass the point where it leaves your route. Routes more than ten minutes longer (or a quarter of the time left) are not shown. Looking takes the phone some seconds of work each time, and never holds up a re-route.</string>
+    <string name="route_show_alternatives_help">While a route is followed on the car\'s screen, the phone looks for up to four other ways to the destination about every five minutes, each through a different part of the map, and draws them in grey, each with how much longer it is (\"+6 min\"). Tap a bubble on the car\'s screen to take that route. One goes away once you pass the point where it leaves your route. Routes more than ten minutes longer (or a quarter of the time left) are not shown. Looking takes the phone some seconds of work each time, and never holds up a re-route.</string>
     <string name="route_learn_pace_help">Learns how you drive compared with the route\'s estimate, and corrects the time still to go. Two parts work together.\n\nAcross drives: your pace is kept for each kind of road (highway, major road, minor road such as FM and county roads, local street, ramp), for urban, suburban and rural surroundings, and for each area about 15 miles across. An area you drive often uses its own pace; elsewhere the pace for that kind of road and surroundings is used. A kind of road starts counting after about ten minutes of driving on it and counts in full after an hour; recent driving counts more than old. Kept only on this phone.\n\nThis drive: slow traffic makes the arrival later, a clear road earlier. That starts after about two minutes of driving, counts in full after ten, and starts afresh for each new destination.\n\nNeither takes off more than a third or adds more than half. Neither is used for the time to the next turn. As it learns, your pace takes over from the time adjustment above. Turning this off stops the learning across drives and uses neither.</string>
     <string name="route_forget_pace">Forget learned pace</string>
     <string name="route_forget_pace_confirm">Forget the pace learned from your drives? Arrival times go back to the route\'s own estimate until it learns again.</string>

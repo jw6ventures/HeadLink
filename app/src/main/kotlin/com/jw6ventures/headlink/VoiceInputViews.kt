@@ -277,8 +277,16 @@ class VoiceInputCard(
             it.finish()
             return
         }
+        val reserved = CarMic.reserve()
+        if (reserved == null) {
+            // The voice assistant is listening on the car's microphone.
+            testText.text = MicTestText.result(activity, MicResult.Failed(MicFailure.BUSY, null))
+            return
+        }
+        capture = reserved
         testText.setText(R.string.mic_test_listening)
-        capture = CarMic.start(activity) { result ->
+        CarMic.start(activity, reserved) { result ->
+            reserved.release()
             capture = null
             if (!activity.isDestroyed) {
                 testText.text = MicTestText.result(activity, result)

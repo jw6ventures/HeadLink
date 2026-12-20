@@ -46,8 +46,9 @@ import kotlin.math.roundToInt
  * only if the route it was chosen against is still the one on show.
  *
  * The alternatives are computed here, on a thread of this process, so a re-route in the
- * main process never waits behind them. They cost more than the route did: the second
- * route searches twice and the third three times.
+ * main process never waits behind them. They cost more than the route did: a search
+ * through each of the finder's fan points and one more for each that turns back there
+ * ([AlternativeFinder]).
  */
 class PreviewActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -339,8 +340,9 @@ class PreviewActivity : Activity() {
         }
 
     /**
-     * Looks for alternatives with [AlternativeFinder], showing each as it comes. They are
-     * numbered in the order found, and each row says how much longer it is.
+     * Looks for alternatives with [AlternativeFinder] and shows each it offers, numbered in
+     * the order given (fastest first); each row says how much longer it is. What it offers
+     * is shown as it is: the finder's choice is the only rule ([AlternativeFinder.choose]).
      */
     private fun findAlternatives() {
         if (!ObfLibrary.chosen(this)) return
@@ -355,7 +357,7 @@ class PreviewActivity : Activity() {
             val failure = try {
                 finder.find { found ->
                     main.post {
-                        if (closed || RoutePreview.duplicate(found, options.map { it.second })) return@post
+                        if (closed) return@post
                         options += options.size to found
                         drawRoutes()
                         renderOptions()

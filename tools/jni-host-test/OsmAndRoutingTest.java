@@ -5,22 +5,27 @@
 // junction 23A and its destination signs, a primary road across the ramp's end, and an
 // on-ramp from that road back onto the motorway further north. Two ways reach the primary
 // road from the motorway's south end: the exit ramp, and on up the motorway and back down
-// the on-ramp. So traffic on the ramp has somewhere to send the route, and the second
-// alternative has another corridor to find. Past the primary road, a track is the only
-// short way to a corner a long unclassified loop also reaches.
+// the on-ramp. So traffic on the ramp has somewhere to send the route. Past the primary
+// road, a track is the only short way to a corner a long unclassified loop also reaches.
 //
 // What it shows: OsmAnd's file reader and router run on HeadLink's own synthetic file; a
 // route comes back as HeadLink's Route, with its exit maneuver, number and sign words from
 // the same data, kept through scaling and traffic marking, handed by RouteFollower to the
 // card, the cluster and the voice, and carried by the route file; a closure and a costly jam
 // move it, a cheap jam does not, and closures with no way round are opened rather than
-// failing; alternative 1 avoids alternative 0's roads; a handle stops a search, and a check
-// that runs out of time leaves the route it was checking; no maps is an error, not a crash;
+// failing; a point by the track is moved onto the primary road for a via point; a handle
+// stops a search, and a check that runs out of time leaves the route it was checking; no
+// maps is an error, not a crash;
 // OsmAnd's own errors lose their coordinates before they reach a report; a destination or
 // via point no map's routing data holds is refused before any search, and a dropped minus
 // sign is told apart; the track is driven only when tracks are allowed, and a start, stop or
 // destination only a track reaches is refused with tracks off; a jam of absurd length is
-// still weighed; an exit with no destination signs is named by its junction.
+// still weighed; an exit with no destination signs is named by its junction. Over
+// SyntheticObf's other files: a toll road that saves less than the settings ask is left for
+// the free way round even where the car profile's own avoid_toll would keep it, a trip
+// starting on the toll road has no toll-free route, and the toll-free search failing in any
+// way keeps the toll road; and the road ahead goes only where the car profile lets a car
+// drive (oneway:motorcar over oneway).
 //
 // With a directory of real OsmAnd maps as the argument (OBF_DIR), run under the phone's
 // 256 MB heap (jni-host-test.sh passes -Xmx256m), it also routes over them, each section
@@ -31,7 +36,8 @@
 // skipped and the route still comes back; a Hill Country route that takes a track only
 // when tracks are allowed; Austin to Temple going round the towns on I-35; Waco to Dallas,
 // whose maps do not meet without Tyler's; and a closure that moves a route whose
-// destination lies far from any road without being called a cut-off. It proves nothing
+// destination lies far from any road without being called a cut-off; and that a highway
+// hierarchy route is weighed at the hierarchy's whole cost. It proves nothing
 // about ART or the phone's speed.
 import java.io.File;
 import java.io.IOException;
@@ -58,8 +64,17 @@ import com.jw6ventures.headlink.RouteRequest;
 import com.jw6ventures.headlink.RoutingException;
 import com.jw6ventures.headlink.SearchHandle;
 import com.jw6ventures.headlink.SpokenText;
+import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficCost;
 import com.jw6ventures.headlink.TurnCommand;
+import net.osmand.binary.BinaryMapIndexReader;
+import net.osmand.data.LatLon;
+import net.osmand.router.HHRouteDataStructure;
+import net.osmand.router.RoutePlannerFrontEnd;
+import net.osmand.router.RouteResultPreparation;
+import net.osmand.router.RouteSegmentResult;
+import net.osmand.router.RoutingConfiguration;
+import net.osmand.router.RoutingContext;
 
 public final class OsmAndRoutingTest {
     private static int passed;
@@ -86,7 +101,7 @@ public final class OsmAndRoutingTest {
                 aJamMovesItOnlyWhenItCostsEnough(router);
                 aDestinationOffTheMapsIsRefused(router);
                 closuresWithNoWayRoundAreOpened(router);
-                theSecondAlternativeTakesTheOtherWay(router);
+                aPointIsMovedOntoAMajorRoad(router);
                 aHandleStopsTheSearch(router);
                 stayingOnTheMotorwayIsNotTheExit(router);
                 anOnRampDrivenBackwardsSaysWhereItGoes(router);
@@ -112,6 +127,8 @@ public final class OsmAndRoutingTest {
         aBrokenTownListLeavesRoutingAlone();
         anUnsignedExitIsNamedByItsJunction();
         aPlaceNoRoadButATrackIsNearIsRefused();
+        aTollRoadSavingTooLittleIsLeft();
+        theRoadAheadGoesOnlyWhereACarMay();
         String dir = args.length > 0 ? args[0] : "";
         if (dir.isEmpty()) {
             System.out.println("jni-host-test: ok " + passed + " OsmAnd routing checks (real-file checks skipped: no OBF_DIR given)");
@@ -125,6 +142,7 @@ public final class OsmAndRoutingTest {
         if (real("Austin to Temple round the towns", austin, waco)) austinToTempleGoesRoundTheTowns(austin, waco);
         if (real("Waco to Dallas across maps that do not meet", waco, dallas, tyler)) wacoToDallasNeedsTheMapBetween(waco, dallas, tyler);
         if (real("a closure far from an off-road destination", dallas)) aClosureIsNotBlamedForAnOffRoadDestination(dallas);
+        if (real("a hierarchy route weighed whole", austin)) aHierarchyRouteIsWeighedWhole(austin);
         System.out.println("jni-host-test: ok " + passed + " OsmAnd routing checks (with real files)");
     }
 
@@ -145,12 +163,12 @@ public final class OsmAndRoutingTest {
         return router.compute(request, 30_000, handle -> kotlin.Unit.INSTANCE);
     }
 
-    private static RouteRequest trip(List<Nogo> nogos, int alternative) {
-        return new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), alternative, null, null, nogos);
+    private static RouteRequest trip(List<Nogo> nogos) {
+        return new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), null, null, nogos);
     }
 
     private static void theExitIsAManeuverWithItsSign(OsmAndRouter router) throws Exception {
-        Route route = route(router, trip(List.of(), 0));
+        Route route = route(router, trip(List.of()));
         check(route.getPoints() >= 2, "a route comes back: " + route.getPoints() + " points");
         check(near(route.getLatitudes()[0], route.getLongitudes()[0], FROM_LAT, FROM_LON, 30),
             "it starts where it was asked to");
@@ -270,7 +288,7 @@ public final class OsmAndRoutingTest {
     }
 
     private static void theTimesRunAlongTheRoute(OsmAndRouter router) throws Exception {
-        Route route = route(router, trip(List.of(), 0));
+        Route route = route(router, trip(List.of()));
         float[] times = route.getPointSeconds();
         check(times.length == route.getPoints(), "a time for every point");
         boolean rising = times[0] == 0f;
@@ -297,7 +315,7 @@ public final class OsmAndRoutingTest {
 
     private static void aClosureOnTheRampSendsItRoundByTheOnRamp(OsmAndRouter router) throws Exception {
         Nogo closed = new Nogo(RAMP_LAT, RAMP_LON, 40, null);
-        Route route = route(router, trip(List.of(closed), 0));
+        Route route = route(router, trip(List.of(closed)));
         check(!passesNear(route, RAMP_LAT, RAMP_LON, 40), "a closed ramp is not driven");
         check(passesNear(route, ON_RAMP_LAT, ON_RAMP_LON, 60), "the way round is up the motorway and down the on-ramp");
         check(route.getNogoCount() == 1 && !route.getClosuresOpened(), "one traffic point, kept closed");
@@ -306,9 +324,9 @@ public final class OsmAndRoutingTest {
     private static void aJamMovesItOnlyWhenItCostsEnough(OsmAndRouter router) throws Exception {
         // Seconds per metre (TrafficCost): five seconds' delay over the circle does not beat
         // the longer way round; an hour's does.
-        Route cheap = route(router, trip(List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, TrafficCost.INSTANCE.pointWeight(5, 1, 3, 40))), 0));
+        Route cheap = route(router, trip(List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, TrafficCost.INSTANCE.pointWeight(5, 1, 3, 40)))));
         check(passesNear(cheap, RAMP_LAT, RAMP_LON, 10), "a slight jam leaves the route on the ramp");
-        Route costly = route(router, trip(List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, TrafficCost.INSTANCE.pointWeight(3600, 1, 3, 40))), 0));
+        Route costly = route(router, trip(List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, TrafficCost.INSTANCE.pointWeight(3600, 1, 3, 40)))));
         check(!passesNear(costly, RAMP_LAT, RAMP_LON, 10), "a bad one sends it round");
         check(costly.getNogoCount() == 1 && costly.getTrafficShaped(), "and the route says traffic shaped it");
     }
@@ -328,7 +346,7 @@ public final class OsmAndRoutingTest {
             check(OsmAndRouter.MIRRORED.equals(e.getMessage()), "a dropped minus sign is told apart: " + e.getMessage());
         }
         try {
-            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), 0, LAT - 1.0, LON, List.of()));
+            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), LAT - 1.0, LON, List.of()));
             check(false, "a via point off the maps gives no route");
         } catch (RoutingException e) {
             check(OsmAndRouter.STOP_NOT_COVERED.equals(e.getMessage()), "and a via point off them, with the destination on them: " + e.getMessage());
@@ -353,24 +371,29 @@ public final class OsmAndRoutingTest {
 
     private static void closuresWithNoWayRoundAreOpened(OsmAndRouter router) throws Exception {
         List<Nogo> both = List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, null), new Nogo(ON_RAMP_LAT, ON_RAMP_LON, 40, null));
-        Route route = route(router, trip(both, 0));
+        Route route = route(router, trip(both));
         check(route.getClosuresOpened(), "with every way closed, a route through a closure rather than none");
         check(route.getNogoCount() == 2, "carrying both points");
     }
 
-    private static void theSecondAlternativeTakesTheOtherWay(OsmAndRouter router) throws Exception {
-        Route best = route(router, trip(List.of(), 0));
-        Route second = route(router, trip(List.of(), 1));
-        check(passesNear(best, RAMP_LAT, RAMP_LON, 10), "the best route takes the exit");
-        check(!passesNear(second, RAMP_LAT, RAMP_LON, 10) && passesNear(second, ON_RAMP_LAT, ON_RAMP_LON, 60),
-            "alternative 1 pays again for the ramp and goes round");
-        check(second.getSeconds() > best.getSeconds(), "and is the slower of the two");
+    /**
+     * The track's far corner, which only the track and the unclassified loop reach: the
+     * nearest major road is the primary road, at its east end where the track begins, not
+     * the track a few metres off.
+     */
+    private static void aPointIsMovedOntoAMajorRoad(OsmAndRouter router) {
+        double[] corner = router.majorRoadNear(LAT + 0.0075, LON + 0.020);
+        check(corner != null && near(corner[0], corner[1], LAT + 0.0075, LON + 0.012, 5),
+            "the track's corner is moved onto the primary road's east end: " + java.util.Arrays.toString(corner));
+        double[] ramp = router.majorRoadNear(RAMP_LAT, RAMP_LON + 0.0003);
+        check(ramp != null && (near(ramp[0], ramp[1], RAMP_LAT, LON, 120) || near(ramp[0], ramp[1], LAT + 0.0075, LON + 0.0035, 120)),
+            "beside the exit ramp, onto the motorway or the primary road it leads to, never the ramp: " + java.util.Arrays.toString(ramp));
     }
 
     private static void aHandleStopsTheSearch(OsmAndRouter router) {
         int[] handles = {0};
         try {
-            router.compute(trip(List.of(), 0), 30_000, handle -> {
+            router.compute(trip(List.of()), 30_000, handle -> {
                 handles[0]++;
                 handle.terminate();
                 return kotlin.Unit.INSTANCE;
@@ -402,7 +425,7 @@ public final class OsmAndRoutingTest {
                 }
             })));
             try {
-                Route route = route(router, trip(List.of(), 0));
+                Route route = route(router, trip(List.of()));
                 check(route.getPoints() >= 2, "a file opened only through its descriptor routes: " + route.getPoints() + " points");
             } finally {
                 router.close();
@@ -411,7 +434,7 @@ public final class OsmAndRoutingTest {
             String before = ObfReaderFailures.INSTANCE.report();
             OsmAndRouter refused = new OsmAndRouter(() -> List.of(new OsmAndRouter.MapFile("refused", "synthetic.obf", nowhere)));
             try {
-                route(refused, trip(List.of(), 0));
+                route(refused, trip(List.of()));
                 check(false, "a file that cannot be opened gives no route");
             } catch (RoutingException e) {
                 check(OsmAndRouter.NOT_COVERED.equals(e.getMessage()), "a file that cannot be opened is no map: " + e.getMessage());
@@ -484,7 +507,7 @@ public final class OsmAndRoutingTest {
     private static void noMapsIsAnError() {
         OsmAndRouter none = new OsmAndRouter(List::of);
         try {
-            route(none, trip(List.of(), 0));
+            route(none, trip(List.of()));
             check(false, "no maps, no route");
         } catch (RoutingException e) {
             check(!e.getStopped() && OsmAndRouter.NOT_COVERED.equals(e.getMessage()), "no maps: the destination is outside them: " + e.getMessage());
@@ -514,7 +537,7 @@ public final class OsmAndRoutingTest {
         check(Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024, "run under the phone's heap, not the desktop's");
         OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(austin.toFile())));
         try {
-            RouteRequest request = new RouteRequest(30.5698, -97.4097, 30.2672, -97.7431, null, new RouteOptions(), 0, null, null,
+            RouteRequest request = new RouteRequest(30.5698, -97.4097, 30.2672, -97.7431, null, new RouteOptions(), null, null,
                 List.of(new Nogo(30.5083, -97.6789, 200, TrafficCost.INSTANCE.pointWeight(40, 1, 3, 200))));
             Route route = route(router, request);
             check(route.getDistanceM() > 50_000 && route.getDistanceM() < 70_000, "the whole way: " + route.getDistanceM() + " m");
@@ -549,7 +572,7 @@ public final class OsmAndRoutingTest {
         OsmAndRouter router = new OsmAndRouter(() -> maps);
         try {
             long started = System.nanoTime();
-            Route route = route(router, new RouteRequest(30.2672, -97.7431, 29.4241, -98.4936, null, new RouteOptions(), 0, null, null, List.of()));
+            Route route = route(router, new RouteRequest(30.2672, -97.7431, 29.4241, -98.4936, null, new RouteOptions(), null, null, List.of()));
             long ms = (System.nanoTime() - started) / 1_000_000;
             check(route.getDistanceM() > 110_000 && route.getDistanceM() < 150_000, "Austin to San Antonio: " + route.getDistanceM() + " m");
             check(editions.size() == 1 || ms < 15_000, "without the hierarchy's dead end first: " + ms + " ms");
@@ -563,7 +586,7 @@ public final class OsmAndRoutingTest {
     }
 
     private static RouteRequest trip(double fromLat, double fromLon, double toLat, double toLon, RouteOptions options, List<Nogo> nogos) {
-        return new RouteRequest(fromLat, fromLon, toLat, toLon, null, options, 0, null, null, nogos);
+        return new RouteRequest(fromLat, fromLon, toLat, toLon, null, options, null, null, nogos);
     }
 
     /** [route], with [searches] counting the searches it took (one handle each). */
@@ -623,12 +646,12 @@ public final class OsmAndRoutingTest {
     private static void aStopOnlyATrackReachesIsRefused(OsmAndRouter router) throws Exception {
         double midLat = LAT + 0.0075, midLon = LON + 0.016;
         try {
-            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, false), 0, midLat, midLon, List.of()));
+            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, false), midLat, midLon, List.of()));
             check(false, "a stop only a track reaches is not routed with tracks off");
         } catch (RoutingException e) {
             check(!e.getStopped() && OsmAndRouter.STOP_BY_TRACK.equals(e.getMessage()), "a stop only a track reaches, tracks off: " + e.getMessage());
         }
-        Route allowed = route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, true), 0, midLat, midLon, List.of()));
+        Route allowed = route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, true), midLat, midLon, List.of()));
         check(passesNear(allowed, midLat, midLon, 30), "tracks allowed, the route goes to the stop");
     }
 
@@ -662,7 +685,7 @@ public final class OsmAndRoutingTest {
                 "a stop during the track check stops the request: " + e.getMessage() + ", " + handles[0] + " handles");
         }
         try {
-            router.compute(trip(List.of(), 0), 2_000, handle -> {
+            router.compute(trip(List.of()), 2_000, handle -> {
                 pause(2_500);
                 return kotlin.Unit.INSTANCE;
             });
@@ -688,7 +711,7 @@ public final class OsmAndRoutingTest {
      */
     private static void anAbsurdJamIsStillWeighed(OsmAndRouter router) throws Exception {
         List<Nogo> jams = List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, 1e300), new Nogo(ON_RAMP_LAT, ON_RAMP_LON, 40, 1e5));
-        Route route = route(router, trip(jams, 0));
+        Route route = route(router, trip(jams));
         check(passesNear(route, RAMP_LAT, RAMP_LON, 10), "an absurd jam is charged a finite price, and the dearer way is left");
         check(route.getSeconds() >= 0 && route.getSeconds() < Integer.MAX_VALUE, "with a finite time: " + route.getSeconds());
     }
@@ -705,7 +728,7 @@ public final class OsmAndRoutingTest {
                 Files.write(file, SyntheticObf.syntheticObfWithUnsignedRamp(junctionName));
                 OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(file.toFile())));
                 try {
-                    Route route = route(router, trip(List.of(), 0));
+                    Route route = route(router, trip(List.of()));
                     check(route.getCommands().length >= 1 && route.getCommands()[0] == TurnCommand.EXIT_RIGHT, "the exit is still taken");
                     ExitSign sign = route.exitSign(0);
                     String expected = junctionName ? "Lamar Boulevard" : "Main Street";
@@ -735,7 +758,7 @@ public final class OsmAndRoutingTest {
                 RouteRequest[] refused = {
                     trip(FROM_LAT, FROM_LON, farLat, farLon, options(false, false), List.of()),
                     trip(farLat, farLon, TO_LAT, TO_LON, options(false, false), List.of()),
-                    new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, false), 0, farLat, farLon, List.of()),
+                    new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, options(false, false), farLat, farLon, List.of()),
                 };
                 String[] why = {OsmAndRouter.DESTINATION_BY_TRACK, OsmAndRouter.START_BY_TRACK, OsmAndRouter.STOP_BY_TRACK};
                 for (int i = 0; i < refused.length; i++) {
@@ -760,7 +783,7 @@ public final class OsmAndRoutingTest {
     /** A stop on the island, which no road joins: no route, said without blaming the start and destination alone. */
     private static void aStopOnAnIslandIsNotConnected(OsmAndRouter router) {
         try {
-            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), 0, LAT - 0.045, LON + 0.0015, List.of()));
+            route(router, new RouteRequest(FROM_LAT, FROM_LON, TO_LAT, TO_LON, null, new RouteOptions(), LAT - 0.045, LON + 0.0015, List.of()));
             check(false, "a stop no road reaches gives no route");
         } catch (RoutingException e) {
             check(!e.getStopped() && OsmAndRouter.NOT_CONNECTED.equals(e.getMessage()) && e.getMessage().contains("all the route's points"),
@@ -777,7 +800,7 @@ public final class OsmAndRoutingTest {
         List<Nogo> both = List.of(new Nogo(RAMP_LAT, RAMP_LON, 40, null), new Nogo(ON_RAMP_LAT, ON_RAMP_LON, 40, null));
         int[] handles = {0};
         try {
-            router.compute(trip(both, 0), 30_000, handle -> {
+            router.compute(trip(both), 30_000, handle -> {
                 if (++handles[0] == 2) handle.terminate();
                 return kotlin.Unit.INSTANCE;
             });
@@ -1031,6 +1054,134 @@ public final class OsmAndRoutingTest {
             check(Math.abs(endDistance(closed, toLat, toLon) - plainEnd) < OsmAndRouter.END_SNAP_M, "ending where the plain route does");
         } finally {
             router.close();
+        }
+    }
+
+    /** A trip on SyntheticObf.tollShortcut's roads with [options]. */
+    private static RouteRequest tollTrip(double[] from, RouteOptions options) {
+        return new RouteRequest(from[0], from[1], SyntheticObf.TOLL_TO[0], SyntheticObf.TOLL_TO[1], null, options);
+    }
+
+    private static RouteOptions tolls(boolean avoid, int saving) {
+        return new RouteOptions(false, avoid, false, false, false, 121, 0, true, true, saving);
+    }
+
+    /**
+     * 50 m of toll road beside a free detour of about 950 m, on a 20 km trip: the toll road
+     * saves a few percent. The car profile's avoid_toll still takes it, so a toll check that
+     * only avoided toll roads found no toll-free route and kept it whatever saving was asked;
+     * refused outright, the free detour is found, and at 20% asked it is taken. A trip that
+     * starts on the toll road has no way off it there, and keeps it. The toll-free search
+     * running out of memory, or failing, keeps the toll road and is no failure of the route.
+     */
+    private static void aTollRoadSavingTooLittleIsLeft() throws Exception {
+        Path file = Files.createTempFile("osmand-tolls", ".obf");
+        try {
+            Files.write(file, SyntheticObf.tollShortcut());
+            OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(file.toFile())));
+            try {
+                double[] from = SyntheticObf.TOLL_FROM, detour = SyntheticObf.TOLL_DETOUR, toll = SyntheticObf.TOLL_ROAD;
+                Route any = route(router, tollTrip(from, tolls(false, 0)));
+                check(passesNear(any, toll[0], toll[1], 5) && !passesNear(any, detour[0], detour[1], 30) && any.getTollCheck() == null,
+                    "with any saving taken, the toll road and no check");
+                Route avoided = route(router, tollTrip(from, tolls(true, 0)));
+                check(passesNear(avoided, toll[0], toll[1], 5),
+                    "the car profile's avoid_toll still takes the 50 m toll road: " + avoided.getSeconds() + " s against " + any.getSeconds());
+                Route left = route(router, tollTrip(from, tolls(false, 20)));
+                TollCheck check = left.getTollCheck();
+                check(check != null && check.getKind() == TollCheck.Kind.AVOIDED && passesNear(left, detour[0], detour[1], 5)
+                    && !passesNear(left, toll[0], toll[1], 5), "asked to save 20%, the free detour is taken: " + check);
+                check(check.getSavedPercent() != null && check.getSavedPercent() > 0 && check.getSavedPercent() < 20,
+                    "the toll road saving less than asked: " + check);
+                Route kept = route(router, tollTrip(from, tolls(false, 1)));
+                check(kept.getTollCheck() != null && kept.getTollCheck().getKind() == TollCheck.Kind.KEPT
+                    && passesNear(kept, toll[0], toll[1], 5), "asked to save 1%, the toll road is kept: " + kept.getTollCheck());
+                Route onIt = route(router, tollTrip(toll, tolls(false, 20)));
+                check(onIt.getTollCheck() != null && onIt.getTollCheck().getKind() == TollCheck.Kind.NO_TOLL_FREE,
+                    "starting on the toll road, no toll-free route: " + onIt.getTollCheck());
+                for (Throwable failure : List.of(new OutOfMemoryError("toll-free search"), new IllegalStateException("tile read failed"))) {
+                    int[] searches = {0};
+                    Route survived = router.compute(tollTrip(from, tolls(false, 20)), 30_000, handle -> {
+                        // The second search is the toll-free one.
+                        if (++searches[0] == 2) {
+                            if (failure instanceof Error) throw (Error) failure;
+                            throw (RuntimeException) failure;
+                        }
+                        return kotlin.Unit.INSTANCE;
+                    });
+                    check(survived.getTollCheck() != null && survived.getTollCheck().getKind() == TollCheck.Kind.FAILED
+                        && passesNear(survived, toll[0], toll[1], 5), failure.getClass().getSimpleName()
+                            + " in the toll-free search keeps the toll road: " + survived.getTollCheck());
+                }
+            } finally {
+                router.close();
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /**
+     * The road ahead walks only the way a car may drive: SyntheticObf.onewayRules' southern
+     * road is oneway=yes and oneway:motorcar=no, so a car may drive it either way; its
+     * northern road is oneway:motorcar=yes alone, so only the way it is stored (east). The
+     * map's generic oneway tag says the opposite of both.
+     */
+    private static void theRoadAheadGoesOnlyWhereACarMay() throws Exception {
+        Path file = Files.createTempFile("osmand-oneway", ".obf");
+        try {
+            Files.write(file, SyntheticObf.onewayRules());
+            OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(file.toFile())));
+            try {
+                double[] west = router.roadAhead(LAT, LON + 0.025, 270.0, 1_500.0);
+                check(west != null && Math.abs(west[0] - LAT) < 1e-5 && west[1] < LON + 0.012,
+                    "west along oneway=yes with oneway:motorcar=no: a point 1.5 km on");
+                check(router.roadAhead(LAT + 0.045, LON + 0.025, 270.0, 1_500.0) == null,
+                    "west against oneway:motorcar=yes: nothing");
+                double[] east = router.roadAhead(LAT + 0.045, LON + 0.005, 90.0, 1_500.0);
+                check(east != null && east[1] > LON + 0.018, "east along it: a point 1.5 km on");
+            } finally {
+                router.close();
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /**
+     * Pflugerville to Mustang Ridge, 58 km over several of the Austin map's hierarchy
+     * chunks: the route's search cost is the hierarchy's own whole cost of the same search,
+     * which keeps what the segments lose where two chunks meet (OsmAnd drops a one-step
+     * segment there, its cost not with it).
+     */
+    private static void aHierarchyRouteIsWeighedWhole(Path austin) throws Exception {
+        RouteOptions options = new RouteOptions();
+        double fromLat = 30.4394, fromLon = -97.6200, toLat = 30.0600, toLon = -97.7000;
+        OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(austin.toFile())));
+        Route route;
+        try {
+            route = route(router, new RouteRequest(fromLat, fromLon, toLat, toLon, null, options));
+        } finally {
+            router.close();
+        }
+        try (RandomAccessFile raf = new RandomAccessFile(austin.toFile(), "r")) {
+            BinaryMapIndexReader reader = new BinaryMapIndexReader(raf, austin.toFile());
+            RoutingConfiguration config = RoutingConfiguration.getDefault().build("car", null,
+                new RoutingConfiguration.RoutingMemoryLimits(RoutingConfiguration.DEFAULT_MEMORY_LIMIT, RoutingConfiguration.DEFAULT_NATIVE_MEMORY_LIMIT),
+                OsmAndRouter.profileParameters(options));
+            RoutePlannerFrontEnd frontEnd = new RoutePlannerFrontEnd();
+            frontEnd.setDefaultHHRoutingConfig();
+            RoutingContext context = frontEnd.buildRoutingContext(config, null, new BinaryMapIndexReader[] {reader},
+                RoutePlannerFrontEnd.RouteCalculationMode.COMPLEX);
+            context.leftSideNavigation = false;
+            RouteResultPreparation.RouteCalcResult result = frontEnd.searchRoute(context, new LatLon(fromLat, fromLon), new LatLon(toLat, toLon), null);
+            check(result instanceof HHRouteDataStructure.HHNetworkRouteRes, "the hierarchy found it");
+            double whole = ((HHRouteDataStructure.HHNetworkRouteRes) result).getHHRoutingDetailed();
+            double summed = 0;
+            for (RouteSegmentResult segment : result.getList()) summed += segment.getRoutingTime();
+            check(Math.abs(route.getSearchCost() - whole) < 1.0, "weighed at the hierarchy's whole cost: "
+                + Math.round(route.getSearchCost()) + " against " + Math.round(whole) + " (segments " + Math.round(summed) + ")");
+            System.out.println("osmand-routing-test: hierarchy cost " + Math.round(whole) + " s, its segments " + Math.round(summed) + " s");
         }
     }
 

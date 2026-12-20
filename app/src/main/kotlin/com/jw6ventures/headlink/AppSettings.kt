@@ -18,6 +18,8 @@ import android.content.SharedPreferences
  * §10), so they live in [PerAttempt] and are never written anywhere. A saved first-use
  * trust would pin whatever the phone was next plugged into, and a saved position option
  * would put where the vehicle is into every later report without anyone choosing it.
+ * Route capture ([routeCapture]) is saved, at the operator's request, because it writes
+ * positions only to its own file ([RouteCapture]), never to a report.
  *
  * Pure Kotlin with no Android API, stored keys included: [AppSettings] only moves
  * [toStored]'s map in and out of [SharedPreferences], so the host test checks the
@@ -95,6 +97,11 @@ data class SavedSettings(
     val weather: WeatherSettings = WeatherSettings(),
     /** Settings → Map → Adaptive zoom (docs/dashboard.md, "Adaptive zoom"); on by default. */
     val adaptiveZoom: AdaptiveZoomSettings = AdaptiveZoomSettings(),
+    /**
+     * Diagnostics → Route capture: every route asked for the destination is written to
+     * its own file for replay on a desktop ([RouteCapture]). Off by default; never a report.
+     */
+    val routeCapture: Boolean = false,
 ) {
     /**
      * This value with every stored choice a list no longer offers put back to its
@@ -237,6 +244,7 @@ data class SavedSettings(
             ROUTE_ETA_PERCENT to s.routing.etaPercent,
             ROUTE_LEARN_PACE to s.routing.learnPace,
             ROUTE_SHOW_ALTERNATIVES to s.routing.showAlternatives,
+            ROUTE_TOLL_SAVING_PERCENT to s.routing.tollSavingPercent,
             WEATHER_ENABLED to s.weather.enabled,
             WEATHER_SPEAK_ALERTS to s.weather.speakAlerts,
             WEATHER_ALERT_LEVEL to s.weather.alertLevel.key,
@@ -248,6 +256,7 @@ data class SavedSettings(
             ADAPTIVE_ZOOM_OUT_SECONDS to s.adaptiveZoom.zoomOutSeconds,
             ADAPTIVE_ZOOM_IN_SECONDS to s.adaptiveZoom.zoomInSeconds,
             ADAPTIVE_ZOOM_GLIDE_MILLIS to s.adaptiveZoom.glideMillis,
+            ROUTE_CAPTURE to s.routeCapture,
         )
     }
 
@@ -330,6 +339,7 @@ data class SavedSettings(
                     etaPercent = number(ROUTE_ETA_PERCENT, d.routing.etaPercent),
                     learnPace = flag(ROUTE_LEARN_PACE, d.routing.learnPace),
                     showAlternatives = flag(ROUTE_SHOW_ALTERNATIVES, d.routing.showAlternatives),
+                    tollSavingPercent = number(ROUTE_TOLL_SAVING_PERCENT, d.routing.tollSavingPercent),
                 ),
                 weather = WeatherSettings(
                     enabled = flag(WEATHER_ENABLED, d.weather.enabled),
@@ -344,6 +354,7 @@ data class SavedSettings(
                     zoomInSeconds = number(ADAPTIVE_ZOOM_IN_SECONDS, d.adaptiveZoom.zoomInSeconds),
                     glideMillis = number(ADAPTIVE_ZOOM_GLIDE_MILLIS, d.adaptiveZoom.glideMillis),
                 ),
+                routeCapture = flag(ROUTE_CAPTURE, d.routeCapture),
             ).repaired()
         }
 
@@ -406,6 +417,7 @@ data class SavedSettings(
         private const val ROUTE_ETA_PERCENT = "route_eta_percent"
         private const val ROUTE_LEARN_PACE = "route_learn_pace"
         private const val ROUTE_SHOW_ALTERNATIVES = "route_show_alternatives"
+        private const val ROUTE_TOLL_SAVING_PERCENT = "route_toll_saving_percent"
         private const val ADAPTIVE_ZOOM = "adaptive_zoom"
         private const val ADAPTIVE_ZOOM_LEVEL_0 = "adaptive_zoom_level_0"
         private const val ADAPTIVE_ZOOM_LEVEL_1 = "adaptive_zoom_level_1"
@@ -414,6 +426,7 @@ data class SavedSettings(
         private const val ADAPTIVE_ZOOM_OUT_SECONDS = "adaptive_zoom_out_seconds"
         private const val ADAPTIVE_ZOOM_IN_SECONDS = "adaptive_zoom_in_seconds"
         private const val ADAPTIVE_ZOOM_GLIDE_MILLIS = "adaptive_zoom_glide_millis"
+        private const val ROUTE_CAPTURE = "route_capture"
     }
 }
 

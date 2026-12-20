@@ -19,7 +19,8 @@
 #   Ford's 726x480 and 800x480; since P8.2 the voice toggle beside End route at all three
 #   with the map on either side, its press and release, its saved start and warning mark;
 #   and Routes between them: End route still the widest, the map framed on the route and
-#   its alternatives, what the panel says, and what closes it.
+#   its alternatives, what the panel says, and what closes it; two alternatives off one
+#   exit with their bubbles apart, a tap on each taking it.
 # * DashboardFlexTest: P7.8 and P7.9 — the flex tile's priority and label, its notification
 #   rows on the favourites' shared scroll rules with the read-aloud stub, the call card on
 #   both call routes, the pop-up keypad and its tones, the answer and decline colours in
@@ -34,25 +35,62 @@
 #   handle by a second destination, ending stopped, superseded and with no route) under
 #   -Xmx256m, and with the Austin and Waco maps Austin to Waco over two
 #   files; without them the summary line says what was skipped.
+# * RoadAheadTest: the re-route guard over a stand-in engine - the route through the
+#   point ahead taken as a plain route when the engine weighs it less (Route.searchCost),
+#   a tie or a dearer one not, nor one faster only in free flow, nor one that had to open
+#   a closure the first keeps out of; no second search when the route already keeps to
+#   the road or there is no major road, none without a heading, with a chosen via point
+#   or near the destination; a failed second search, or the lookup or search throwing
+#   anything, keeping the first route; the second request's point no stop (viaStop); and a
+#   plain request not guarded. OBF_DIR with
+#   Us_texas_austin_northamerica.obf adds OsmAndRouter.roadAhead on SH 130 and I-35 (the
+#   point 5 km on, as driven), nothing from a slip road, and a re-route on SH 130 to
+#   Mustang Ridge with a jam (weighed in searchCost, not in seconds) and then a closure on
+#   SH 130 ahead, with tolls avoided (SH 130 faster in free flow and still not taken) and
+#   with towns gone round: never a route weighed dearer than the engine's own nor one
+#   through a closure it keeps out of; a closure over the point ahead itself opened or no
+#   route, never two legs either side of it; going round towns, Round Rock priced on the
+#   way through the guard's point there and not through a stop; with the San Antonio map
+#   too, the guard over the SH 130 re-route to Schertz where the plain search lost; under
+#   -Xmx256m.
+# * RouteCaptureTest: Diagnostics -> Route capture - an entry read back as the same
+#   request, settings (the toll saving too, none in an older entry) and answer (the guard's
+#   and toll check's outcomes; headings either side of 45 degrees and coordinates
+#   exactly), traffic points counted and never written, a cut or malformed block (a
+#   setting twice too) skipped
+#   and a write cut mid-line never joined to the next entry, the file begun again past its
+#   size with the older half kept, export and delete queued behind saves and a failed
+#   delete reported, every failed retry recorded only while on, and RouteReplay's choice
+#   of maps (ObfRules.readable, regular files, ObfRules.check refusing a newer format) from
+#   a temporary folder.
 # * AdaptiveZoomTest: the follow view's zoom by speed band, the waits before zooming out
 #   and in, the margin at a band's edge, the glide, that a pinch or +/- holds the zoom
 #   until recentre, that a panned map is left alone, and the settings' repair.
 # * RouteOptionsTest: Maps & routing -> Route preferences: repair, labels, the time
-#   adjustment, the stored keys, Learn my pace and its pace learned across drives (kinds of
-#   road, buckets, fading, saved text), over synthetic drives. OBF_DIR with
-#   Us_texas_austin_northamerica.obf (and the San Antonio map if present) adds OsmAndRouter
-#   routes from Pflugerville to Mustang Ridge: SH 130 by default, Avoid toll roads staying
-#   west of it and slower, 56 mph timing it over 10% longer, +20% as 20%, and avoid-tolls
-#   right after avoid-highways still avoiding tolls. The profile's parameters are
-#   OsmAndRoutingTest's.
+#   adjustment, the toll saving's factor and its note, the stored keys, Learn my pace and its pace
+#   learned across drives (kinds of road, buckets, fading, saved text), over synthetic
+#   drives. OBF_DIR with Us_texas_austin_northamerica.obf (and the San Antonio map if
+#   present) adds OsmAndRouter routes from Pflugerville to Mustang Ridge: SH 130 by
+#   default, Avoid toll roads staying west of it and slower, 56 mph timing it over 10%
+#   longer, +20% as 20%, a toll saving asked for below SH 130's keeping it (weighed at the
+#   factor) and above it leaving it as Avoid toll roads does, each marked with what the
+#   check did and the saving, and avoid-tolls right after
+#   avoid-highways still avoiding tolls. The profile's parameters are OsmAndRoutingTest's.
 # * RoutePreviewTest: the route preview's request and choice files (round trip, request
-#   format 6 with 7 flags, a version 5 request refused), each option's main road, duplicate
-#   alternatives, the box the map fits, alternatives by number, the via point, the saved
-#   route, its remainder and the live alternatives' labels. OBF_DIR with the Austin map adds
-#   OsmAndRouter's alternatives 1 and 2 to Round Rock (other roads, none faster than the
-#   best); with Us_texas_waco_northamerica.obf too, AlternativeFinder's Austin to Temple
-#   alternatives (sharing part of the best, no slower than the router's own first, never
-#   repeated).
+#   format 7 with 7 flags and the toll saving, a version 6 request refused), each option's
+#   main road, when two routes are the same way, the box the map fits, a trip's own
+#   requests, the finder's fan
+#   reaching both sides and across the antimeridian both ways, which of its candidates are
+#   offered (another corridor, not a repeat or a bend), a corridor 12% its own and 88%
+#   shared reaching the preview and the car screen's search (beside traffic's way round, not
+#   repeating it), the route grid answering as a scan does, anchoring on 20,000-point routes
+#   quickly and stopping when cancelled, a road lookup that throws costing its own fan
+#   point only, a close during a lookup starting no search and one handed out after it
+#   stopped, the via point, the saved route, its remainder and
+#   the live alternatives' labels. OBF_DIR
+#   with the Austin map adds the finder's alternatives to Round Rock; with
+#   Us_texas_waco_northamerica.obf too, to Temple (each another way, none far slower); with
+#   the San Antonio and Victoria maps as well, Rockdale to Schertz offering MoPac.
 # * GuidanceTest: turn commands as cluster maneuvers (the pinned numbering), and
 #   RouteFollower joining, leaving and arriving; off a route no re-route can replace, the
 #   card's no-map or track-only text in place of the old next turn. OBF_DIR with
@@ -78,12 +116,17 @@
 #   cheap one not, an absurd jam still weighed, a destination, via point or dropped minus
 #   sign outside the maps refused, a stop only a track reaches and a start, stop or
 #   destination with no road but a track near refused, an unsigned exit named by its
-#   junction, closures with no way round opened, the second alternative, a stopped search, a
+#   junction, closures with no way round opened, a point moved onto a major road, a stopped search, a
 #   track check out of time leaving the route found, no maps, the profile's parameters, and
-#   OsmAnd's errors stripped of coordinates. OBF_DIR with
+#   OsmAnd's errors stripped of coordinates; over SyntheticObf's other files, a 50 m toll
+#   road saving a few percent left for the free detour at 20% asked (where avoid_toll keeps
+#   it) and kept at 1%, no toll-free route from on the toll road, the toll-free search out
+#   of memory or throwing keeping the toll road, and the road ahead walked only where the
+#   car profile's oneway:motorcar lets a car go. OBF_DIR with
 #   Us_texas_austin_northamerica.obf adds a 58 km route with a jam under the phone's 256 MB
-#   heap (the plain search's memory failure), and with the San Antonio map from another
-#   OsmAnd build, that the hierarchy is skipped. No phone.
+#   heap (the plain search's memory failure), a hierarchy route weighed at the hierarchy's
+#   whole cost, and with the San Antonio map from another OsmAnd build, that the hierarchy
+#   is skipped. No phone.
 # * DestinationTest: P6.4's reading of what OsmAnd and other apps share — geo: URIs,
 #   OsmAnd's message text and links, bare pairs — its refusals, and the swapped-sign hint.
 #   Written against OsmAnd's source; only a real share on the phone confirms the strings.
@@ -114,9 +157,15 @@
 #   counts, and what a tapped notification is read as. TextToSpeech needs a phone.
 # * MicCaptureTest: voice input's microphone rules - the head unit's PCM formats turned
 #   into the 16 kHz mono clip and its 30 s cap, dBFS levels, the end of an utterance after
-#   speech and quiet, the no-speech timeout, road noise that never reads as speech, and a
-#   report of counts only. The wire side is core/aap-session's projection tests; a real
-#   head unit's microphone needs a car (CarMic).
+#   speech and quiet, the no-speech timeout, road noise that never reads as speech, a
+#   report of counts only, and when the assistant's microphone opens after the start tone
+#   (MicOpening: after a turn prompt begun during it, once, never after a stop), no tone
+#   while the listen's focus is lost and one once it is regained (ListenFocus), the
+#   microphone reserved before the listen's focus and start tone and held through its stop
+#   tone, against the Settings test in either order (MicSlot, ListenOrder), and "One
+#   moment…" before the stop tone has played. The wire side is core/aap-session's
+#   projection tests; a real head unit's microphone and the tones' playback need a car
+#   (CarMic, ListenTones).
 # * VoiceCommandsTest: the voice assistant's words - commands (navigate with a town and a
 #   road, text, call with a number kind, reply, media, play by name, cancel, unknown),
 #   answers (yes, change, cancel, picks), contacts matched by name with one fuzzy letter,
@@ -276,7 +325,9 @@
 # OsmAndRouter, the second writing the P9 lab's stand-in HERE scenarios and traffic drive
 # (tools/here-standin/, docs/verification.md). LabTraffic needs -Xmx512m: OsmAnd's plain
 # search from the lab position to Boston Common runs out of its memory guard (a third of
-# the heap) at 256 MB, as the app's would without its large heap.
+# the heap) at 256 MB, as the app's would without its large heap. RouteReplay.java is
+# compiled but not run as well: it replays an exported route capture over an OBF_DIR
+# (docs/navigation.md, "Route capture").
 # See each test for scope; neither proves anything about ART or Android storage.
 set -eu
 classes=app/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes
@@ -307,7 +358,9 @@ java -cp "$out:$classes:$stdlib" DashboardTripTest
 java -cp "$out:$classes:$stdlib" DashboardFlexTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
+java -cp "$out:$classes:$stdlib" RouteCaptureTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoutePlannerTest "${OBF_DIR:-}"
+java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoadAheadTest "${OBF_DIR:-}"
 java -cp "$out:$classes:$stdlib" AdaptiveZoomTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$vtm:$osmand" RouteOptionsTest "${OBF_DIR:-}"
 java -Xmx256m -cp "$out:$classes:$stdlib:$vtm:$osmand" RoutePreviewTest "${OBF_DIR:-}"

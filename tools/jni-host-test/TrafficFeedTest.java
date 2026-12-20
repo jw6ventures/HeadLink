@@ -522,8 +522,8 @@ public final class TrafficFeedTest {
                 "a search at 90 km/h and one at 137 km/h get the same points, weights and all");
         // The alternatives search: every request it makes carries them.
         PreviewRequest trip = new PreviewRequest(1L, 32.71, -96.80, 33.0, -96.80, null, options, route, feed.nogos());
-        check(trip.alternative(1).getNogos().equals(nogos) && trip.through(32.8, -96.79).getNogos().equals(nogos)
-                && trip.alternative(0).getNogos().equals(nogos), "the router's alternatives and every via route get them too");
+        check(trip.best().getNogos().equals(nogos) && trip.through(32.8, -96.79).getNogos().equals(nogos),
+                "the way round and every via route get them too");
         check(feed.getDisplay().getRouteShaped() == route.getTrafficShaped(), "the display credits HERE for a route traffic shaped");
         Route shaped = route.withNogos(nogos.size(), false);
         feed.onRoute(shaped);
@@ -896,8 +896,8 @@ public final class TrafficFeedTest {
         check(feed.getDisplay().getOffer() == null, "a bubbles-off look that finds no way round takes it down");
 
         // Fix 3: stopping a look terminates its running search at once, and every search it
-        // starts after that as its handle arrives, inside one engine request too: alternative
-        // 1 is two OsmAnd searches, and a stop between them ends the second before it runs.
+        // starts after that as its handle arrives, inside one engine request too: here a route
+        // through a point is two searches, and a stop between them ends the second before it runs.
         PreviewRequest trip = new PreviewRequest(1L, look.ahead.getLatitudes()[0], look.ahead.getLongitudes()[0], toLat, toLon, null,
                 new RouteOptions(), look.ahead, feed.nogos());
         StagedEngine nested = new StagedEngine(List.of(round, better));
@@ -1259,9 +1259,10 @@ public final class TrafficFeedTest {
     }
 
     /**
-     * An engine searching as OsmAnd does: request alternative k is k + 1 searches, each
-     * handing out its own handle first, and a terminated handle ends the request. Answers
-     * [answers] in turn, the last again once they run out.
+     * An engine searching as OsmAnd can: a request through a via point is two searches here
+     * (OsmAnd's own may add a check, closures or tracks), others one, each handing out its
+     * own handle first, and a terminated handle ends the request. Answers [answers] in turn,
+     * the last again once they run out.
      */
     private static final class StagedEngine implements RouteEngine {
         final List<Route> answers;
@@ -1280,7 +1281,8 @@ public final class TrafficFeedTest {
         @Override
         public Route compute(RouteRequest request, long maxRunningMs, Function1<? super SearchHandle, Unit> started) throws RoutingException {
             computes++;
-            for (int s = 0; s <= request.getAlternative(); s++) {
+            int count = request.getViaLat() != null ? 2 : 1;
+            for (int s = 0; s < count; s++) {
                 if (s > 0 && betweenSearches != null) betweenSearches.run();
                 boolean[] terminated = {false};
                 handles.add(terminated);

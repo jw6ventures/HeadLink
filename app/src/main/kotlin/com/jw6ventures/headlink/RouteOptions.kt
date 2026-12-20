@@ -15,12 +15,16 @@ import kotlin.math.roundToInt
  * (docs/navigation.md, "Route preferences"). Going round towns and allowing tracks have no
  * counterpart in the profile, and [OsmAndRouter] applies them itself.
  *
+ * **Tolls that must pay.** With tolls allowed, [tollSavingPercent] asks a route on a toll
+ * road to be that much faster than the best toll-free one, as [OsmAndRouter] weighs the
+ * two ([tollFactor]); otherwise the toll-free one is taken.
+ *
  * **Time.** The router drives no faster than [topSpeedKmh] anywhere a road has no lower
  * limit. [etaPercent] then scales every time the route carries, for whatever the speed
  * model still gets wrong, and [learnPace] lets the drive itself correct the time still to
  * go ([PaceTracker]).
  */
-data class RouteOptions(
+data class RouteOptions @JvmOverloads constructor(
     val avoidHighways: Boolean = false,
     val avoidTolls: Boolean = false,
     val avoidUnpaved: Boolean = false,
@@ -43,26 +47,52 @@ data class RouteOptions(
     val learnPace: Boolean = true,
     /** Look for other routes now and then while driving and draw them on the projected map ([LiveAlternatives]). */
     val showAlternatives: Boolean = true,
+    /**
+     * How much faster, percent, a route on a toll road must be than the best toll-free route
+     * to be taken: one of [TOLL_SAVING_PERCENTS], 0 for any saving at all. Ignored while
+     * [avoidTolls] is on. Last in the list so the positional constructor older callers use
+     * still means what it did.
+     */
+    val tollSavingPercent: Int = 0,
 ) {
     /** This value with a speed or percentage no list offers any more put back to its default. */
     fun repaired(): RouteOptions = copy(
         topSpeedKmh = topSpeedKmh.takeIf { it in TOP_SPEEDS_KMH } ?: DEFAULT_TOP_SPEED_KMH,
         etaPercent = etaPercent.takeIf { it in ETA_PERCENTS } ?: 0,
+        tollSavingPercent = tollSavingPercent.takeIf { it in TOLL_SAVING_PERCENTS } ?: 0,
     )
 
     /** The factor [etaPercent] puts on every time. */
     val timeFactor: Double get() = 1.0 + etaPercent / 100.0
 
-    /** Whether going from this to [other] can change the route itself, not just its times' display. */
+    /**
+     * The factor on the search cost ([Route.searchCost]) of a route that drives a toll road,
+     * 1 when none: 100 / (100 − [tollSavingPercent]). A toll route weighed so beats a
+     * toll-free one only when its own cost is at most (100 − p)% of the toll-free cost,
+     * which is "at least p% faster". 1 with [avoidTolls] on: the car profile prices toll
+     * roads itself then.
+     */
+    val tollFactor: Double get() = if (avoidTolls || tollSavingPercent == 0) 1.0 else 100.0 / (100 - tollSavingPercent)
+
+    /**
+     * Whether going from this to [other] can change the route itself, not just its times'
+     * display. The toll saving counts only while tolls are not avoided: with [avoidTolls]
+     * on both sides it is kept for later, and changes nothing now.
+     */
     fun routeDiffers(other: RouteOptions): Boolean =
-        copy(learnPace = other.learnPace, showAlternatives = other.showAlternatives) != other
+        copy(
+            learnPace = other.learnPace,
+            showAlternatives = other.showAlternatives,
+            tollSavingPercent = if (avoidTolls && other.avoidTolls) other.tollSavingPercent else tollSavingPercent,
+        ) != other
 
     /** One line for the report: choices only, nothing about any place. */
     fun report(): String =
         "routing_avoid_highways=$avoidHighways routing_avoid_tolls=$avoidTolls " +
             "routing_avoid_unpaved=$avoidUnpaved routing_bypass_towns=$bypassTowns " +
             "routing_allow_tracks=$allowTracks routing_top_speed_kmh=$topSpeedKmh " +
-            "routing_eta_percent=$etaPercent routing_learn_pace=$learnPace routing_show_alternatives=$showAlternatives"
+            "routing_eta_percent=$etaPercent routing_learn_pace=$learnPace routing_show_alternatives=$showAlternatives " +
+            "routing_toll_saving_percent=$tollSavingPercent"
 
     companion object {
         /**
@@ -81,6 +111,9 @@ data class RouteOptions(
 
         val ETA_PERCENTS = listOf(-15, -10, -5, 0, 5, 10, 15, 20, 30)
 
+        /** Up to half: a toll road that must save more than that is all but avoided, which Avoid toll roads already does. */
+        val TOLL_SAVING_PERCENTS = listOf(0, 5, 10, 15, 20, 25, 30, 40, 50)
+
         /** [TOP_SPEEDS_KMH]' labels, in its order: mph first, as the dashboard's default unit is. */
         fun topSpeedLabel(kmh: Int): String =
             "${(kmh / KMH_PER_MPH).roundToInt()} mph · $kmh km/h"
@@ -91,6 +124,10 @@ data class RouteOptions(
             percent > 0 -> "+$percent% longer"
             else -> "${-percent}% shorter"
         }
+
+        /** [TOLL_SAVING_PERCENTS]' labels, in its order. */
+        fun tollSavingLabel(percent: Int): String =
+            if (percent == 0) "whenever faster" else "$percent% faster or more"
 
         private const val KMH_PER_MPH = 1.609344
     }

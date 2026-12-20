@@ -476,6 +476,12 @@ are described below.
   fails with `lost`, and nothing heard is kept.
 - **Focus.** Transient exclusive focus (`USAGE_ASSISTANT`) pauses the phone's media while
   listening, so music does not play into the car's microphone; it is abandoned afterwards.
+  The microphone test (Settings → Voice input) takes it itself; the assistant's capture
+  takes none of its own, since its listen already holds one from before the start tone to
+  after the stop tone ("Listening tones"). Each request has its own listener, so Android
+  keeps the two apart and giving one back never gives back the other. A refused grant is
+  noted (`voice mic: focus refused`) and listening goes on; one lost while the test
+  records is noted (`voice mic: focus lost`).
 - **Format.** 16 kHz mono 16-bit signed PCM in memory (`VoiceClip`), at most 30 s, the
   speech engine's own cap. The head unit's 16-bit PCM at any multiple of 16 kHz, mono or
   stereo, is converted to that; Ford sends 16 kHz mono.
@@ -485,8 +491,12 @@ are described below.
   -50 dBFS; 900 ms of quiet after speech ends the utterance, and no speech in 6 s ends
   with `no_speech`. A caller can end it early (`finished`) or cancel it (`cancelled`).
   These numbers are a first guess, to be tuned in the car.
-- **Busy and calls.** One capture at a time (`busy`). None during a ringing or connected
-  call (`in_call`): the head unit's microphone belongs to it.
+- **Busy and calls.** One capture at a time (`busy`, `MicSlot`). The assistant reserves
+  the microphone before its listen's focus and start tone and keeps it until its stop
+  tone has played, so a microphone test started meanwhile says "Already listening.", and
+  a listen while the test records fails as busy without taking focus or playing a tone.
+  None during a ringing or connected call (`in_call`): the head unit's microphone belongs
+  to it.
 - **Report.** `[voice_mic]` holds whether Voice input is on (`voice_input_enabled`), the
   capture count, each outcome's count, the last and slowest press-to-first-audio time in
   ms (`mic_open_ms_last`, `mic_open_ms_max`), the total time heard and the lab clips
@@ -695,7 +705,7 @@ does nothing (`part_off`); turning Voice input itself off ends a conversation at
 
 `VoiceDialog` decides every turn; `VoiceAssistant` does what the turn says: speak it,
 show the panel, then listen, search, act or end. The first turn says nothing: the panel
-opens with "What can I do?" and the assistant listens for a command.
+opens with "What can I do?", the start tone plays, and the assistant listens for a command.
 
 - **Commands** (`VoiceCommands.parse`). Leading fillers ("hey", "okay", "can you") and a
   trailing "please" are stripped, then the words are read in this order: cancel or a media
@@ -765,10 +775,66 @@ and the same `SpeechRules` queue as everything else:
 - a turn prompt is never cut off: `Speaker.assistant` waits for one being said, then
   speaks. A turn prompt due while the assistant speaks cuts it off as it would anything;
 - listening also waits, up to 10 s, for a turn prompt to finish (`Speaker.speakingGuidance`),
-  so the microphone does not hear the car's own voice.
+  so the microphone does not hear the car's own voice: before the start tone, and again
+  after it, since a prompt may begin while it plays (`MicOpening`). The 10 s run from the
+  first wait, not afresh after the tone.
 
 The report's speech section carries `assistant_requests`, `assistant_started` and the
 outcomes on a line of their own.
+
+### Listening tones
+
+Every listen is bracketed by two short tones, so the driver knows when to speak and when
+the assistant has stopped hearing without looking at the screen (`ListenTones.kt`):
+
+- **Start**: two rising notes (660 Hz, then 990 Hz) just before the microphone opens.
+  **Stop**: the same notes falling, as soon as it closes, whether the utterance ended,
+  a press or Done ended it, nothing was heard, or the microphone failed. A cancel (Cancel
+  on the panel, focus lost, Voice input turned off, the projection ending) is silent.
+- **Ordering.** The microphone opens only after the start tone has played out and a
+  further 250 ms (`ListenToneRules.ECHO_MS`) for Bluetooth's delay, so the car's
+  microphone does not hear the tone as speech. Played out is the track's own report that
+  its last frame was played (its playback marker), not a time since it was started, so a
+  slow start delays the microphone rather than cutting the tone short; a tone that never
+  reports it is taken as played 1 s after its length (`ListenToneRules.PLAYED_LIMIT_MS`).
+  What was heard goes on (to the recognizer or the next sentence) once the stop tone has
+  played, so the assistant's voice never talks over it; the panel says "One moment…" as
+  the microphone closes, not after the tone.
+- **Stopped before the microphone opens.** A press or Done during the start tone, or
+  while the microphone waits on a turn prompt after it, means it never opens: the stop
+  tone plays and the turn goes on as though nothing was heard (`voice: stopped before the
+  microphone opened` in the event log).
+- **Sound.** 90 ms notes, 30 ms apart, faded in and out over 8 ms, at 0.3 of full scale,
+  after `SpeechQueue.LEAD_IN_MS` (300 ms) of silence so a Bluetooth link waking from idle
+  does not clip them. Played as `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`, the stream turn
+  prompts use, so they follow the same volume.
+- **The truck-only rule.** Only to an A2DP output: the track is held to it
+  (`setPreferredDevice`, which failing fails the tone) and kept silent until the platform
+  reports it actually routed there, since a preferred device is only a preference. A tone
+  routed anywhere else, Bluetooth going mid-tone included, is stopped at once (`voice tone
+  off bluetooth`). With no A2DP output, during a call, over a turn prompt, or without the
+  listen's focus (refused, or lost and not yet regained) a tone is skipped (`voice tone
+  start skipped`, `voice tone stop skipped`) and listening goes on. The lab's
+  `lab_speech_bluetooth` passes the gate as it does for
+  speech, and plays without waiting for a route.
+- **Focus.** `ListenTones` takes transient exclusive focus before the start tone and gives
+  it back after the stop tone, and is its only holder for the listen: the capture between
+  takes none, since a second grant would take it from the listen and hand it back only as
+  the stop tone was due. So music neither masks the start tone, plays into the
+  microphone, nor returns before the stop tone. The request has its own listener
+  (`ListenFocus`): lost to a turn prompt, a call or another app, for good or for a while,
+  a tone playing ends at once (`voice focus lost`) and the next is skipped until focus is
+  regained, as it is when a turn prompt is done. Refused (`voice focus refused`), both
+  tones are skipped and listening goes on without focus.
+- **Speech warm-up.** As each listen begins, `Speaker.warmUp` has the engine render
+  "Okay." to an unlinked temporary file that is closed unplayed, so an engine that has
+  unloaded its voice or dropped its server connection is ready when the answer is said.
+  Nothing reaches the speakers, so the microphone cannot hear it. It is skipped while
+  anything is being said or rendered (the engine is warm then), before the engine is
+  ready, and with no A2DP output; `speech engine warm-up` in the event log marks one.
+
+The figures are a first guess, not yet tuned on the truck: whether 250 ms covers SYNC's
+Bluetooth delay and echo, and whether the tones are loud enough over road noise.
 
 ### Report and privacy
 

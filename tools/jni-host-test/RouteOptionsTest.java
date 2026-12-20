@@ -7,8 +7,9 @@
 //
 // With a directory of OsmAnd maps as the first argument (OBF_DIR) it also routes for real
 // with OsmAndRouter: with Us_texas_austin_northamerica.obf a toll road the default route
-// takes and Avoid toll roads leaves, and that a route's switches reach the router every
-// time, not just the first time a configuration is built.
+// takes and Avoid toll roads leaves, kept or left by the toll saving asked for, and that a
+// route's switches reach the router every time, not just the first time a configuration
+// is built.
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ import com.jw6ventures.headlink.RouteOptions;
 import com.jw6ventures.headlink.RoutePlanner;
 import com.jw6ventures.headlink.RouteRequest;
 import com.jw6ventures.headlink.SavedSettings;
+import com.jw6ventures.headlink.TollCheck;
 
 public final class RouteOptionsTest {
     private static int passed;
@@ -33,6 +35,7 @@ public final class RouteOptionsTest {
         onlyRouteChangesRecompute();
         theLabelsReadInBothUnits();
         theTimeAdjustmentScalesEveryTime();
+        aTollRouteMustSaveTheTimeAskedFor();
         theOptionsAreStoredWhole();
         paceIsLearnedOnlyWhileMovingOnTheRoute();
         aParkedFixWanderingIsNotDriving();
@@ -54,6 +57,7 @@ public final class RouteOptionsTest {
             OsmAndRouter router = new OsmAndRouter(() -> maps);
             try {
                 avoidTollsLeavesSh130(router);
+                sh130MustSaveTheTimeAskedFor(router);
                 switchesReachTheRouterEveryTime(router, 30.4394, -97.6200, 30.0600, -97.7000);
             } finally {
                 router.close();
@@ -74,14 +78,16 @@ public final class RouteOptionsTest {
                 && !d.getAllowTracks(), "no road is avoided or added by default");
         check(d.getTopSpeedKmh() == 121, "top speed 75 mph");
         check(d.getEtaPercent() == 0 && d.getTimeFactor() == 1.0, "times as estimated");
+        check(d.getTollSavingPercent() == 0 && d.getTollFactor() == 1.0, "a toll road is taken whenever it is faster");
         check(d.getLearnPace(), "learn my pace on");
         check(RouteOptions.Companion.getTOP_SPEEDS_KMH().contains(90), "the profile's own 90 km/h is still offered");
         check(new SavedSettings().getRouting().equals(d), "a first launch saves the model's defaults");
     }
 
     private static void anOptionNoLongerOfferedIsRepaired() {
-        RouteOptions odd = options(true, false, false, false, false, 200, 7, false).repaired();
-        check(odd.getTopSpeedKmh() == 121 && odd.getEtaPercent() == 0, "an unknown speed or percentage reads as the default");
+        RouteOptions odd = new RouteOptions(true, false, false, false, false, 200, 7, false, true, 33).repaired();
+        check(odd.getTopSpeedKmh() == 121 && odd.getEtaPercent() == 0 && odd.getTollSavingPercent() == 0,
+                "an unknown speed or percentage reads as the default");
         check(odd.getAvoidHighways() && !odd.getLearnPace(), "and the rest is kept");
     }
 
@@ -91,9 +97,15 @@ public final class RouteOptionsTest {
         check(d.routeDiffers(options(false, true, false, false, false, 121, 0, true)), "a road switch recomputes");
         check(d.routeDiffers(options(false, false, false, false, false, 105, 0, true)), "a top speed recomputes");
         check(d.routeDiffers(options(false, false, false, false, false, 121, 10, true)), "a time adjustment recomputes");
+        check(d.routeDiffers(new RouteOptions(false, false, false, false, false, 121, 0, true, true, 20)), "a toll saving recomputes");
         check(!d.routeDiffers(d), "the same options recompute nothing");
         check(!d.routeDiffers(new RouteOptions(false, false, false, false, false, 121, 0, true, false)),
                 "nor does hiding the map's alternatives");
+        RouteOptions avoiding = new RouteOptions(false, true, false, false, false, 121, 0, true, true, 0);
+        RouteOptions avoidingSaving = new RouteOptions(false, true, false, false, false, 121, 0, true, true, 20);
+        check(!avoiding.routeDiffers(avoidingSaving), "a toll saving while tolls are avoided recomputes nothing");
+        check(avoidingSaving.routeDiffers(new RouteOptions(false, false, false, false, false, 121, 0, true, true, 20)),
+                "and turning avoidance off with it set recomputes");
         check(d.getShowAlternatives(), "the map's alternatives are on by default");
     }
 
@@ -106,6 +118,9 @@ public final class RouteOptionsTest {
         check("as estimated".equals(RouteOptions.Companion.etaLabel(0)) && "+10% longer".equals(RouteOptions.Companion.etaLabel(10))
                 && "5% shorter".equals(RouteOptions.Companion.etaLabel(-5)), "percentages read as words");
         check(RouteOptions.Companion.getETA_PERCENTS().contains(0), "as estimated is offered");
+        check("whenever faster".equals(RouteOptions.Companion.tollSavingLabel(0))
+                && "20% faster or more".equals(RouteOptions.Companion.tollSavingLabel(20)), "toll savings read as words");
+        check(RouteOptions.Companion.getTOLL_SAVING_PERCENTS().get(0) == 0, "any saving is offered first");
     }
 
     private static void theTimeAdjustmentScalesEveryTime() {
@@ -123,18 +138,50 @@ public final class RouteOptionsTest {
                 "and nothing else changes");
     }
 
+    /**
+     * A toll route's search cost is put up by 100 / (100 - p), so it beats a toll-free route
+     * only when it costs at most (100 - p)% of it: 48 min against 60 at 20%, not 49.
+     */
+    private static void aTollRouteMustSaveTheTimeAskedFor() {
+        RouteOptions twenty = new RouteOptions(false, false, false, false, false, 121, 0, true, true, 20);
+        check(twenty.getTollFactor() == 1.25, "20% is a factor of 1.25: " + twenty.getTollFactor());
+        check(48 * 60 * twenty.getTollFactor() <= 60 * 60 && 49 * 60 * twenty.getTollFactor() > 60 * 60,
+                "48 min of tolls weighs no more than 60 min free; 49 min weighs more");
+        check(new RouteOptions(false, false, false, false, false, 121, 0, true, true, 50).getTollFactor() == 2.0, "50% is twice");
+        check(new RouteOptions(false, true, false, false, false, 121, 0, true, true, 50).getTollFactor() == 1.0,
+                "with toll roads avoided the profile prices them, and the saving adds nothing");
+        Route route = new Route(new double[] {0, 0}, new double[] {0, 0.001}, 111, 100, new int[0], new int[0], new int[0],
+                new float[] {0f, 100f});
+        TollCheck kept = new TollCheck(TollCheck.Kind.KEPT, 20, 21.53);
+        Route weighed = route.withTollCheck(kept, 1.25);
+        check(weighed.getSearchCost() == 125.0 && weighed.getSeconds() == 100 && weighed.getPointSeconds()[1] == 100f,
+                "the factor goes on the search cost alone, never on the times shown");
+        check(weighed.getTollCheck() == kept && weighed.withTimeScale(1.1).getTollCheck() == kept
+                && weighed.withNogos(3, false).getTollCheck() == kept, "and the route keeps what the check did");
+        check(route.getTollCheck() == null, "a route no check ran on says so");
+        check("toll road saves 21.5%, asked 20%; toll road kept".equals(kept.toString()) && !kept.getAvoided(),
+                "the note gives the saving to one decimal: " + kept);
+        TollCheck avoided = new TollCheck(TollCheck.Kind.AVOIDED, 25, 21.53);
+        check("toll road saves 21.5%, asked 25%; toll-free route taken".equals(avoided.toString()) && avoided.getAvoided(),
+                "a toll-free route taken says so: " + avoided);
+        check("toll-free search failed; toll road kept".equals(new TollCheck(TollCheck.Kind.FAILED, 25, null).toString()),
+                "with nothing to compare, no saving is given");
+    }
+
     private static void theOptionsAreStoredWhole() {
-        RouteOptions changed = options(true, true, true, true, true, 105, -10, false);
+        RouteOptions changed = new RouteOptions(true, true, true, true, true, 105, -10, false, true, 25);
         Map<String, Object> form = SavedSettings.Companion.fromStored(java.util.Map.of(
                 "route_avoid_highways", true, "route_avoid_tolls", true, "route_avoid_unpaved", true,
                 "route_bypass_towns", true, "route_allow_tracks", true, "route_top_speed_kmh", 105,
-                "route_eta_percent", -10, "route_learn_pace", false, "route_show_alternatives", true)).toStored();
+                "route_eta_percent", -10, "route_learn_pace", false, "route_show_alternatives", true,
+                "route_toll_saving_percent", 25)).toStored();
         SavedSettings back = SavedSettings.Companion.fromStored(form);
         check(back.getRouting().equals(changed), "every routing key read and written: " + back.getRouting());
-        check(Integer.valueOf(105).equals(form.get("route_top_speed_kmh")) && Integer.valueOf(-10).equals(form.get("route_eta_percent")),
-                "speed and percentage stored as numbers, not list positions");
+        check(Integer.valueOf(105).equals(form.get("route_top_speed_kmh")) && Integer.valueOf(-10).equals(form.get("route_eta_percent"))
+                && Integer.valueOf(25).equals(form.get("route_toll_saving_percent")),
+                "speed and percentages stored as numbers, not list positions");
         SavedSettings odd = SavedSettings.Companion.fromStored(java.util.Map.of(
-                "route_top_speed_kmh", 300, "route_eta_percent", "ten", "route_avoid_tolls", "yes"));
+                "route_top_speed_kmh", 300, "route_eta_percent", "ten", "route_avoid_tolls", "yes", "route_toll_saving_percent", 33));
         check(odd.getRouting().equals(new RouteOptions()), "unknown or mistyped routing values read as the defaults");
         check(back.withVoiceGuidance(false).getRouting().equals(changed), "a voice toggle press leaves the routing options alone");
     }
@@ -390,6 +437,59 @@ public final class RouteOptionsTest {
         check(Math.abs(later.getSeconds() - plain.getSeconds() * 1.2) <= 1, "+20% is 20% on the same route");
         System.out.println("route-options-test: sh130 default_s=" + plain.getSeconds() + " no_tolls_s=" + noTolls.getSeconds()
                 + " at_56mph_s=" + slow.getSeconds());
+    }
+
+    /**
+     * Pflugerville to Mustang Ridge with toll roads made to save time. SH 130 saves some
+     * share of the toll-free route's cost: asked for less than that, the route keeps to it
+     * and is weighed at the factor; asked for more, it is Avoid toll roads' own route. With
+     * Avoid toll roads on the saving changes nothing.
+     */
+    private static void sh130MustSaveTheTimeAskedFor(OsmAndRouter router) throws Exception {
+        Route plain = route(router, 30.4394, -97.6200, 30.0600, -97.7000, new RouteOptions());
+        Route noTolls = route(router, 30.4394, -97.6200, 30.0600, -97.7000, options(false, true, false, false, false, 121, 0, true));
+        double savedPercent = 100 * (1 - plain.getSearchCost() / noTolls.getSearchCost());
+        int below = 0;
+        int above = 0;
+        for (int p : RouteOptions.Companion.getTOLL_SAVING_PERCENTS()) {
+            if (p > 0 && p < savedPercent - 1) below = p;
+            if (above == 0 && p > savedPercent + 1) above = p;
+        }
+        check(above > 0, "SH 130 saves less than the most a toll road can be asked to: " + savedPercent + "%");
+        if (below > 0) {
+            Route kept = route(router, 30.4394, -97.6200, 30.0600, -97.7000, tollSaving(false, below));
+            check(kept.getSeconds() == plain.getSeconds() && kept.getDistanceM() == plain.getDistanceM(),
+                    "asked to save " + below + "%, SH 130 still does: " + kept.getSeconds() + " s against " + plain.getSeconds() + " s");
+            check(Math.abs(kept.getSearchCost() - plain.getSearchCost() * 100.0 / (100 - below)) < 1e-6 * plain.getSearchCost(),
+                    "and is weighed at the factor: " + kept.getSearchCost());
+            check(kept.getTollCheck() != null && kept.getTollCheck().getKind() == TollCheck.Kind.KEPT
+                    && kept.getTollCheck().getAskedPercent() == below
+                    && Math.abs(kept.getTollCheck().getSavedPercent() - savedPercent) < 1e-6,
+                    "and says the toll road was kept, saving what it saves: " + kept.getTollCheck());
+        }
+        Route left = route(router, 30.4394, -97.6200, 30.0600, -97.7000, tollSaving(false, above));
+        check(left.getSeconds() == noTolls.getSeconds() && left.getDistanceM() == noTolls.getDistanceM() && maxLongitude(left) < -97.60,
+                "asked to save " + above + "%, the route leaves SH 130 as Avoid toll roads does: " + left.getSeconds() + " s against "
+                        + noTolls.getSeconds() + " s, east to " + maxLongitude(left));
+        check(left.getSearchCost() == noTolls.getSearchCost(), "and is weighed as that route is, with no toll price on it");
+        check(left.getTollCheck() != null && left.getTollCheck().getAvoided() && left.getTollCheck().getAskedPercent() == above
+                && Math.abs(left.getTollCheck().getSavedPercent() - savedPercent) < 1e-6,
+                "and says the toll-free route was taken: " + left.getTollCheck());
+        Route avoided = avoided(router);
+        check(avoided.getSeconds() == noTolls.getSeconds() && avoided.getSearchCost() == noTolls.getSearchCost(),
+                "with Avoid toll roads on, the saving changes nothing");
+        check(plain.getTollCheck() == null && avoided.getTollCheck() == null, "with no saving asked, or tolls avoided, no check runs");
+        System.out.println("route-options-test: sh130 toll check at " + above + "%: " + left.getTollCheck());
+        System.out.println("route-options-test: sh130 saves " + Math.round(savedPercent * 10) / 10.0 + "% of the toll-free cost; kept at "
+                + below + "%, left at " + above + "%");
+    }
+
+    private static RouteOptions tollSaving(boolean avoidTolls, int percent) {
+        return new RouteOptions(false, avoidTolls, false, false, false, 121, 0, true, true, percent);
+    }
+
+    private static Route avoided(OsmAndRouter router) throws Exception {
+        return route(router, 30.4394, -97.6200, 30.0600, -97.7000, tollSaving(true, 50));
     }
 
     /**

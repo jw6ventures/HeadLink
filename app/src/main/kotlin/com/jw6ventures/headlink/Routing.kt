@@ -56,6 +56,24 @@ object Routing {
     var closuresOpened = 0
         private set
 
+    /**
+     * Re-routes whose guard searched the road ahead ([RoadAhead]), and those where that
+     * route was weighed less ([Route.searchCost]) and taken instead.
+     */
+    var aheadSearched = 0
+        private set
+    var aheadTaken = 0
+        private set
+
+    /**
+     * Routes on a toll road that were checked against a toll-free one because toll roads
+     * must save time ([TollCheck]), and those where the toll-free route was taken instead.
+     */
+    var tollChecked = 0
+        private set
+    var tollAvoided = 0
+        private set
+
     /** Where the last request started: `vehicle`, `phone`, `typed` or `lab`. */
     var start = "-"
         private set
@@ -159,7 +177,9 @@ object Routing {
         tripRequest = trip
         inventory = ObfLibrary.generation
         val app = context.applicationContext
-        pending = planner.request(request) { result -> main.post { finished(app, result) } }
+        // The re-route guard (RoadAhead) only for leaving the route: round a closure the
+        // road ahead is the closed one, and a first route has no road it is already on.
+        pending = planner.request(request, ahead = from == REROUTE) { result -> main.post { finished(app, result) } }
         SessionController.note("route requested from $from (request $pending)")
     }
 
@@ -195,6 +215,24 @@ object Routing {
                     ObfLibrary.hold(MAPS_HOLDER, false)
                 }
             }
+
+            override fun majorRoadNear(lat: Double, lon: Double): DoubleArray? {
+                ObfLibrary.hold(MAPS_HOLDER, true)
+                try {
+                    return router.majorRoadNear(lat, lon)
+                } finally {
+                    ObfLibrary.hold(MAPS_HOLDER, false)
+                }
+            }
+
+            override fun roadAhead(lat: Double, lon: Double, bearing: Double, metres: Double): DoubleArray? {
+                ObfLibrary.hold(MAPS_HOLDER, true)
+                try {
+                    return router.roadAhead(lat, lon, bearing, metres)
+                } finally {
+                    ObfLibrary.hold(MAPS_HOLDER, false)
+                }
+            }
         }
         return RoutePlanner(
             router = { engine },
@@ -215,6 +253,18 @@ object Routing {
         pending = 0
         val route = result.route
         val request = lastRequest
+        // Diagnostics → Route capture: its own file, never this report ([RouteCapture]).
+        // Every answer, failures and retries included.
+        RouteCapture.record(AppSettings.load(app).routeCapture, tripRequest, System.currentTimeMillis(), origin, start, request, result)
+            ?.let { RouteCapture.save(app.filesDir, it) }
+        result.ahead?.let { ahead ->
+            if (ahead.searched) aheadSearched++
+            if (ahead.kind == RoadAhead.Kind.FASTER) aheadTaken++
+        }
+        result.route?.tollCheck?.let { check ->
+            tollChecked++
+            if (check.avoided) tollAvoided++
+        }
         val refused = OsmAndRouter.coverage(result.error) || result.error in EXPLAINED
         refusal = if (refused && request != null) request to result.error!! else null
         refusalTrip = refused && tripRequest
@@ -254,7 +304,8 @@ object Routing {
             result.route?.let { route ->
                 "route computed in ${result.computeMs} ms on ${result.thread}: ${route.distanceM} m, " +
                     "${route.seconds} s, ${route.points} points, ${route.maneuverIndices.size} maneuvers" +
-                    traffic(route)
+                    traffic(route) + (result.ahead?.let { "; re-route guard: $it" } ?: "") +
+                    (route.tollCheck?.let { "; toll check: $it" } ?: "")
             } ?: "route failed after ${result.computeMs} ms on ${result.thread}: ${result.error}",
         )
     }
@@ -419,7 +470,9 @@ object Routing {
             "routing_requests=$requests routing_origin=$origin routing_start=$start " +
                 "routing_pending=${pending != 0L} routing_superseded=$superseded " +
                 "routing_alternatives_chosen=$alternativesChosen routing_restored=${NavigationStore.restored} " +
-                "routing_traffic_routes=$trafficRoutes routing_closures_opened=$closuresOpened",
+                "routing_traffic_routes=$trafficRoutes routing_closures_opened=$closuresOpened " +
+                "routing_road_ahead_searched=$aheadSearched routing_road_ahead_taken=$aheadTaken " +
+                "routing_toll_checked=$tollChecked routing_toll_avoided=$tollAvoided",
         )
         appendLine(options?.report() ?: "routing_options=-")
         append(Navigation.report())
@@ -443,7 +496,9 @@ object Routing {
                     "routing_points=${route.points} routing_maneuvers=${route.maneuverIndices.size} " +
                     "routing_roundabout_exits=${route.exitNumbers.count { it != 0 }} " +
                 "routing_top_speed_used_kmh=${route.topSpeedKmh} routing_traffic_points=${route.nogoCount} " +
-                "routing_through_closure=${route.closuresOpened}",
+                "routing_through_closure=${route.closuresOpened} " +
+                "routing_toll_check=${route.tollCheck?.kind?.name?.lowercase() ?: "-"} " +
+                "routing_toll_saved_percent=${route.tollCheck?.savedPercentShown ?: "-"}",
             )
             // How many stretches the map named, never which names: a road name says where.
             appendLine("routing_named_roads=${route.roadNames.count { it != null }}/${route.roadStarts.size}")

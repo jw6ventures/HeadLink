@@ -287,6 +287,7 @@ object Speaker {
         if (queue.end(now())) abandonFocus()
         stopCached()
         guidanceAudio.update(emptyList())
+        guidanceAudio.cancelRender()
         tts?.let {
             it.stop()
             it.shutdown()
@@ -365,6 +366,18 @@ object Speaker {
         val engine = tts ?: return
         val context = appContext ?: return
         guidanceAudio.prefetch(engine, context)
+    }
+
+    /**
+     * The voice assistant started listening: a short silent render, so an engine gone idle
+     * (its voice unloaded, its server connection closed) is ready by the time the answer is
+     * said. Only while nothing is being said or rendered, and only where it could be heard.
+     */
+    fun warmUp() {
+        if (!ready || sampleOwnsEngine || queue.speaking != null || !bluetooth()) return
+        val engine = tts ?: return
+        val context = appContext ?: return
+        if (guidanceAudio.warm(engine, context)) SessionController.note("speech engine warm-up")
     }
 
     /**

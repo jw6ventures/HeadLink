@@ -105,7 +105,7 @@ public final class LabTraffic {
                 closed.add(new Nogo(p[0], p[1], TrafficNogos.RADIUS_M, null));
             }
             try {
-                Route round = router.compute(new RouteRequest(START_LAT, START_LON, DEST_LAT, DEST_LON, null, options, 0, null, null, closed),
+                Route round = router.compute(new RouteRequest(START_LAT, START_LON, DEST_LAT, DEST_LON, null, options, null, null, closed),
                         RoutePlanner.MAX_RUNNING_MS, e -> Unit.INSTANCE);
                 int extra = round.getSeconds() - route.getSeconds();
                 say("queue at %.0f m: way round +%d s%s", m, extra, round.getClosuresOpened() ? ", through the closure" : "");
@@ -180,7 +180,7 @@ public final class LabTraffic {
         RouteTraffic tB = TrafficMatch.INSTANCE.match(route, fB, iB);
         if (tB.closureAhead(0.0) == null) throw new IllegalStateException("B's closure does not match the route");
         List<Nogo> nB = TrafficNogos.INSTANCE.forRoute(fB, iB, tB, TrafficNogos.MAX_NOGOS).getNogos();
-        Route round = router.compute(new RouteRequest(START_LAT, START_LON, DEST_LAT, DEST_LON, null, options, 0, null, null, nB),
+        Route round = router.compute(new RouteRequest(START_LAT, START_LON, DEST_LAT, DEST_LON, null, options, null, null, nB),
                 RoutePlanner.MAX_RUNNING_MS, e -> Unit.INSTANCE);
         double[] closed = at(route, along, (CLOSED_FROM_M + CLOSED_TO_M) / 2.0);
         say("B: closure run %.0f-%.0f m, %d nogos (%d hard); round it %d m, %d s, opened %b, %.0f m from the closed road",

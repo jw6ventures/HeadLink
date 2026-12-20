@@ -44,6 +44,7 @@ import android.widget.Toast
 import java.io.IOException
 import java.time.ZoneId
 import java.util.Date
+import java.util.concurrent.ExecutionException
 
 /**
  * User-initiated connection: profile, stop stage, TLS profile, and certificate-trial
@@ -113,6 +114,7 @@ class ConnectionActivity : Activity() {
     private lateinit var resumeInPlaceCheck: CheckBox
     private lateinit var congestionRestartCheck: CheckBox
     private lateinit var wirelessKeepAwakeCheck: CheckBox
+    private lateinit var routeCaptureCheck: CheckBox
     private lateinit var waitForFocusCheck: CheckBox
     private lateinit var keyframeSpinner: Spinner
     private lateinit var setupFieldSpinner: Spinner
@@ -165,6 +167,7 @@ class ConnectionActivity : Activity() {
     // Maps & routing → Route preferences (docs/navigation.md, "Route preferences").
     private lateinit var avoidHighwaysCheck: CompoundButton
     private lateinit var avoidTollsCheck: CompoundButton
+    private lateinit var tollSavingSpinner: Spinner
     private lateinit var avoidUnpavedCheck: CompoundButton
     private lateinit var bypassTownsCheck: CompoundButton
     private lateinit var allowTracksCheck: CompoundButton
@@ -1091,6 +1094,7 @@ class ConnectionActivity : Activity() {
     private fun exportReport(requestCode: Int) {
         val name = when (requestCode) {
             REQUEST_EXPORT_SAVED -> "headlink-saved-reports.txt"
+            REQUEST_EXPORT_CAPTURE -> "headlink-route-capture.txt"
             else -> SessionController.attempt?.let(ReportPersistence::reportName) ?: "headlink-report.txt"
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -1100,7 +1104,8 @@ class ConnectionActivity : Activity() {
         try {
             startActivityForResult(intent, requestCode)
         } catch (e: RuntimeException) {
-            Toast.makeText(this, getString(R.string.export_failed, e.toString()), Toast.LENGTH_LONG).show()
+            val failed = if (requestCode == REQUEST_EXPORT_CAPTURE) R.string.capture_export_failed else R.string.export_failed
+            Toast.makeText(this, getString(failed, e.toString()), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1147,9 +1152,19 @@ class ConnectionActivity : Activity() {
         val text: () -> String = when (requestCode) {
             REQUEST_EXPORT -> SessionReport.compose(this, usb, filter).let { report -> { report } }
             REQUEST_EXPORT_SAVED -> ReportPersistence.store?.let { store -> { store.flush(); store.exportAll() } } ?: return
+            // Diagnostics → Route capture: places, so its own file, never part of a report.
+            // Asked for here, behind every save and delete already asked; waited for on the
+            // export thread.
+            REQUEST_EXPORT_CAPTURE -> RouteCapture.export(filesDir).let { capture ->
+                { try { capture.get() } catch (e: ExecutionException) { throw e.cause ?: e } }
+            }
             else -> return
         }
-        Thread({ writeExport(uri, text) }, "report-export").start()
+        // Route capture holds places, so it says so, never "Report exported".
+        val capture = requestCode == REQUEST_EXPORT_CAPTURE
+        val done = if (capture) R.string.capture_export_done else R.string.export_done
+        val failed = if (capture) R.string.capture_export_failed else R.string.export_failed
+        Thread({ writeExport(uri, text, done, failed) }, "report-export").start()
     }
 
     /**
@@ -1443,16 +1458,17 @@ class ConnectionActivity : Activity() {
         render()
     }
 
-    private fun writeExport(uri: Uri, text: () -> String) {
+    /** Writes [text] to [uri] and toasts [done], or [failed] with the error. */
+    private fun writeExport(uri: Uri, text: () -> String, done: Int, failed: Int) {
         val message =
             try {
                 val bytes = text().toByteArray(Charsets.UTF_8)
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                     ?: throw IOException("no output stream")
-                getString(R.string.export_done)
+                getString(done)
             } catch (e: Exception) {
                 // I/O, provider, or saved-report flush failures all end the export.
-                getString(R.string.export_failed, e.toString())
+                getString(failed, e.toString())
             }
         main.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     }
@@ -2701,6 +2717,7 @@ class ConnectionActivity : Activity() {
         resumeInPlaceCheck = CheckBox(this).apply { setText(R.string.resume_in_place_label) }
         congestionRestartCheck = CheckBox(this).apply { setText(R.string.congestion_restart_label) }
         wirelessKeepAwakeCheck = CheckBox(this).apply { setText(R.string.wireless_keep_awake_label) }
+        routeCaptureCheck = CheckBox(this).apply { setText(R.string.route_capture_label) }
         waitForFocusCheck = CheckBox(this).apply { setText(R.string.wait_for_focus_label) }
         keyframeSpinner = spinner(SessionSettings.KEYFRAME_SECONDS.map { "$it s" })
         setupFieldSpinner = spinner(SessionSettings.SETUP_FIELDS)
@@ -2789,6 +2806,7 @@ class ConnectionActivity : Activity() {
         // times are shown. In RouteOptions' list orders, which is how the rows read them.
         avoidHighwaysCheck = switch(R.string.route_avoid_highways)
         avoidTollsCheck = switch(R.string.route_avoid_tolls)
+        tollSavingSpinner = spinner(RouteOptions.TOLL_SAVING_PERCENTS.map(RouteOptions::tollSavingLabel))
         avoidUnpavedCheck = switch(R.string.route_avoid_unpaved)
         bypassTownsCheck = switch(R.string.route_bypass_towns)
         allowTracksCheck = switch(R.string.route_allow_tracks)
@@ -2918,6 +2936,17 @@ class ConnectionActivity : Activity() {
         }
         val exportButton = button(R.string.export) { exportReport(REQUEST_EXPORT) }
         val exportSavedButton = button(R.string.export_saved) { exportReport(REQUEST_EXPORT_SAVED) }
+        val exportCaptureButton = button(R.string.route_capture_export) { exportReport(REQUEST_EXPORT_CAPTURE) }
+        val deleteCaptureButton = button(R.string.route_capture_delete) {
+            val deleted = RouteCapture.delete(filesDir)
+            // Said only once done: the delete waits behind any write asked before it.
+            Thread({
+                val done = try { deleted.get() } catch (e: ExecutionException) { false }
+                main.post {
+                    Toast.makeText(this, if (done) R.string.route_capture_deleted else R.string.route_capture_delete_failed, Toast.LENGTH_LONG).show()
+                }
+            }, "route-capture-delete").start()
+        }
         loadSaved()
 
         // Home: what someone who is not debugging sees.
@@ -3003,6 +3032,7 @@ class ConnectionActivity : Activity() {
                 ui.caption().apply { setText(R.string.route_prefs_caption) },
                 ui.withHelp(avoidHighwaysCheck, R.string.route_avoid_highways, R.string.route_avoid_highways_help),
                 ui.withHelp(avoidTollsCheck, R.string.route_avoid_tolls, R.string.route_avoid_tolls_help),
+                ui.labelled(R.string.route_toll_saving_label, R.string.route_toll_saving_help, tollSavingSpinner),
                 ui.withHelp(avoidUnpavedCheck, R.string.route_avoid_unpaved, R.string.route_avoid_unpaved_help),
                 ui.withHelp(bypassTownsCheck, R.string.route_bypass_towns, R.string.route_bypass_towns_help),
                 ui.withHelp(allowTracksCheck, R.string.route_allow_tracks, R.string.route_allow_tracks_help),
@@ -3181,7 +3211,12 @@ class ConnectionActivity : Activity() {
                 ui.labelled(R.string.video_preference_label, R.string.video_preference_help, videoPreferenceSpinner, stacked = true),
                 ui.labelled(R.string.encoder_fps_label, R.string.encoder_fps_help, encoderFpsSpinner, stacked = true),
             ),
-            ui.card(ui.title(R.string.route_title), routeDetailText),
+            ui.card(
+                ui.title(R.string.route_title),
+                routeDetailText,
+                ui.withHelp(routeCaptureCheck, R.string.route_capture_label, R.string.route_capture_help),
+                ui.row(exportCaptureButton, deleteCaptureButton),
+            ),
             ui.card(ui.title(R.string.diagnostics_reports), savedText, ui.row(exportButton, exportSavedButton), projectionText),
             ui.card(
                 ui.title(R.string.wireless_probe_title),
@@ -3261,6 +3296,7 @@ class ConnectionActivity : Activity() {
         resumeInPlaceCheck.isChecked = saved.resumeInPlace
         congestionRestartCheck.isChecked = saved.congestionRestart
         wirelessKeepAwakeCheck.isChecked = saved.wirelessKeepAwake
+        routeCaptureCheck.isChecked = saved.routeCapture
         waitForFocusCheck.isChecked = saved.waitForFocus
         keyframeSpinner.setSelection(SessionSettings.KEYFRAME_SECONDS.indexOf(saved.keyframeSeconds))
         setupFieldSpinner.setSelection(SessionSettings.SETUP_FIELDS.indexOf(saved.setupField))
@@ -3306,6 +3342,7 @@ class ConnectionActivity : Activity() {
         voiceArrivalCheck.isChecked = saved.voice.announceArrival
         avoidHighwaysCheck.isChecked = saved.routing.avoidHighways
         avoidTollsCheck.isChecked = saved.routing.avoidTolls
+        tollSavingSpinner.setSelection(RouteOptions.TOLL_SAVING_PERCENTS.indexOf(saved.routing.tollSavingPercent))
         avoidUnpavedCheck.isChecked = saved.routing.avoidUnpaved
         bypassTownsCheck.isChecked = saved.routing.bypassTowns
         allowTracksCheck.isChecked = saved.routing.allowTracks
@@ -3340,6 +3377,7 @@ class ConnectionActivity : Activity() {
         resumeInPlaceCheck.saves { s, on -> s.copy(resumeInPlace = on) }
         congestionRestartCheck.saves { s, on -> s.copy(congestionRestart = on) }
         wirelessKeepAwakeCheck.saves { s, on -> s.copy(wirelessKeepAwake = on) }
+        routeCaptureCheck.saves { s, on -> s.copy(routeCapture = on) }
         waitForFocusCheck.saves { s, on -> s.copy(waitForFocus = on) }
         keyframeSpinner.saves { s, i -> s.copy(keyframeSeconds = SessionSettings.KEYFRAME_SECONDS[i]) }
         setupFieldSpinner.saves { s, i -> s.copy(setupField = SessionSettings.SETUP_FIELDS[i]) }
@@ -3439,6 +3477,7 @@ class ConnectionActivity : Activity() {
         }
         avoidHighwaysCheck.savesRouting { r, on -> r.copy(avoidHighways = on) }
         avoidTollsCheck.savesRouting { r, on -> r.copy(avoidTolls = on) }
+        tollSavingSpinner.savesRouting { r, i -> r.copy(tollSavingPercent = RouteOptions.TOLL_SAVING_PERCENTS[i]) }
         avoidUnpavedCheck.savesRouting { r, on -> r.copy(avoidUnpaved = on) }
         bypassTownsCheck.savesRouting { r, on -> r.copy(bypassTowns = on) }
         allowTracksCheck.savesRouting { r, on -> r.copy(allowTracks = on) }
@@ -3542,6 +3581,7 @@ class ConnectionActivity : Activity() {
         private const val REQUEST_SPEECH_MODEL = 16
         private const val REQUEST_CONTACTS_SMS = 17
         private const val REQUEST_CONTACTS_PHONE = 18
+        private const val REQUEST_EXPORT_CAPTURE = 19
         /** This screen's hold on OsmAnd's open maps ([ObfLibrary.hold]). */
         private const val MAPS_HOLDER = "screen"
 

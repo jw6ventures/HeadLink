@@ -13,12 +13,12 @@ import net.osmand.router.RouteResultPreparation
 import net.osmand.router.RoutePlannerFrontEnd
 import net.osmand.router.RouteSegmentResult
 import net.osmand.router.RoutingConfiguration
+import net.osmand.router.RoutingContext
 import net.osmand.router.TurnType
 import net.osmand.util.MapUtils
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.util.BitSet
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -42,9 +42,9 @@ import kotlin.math.sqrt
  * **Search.** With nothing to steer round, the maps' precomputed highway hierarchy (HH)
  * does the long-distance work, which is what lets a phone route across a state in seconds;
  * OsmAnd falls back to its plain search where a map has no HH section. Anything that
- * prices roads per request (live traffic, towns to go round, the roads an earlier
- * alternative used) is invisible to HH's precomputed shortcuts, so such a request uses the
- * plain search, which asks [RequestRouter] about every road and step it takes.
+ * prices roads per request (live traffic, towns to go round) is invisible to HH's
+ * precomputed shortcuts, so such a request uses the plain search, which asks
+ * [RequestRouter] about every road and step it takes.
  *
  * **Tracks** ([RouteOptions.allowTracks]). OsmAnd's car profile routes over tracks and
  * unclassified-yet `highway=road`; HeadLink's switch refuses them unless allowed
@@ -71,9 +71,19 @@ import kotlin.math.sqrt
  * the car profile charges 300 s for setting off the other way, so a re-route does not
  * begin by turning back.
  *
- * **Alternatives** ([RouteRequest.alternative]): alternative *k* is searched with every
- * road the routes before it used costing its time over again, so it looks for a different
- * corridor.
+ * **Tolls that must pay** ([RouteOptions.tollSavingPercent]). With tolls allowed and a saving
+ * asked for, a route that drives a toll road ([drivesToll]) is weighed at its search cost
+ * times [RouteOptions.tollFactor], and the same request is searched again with toll roads and
+ * toll booths refused outright ([RequestRouter.Rules.refuseTolls]); the toll-free route is
+ * taken when it weighs less ([tollChecked]). Refused, not merely avoided: the car profile's
+ * own `avoid_toll` only lowers a toll road's priority to a tenth, which a short tolled
+ * shortcut survives, and the saving would then be judged against another toll route. A
+ * route that drives no toll road costs nothing more.
+ *
+ * **Points to steer by.** A via point that is no stop ([RouteRequest.viaStop], the re-route
+ * guard's) leaves the towns round it priced, and its route is refused ([LEGS_APART]) when
+ * OsmAnd's two legs, each searched on its own, do not meet at it: OsmAnd moves a leg's end
+ * to another road nearby when it cannot reach the point itself, a closure over it say.
  *
  * **Regions.** OsmAnd's regional maps meet only where their builder cut them, and some do
  * not meet at all without a third: a route between two maps that no road joins fails
@@ -119,7 +129,7 @@ class OsmAndRouter(
      */
     private class Expired : Exception()
 
-    /** A search's answer: the route, and OsmAnd's segments for [alternative] to price on the next one. */
+    /** A search's answer: the route, and OsmAnd's segments, which say what roads it drives. */
     private class Found(val route: Route, val segments: List<RouteSegmentResult>)
 
     private val open = LinkedHashMap<String, Open>()
@@ -132,8 +142,267 @@ class OsmAndRouter(
     override fun compute(request: RouteRequest, maxRunningMs: Long, started: (SearchHandle) -> Unit): Route {
         val readers = readers()
         uncovered(request, readers)?.let { throw RoutingException(it) }
-        if (request.alternative > 0) return alternative(request, readers, maxRunningMs, started)
-        return withTraffic(request, readers, maxRunningMs, started, used = null).route
+        val found = withTraffic(request, readers, maxRunningMs, false, started)
+        val factor = request.options.tollFactor
+        if (factor == 1.0 || !drivesToll(found.segments)) return found.route
+        return tollChecked(found, factor, request, readers, maxRunningMs, started)
+    }
+
+    /**
+     * [tolled], found for [request] and driving a toll road, against the same request with
+     * toll roads refused: the toll-free route when it weighs less than [tolled] does at
+     * [factor] times its search cost ([RouteOptions.tollFactor]); else [tolled], weighed at
+     * that. There is no toll-free route when the trip starts, stops or ends on a toll road
+     * ([tollAtPlaces]): the refused search would only begin or end on another road nearby. Nor
+     * when no road but a toll road joins its points, or the refused search could only reach
+     * them from well away ([displaced]). A toll-free route that had to open a closure never
+     * replaces one that keeps out of every closure, as with the re-route guard ([RoadAhead]).
+     * The toll-free search failing for any reason but the caller's stop keeps [tolled]. Either
+     * way the route says what was done ([Route.tollCheck]).
+     */
+    private fun tollChecked(
+        tolled: Found,
+        factor: Double,
+        request: RouteRequest,
+        readers: List<BinaryMapIndexReader>,
+        maxRunningMs: Long,
+        started: (SearchHandle) -> Unit,
+    ): Route {
+        val asked = request.options.tollSavingPercent
+        fun keep(kind: TollCheck.Kind, saved: Double? = null) = tolled.route.withTollCheck(TollCheck(kind, asked, saved), factor)
+        if (tollAtPlaces(tolled.segments, request)) return keep(TollCheck.Kind.NO_TOLL_FREE)
+        val tollFree = RouteRequest(
+            request.fromLat, request.fromLon, request.toLat, request.toLon, request.startBearing,
+            request.options.copy(avoidTolls = true), request.viaLat, request.viaLon, request.nogos, request.viaStop,
+        )
+        // A stop and a search out of time or memory both end as a stopped RoutingException;
+        // only the caller's stop ends the request.
+        val stopped = AtomicBoolean()
+        val free = try {
+            withTraffic(tollFree, readers, maxRunningMs, refuseTolls = true) { search ->
+                started(
+                    SearchHandle {
+                        stopped.set(true)
+                        search.terminate()
+                    },
+                )
+            }
+        } catch (e: RoutingException) {
+            if (stopped.get()) throw e
+            return keep(if (e.message in NO_WAY) TollCheck.Kind.NO_TOLL_FREE else TollCheck.Kind.FAILED)
+        } catch (e: RuntimeException) {
+            // An optional search, as the re-route guard's is: a map tile that will not read
+            // reaches here as OsmAnd's RuntimeException, and costs the check, not the route.
+            if (stopped.get()) throw RoutingException("routing stopped", true)
+            return keep(TollCheck.Kind.FAILED)
+        } catch (e: OutOfMemoryError) {
+            // The search's graph is garbage once this unwinds; the toll route is small.
+            if (stopped.get()) throw RoutingException("routing stopped", true)
+            return keep(TollCheck.Kind.FAILED)
+        }
+        val route = free.route
+        if (drivesToll(free.segments) ||
+            displaced(startDistance(route, request), startDistance(tolled.route, request)) ||
+            displaced(stopDistance(route, request), stopDistance(tolled.route, request)) ||
+            displaced(endDistance(route, request), endDistance(tolled.route, request))
+        ) {
+            return keep(TollCheck.Kind.NO_TOLL_FREE)
+        }
+        if (route.closuresOpened && !tolled.route.closuresOpened) return keep(TollCheck.Kind.CLOSED)
+        val saved = 100 * (1 - tolled.route.searchCost / route.searchCost)
+        return if (route.searchCost < tolled.route.searchCost * factor) {
+            route.withTollCheck(TollCheck(TollCheck.Kind.AVOIDED, asked, saved))
+        } else {
+            keep(TollCheck.Kind.KEPT, saved)
+        }
+    }
+
+    /** Whether [segments] drive a toll road anywhere ([tolled]). */
+    private fun drivesToll(segments: List<RouteSegmentResult>): Boolean = segments.any(::tolled)
+
+    /**
+     * Whether [segments], [request]'s route, start, end or pass its stop on a toll road
+     * ([tolled]): the segments either side of the point nearest the stop, where OsmAnd
+     * joined the two legs.
+     */
+    private fun tollAtPlaces(segments: List<RouteSegmentResult>, request: RouteRequest): Boolean {
+        if (tolled(segments.first()) || tolled(segments.last())) return true
+        val lat = request.viaLat ?: return false
+        val lon = request.viaLon!!
+        val x = MapUtils.get31TileNumberX(lon)
+        val y = MapUtils.get31TileNumberY(lat)
+        val leg = segments.indices.minBy { MapUtils.squareRootDist31(x, y, segments[it].endPointX, segments[it].endPointY) }
+        return tolled(segments[leg]) || (leg + 1 < segments.size && tolled(segments[leg + 1]))
+    }
+
+    /**
+     * Whether [segment] drives what the car profile's `avoid_toll` prices: a `toll=yes` road,
+     * or a `barrier=toll_booth` point. The same roads [RequestRouter.Rules.refuseTolls] refuses.
+     */
+    private fun tolled(segment: RouteSegmentResult): Boolean {
+        val road = segment.getObject()
+        val first = min(segment.startPointIndex, segment.endPointIndex)
+        val last = max(segment.startPointIndex, segment.endPointIndex)
+        return tollRoad(road) || (first..last).any { tollBooth(road, it) }
+    }
+
+    /**
+     * The nearest point of a motorway, trunk or primary road in the open maps, looked for
+     * in the routing tiles about 5 km across round the point and then about 9 km; null
+     * when neither holds one. A vertex of the road, which is near enough for a via point.
+     */
+    override fun majorRoadNear(lat: Double, lon: Double): DoubleArray? {
+        val context = tileContext() ?: return null
+        val x = MapUtils.get31TileNumberX(lon)
+        val y = MapUtils.get31TileNumberY(lat)
+        for (zoom in MAJOR_ROAD_ZOOMS) {
+            val roads = ArrayList<RouteDataObject>()
+            context.loadTileData(x, y, zoom, roads)
+            var nearest = Double.MAX_VALUE
+            var point: DoubleArray? = null
+            for (road in roads) {
+                if (road.highway !in MAJOR_ROADS) continue
+                for (i in 0 until road.pointsLength) {
+                    val metres = MapUtils.squareRootDist31(x, y, road.getPoint31XTile(i), road.getPoint31YTile(i))
+                    if (metres < nearest) {
+                        nearest = metres
+                        point = doubleArrayOf(MapUtils.get31LatitudeY(road.getPoint31YTile(i)), MapUtils.get31LongitudeX(road.getPoint31XTile(i)))
+                    }
+                }
+            }
+            if (point != null) return point
+        }
+        return null
+    }
+
+    /**
+     * Walks the major road under ([lat], [lon]) the way [bearing] points: the motorway,
+     * trunk or primary stretch within [AHEAD_SNAP_M] that may be driven within
+     * [AHEAD_TURN_DEG] of the bearing, then on from the end of each stretch onto the one
+     * that carries on straightest, preferring the same route number, then the same name,
+     * then the same class. Slip roads are not major roads, so a motorway is followed past
+     * its exits. Null when no such road is under the point, or the walk ends (the road
+     * ends, turns sharply, loops, or has come round more than [AHEAD_HEADING_DEG] from
+     * [bearing]) before half of [metres]; else the road's map point where it reaches
+     * [metres], or where it ended.
+     */
+    override fun roadAhead(lat: Double, lon: Double, bearing: Double, metres: Double): DoubleArray? {
+        val context = tileContext() ?: return null
+        var x = MapUtils.get31TileNumberX(lon)
+        var y = MapUtils.get31TileNumberY(lat)
+        val near = ArrayList<RouteDataObject>()
+        context.loadTileData(x, y, AHEAD_TILE_ZOOM, near)
+        var road: RouteDataObject? = null
+        var index = 0
+        var forward = true
+        var nearest = AHEAD_SNAP_M
+        var heading = bearing
+        for (candidate in near) {
+            if (candidate.highway !in MAJOR_ROADS) continue
+            // The car profile's own direction rules, oneway:motorcar and the rest, not the
+            // map's generic oneway tag alone: the walk may go only where a car may.
+            val oneway = context.router.isOneWay(candidate)
+            for (i in 0 until candidate.pointsLength - 1) {
+                val (aLat, aLon) = latLon(candidate, i)
+                val (bLat, bLon) = latLon(candidate, i + 1)
+                val off = MapUtils.getOrthogonalDistance(lat, lon, aLat, aLon, bLat, bLon)
+                if (off >= nearest) continue
+                val along = RouteFollower.bearing(aLat, aLon, bLat, bLon)
+                if (oneway >= 0 && turn(along, bearing) <= AHEAD_TURN_DEG) {
+                    road = candidate; index = i + 1; forward = true; nearest = off; heading = along
+                } else if (oneway <= 0 && turn(along + 180.0, bearing) <= AHEAD_TURN_DEG) {
+                    road = candidate; index = i; forward = false; nearest = off; heading = (along + 180.0) % 360.0
+                }
+            }
+        }
+        var current: RouteDataObject = road ?: return null
+        var walked = 0.0
+        val visited = HashSet<Long>()
+        // The way the road runs, from one of its own points to the next: the vehicle's own
+        // position, off the road by a metre or so, says nothing of it.
+        var onRoad = false
+        while (true) {
+            visited += current.id
+            var i = index
+            while (i in 0 until current.pointsLength) {
+                val px = current.getPoint31XTile(i)
+                val py = current.getPoint31YTile(i)
+                val step = MapUtils.squareRootDist31(x, y, px, py)
+                if (onRoad && step > 0.0) heading = RouteFollower.bearing(MapUtils.get31LatitudeY(y), MapUtils.get31LongitudeX(x), MapUtils.get31LatitudeY(py), MapUtils.get31LongitudeX(px))
+                // A route through a point where the road runs back against the vehicle's
+                // heading would have its second leg start that way, and OsmAnd charges a
+                // start against the heading as setting off backwards: the walk ends before.
+                if (turn(heading, bearing) > AHEAD_HEADING_DEG) {
+                    return if (walked >= metres / 2) doubleArrayOf(MapUtils.get31LatitudeY(y), MapUtils.get31LongitudeX(x)) else null
+                }
+                onRoad = true
+                walked += step
+                x = px
+                y = py
+                if (walked >= metres) return doubleArrayOf(MapUtils.get31LatitudeY(y), MapUtils.get31LongitudeX(x))
+                i += if (forward) 1 else -1
+            }
+            val next = continuation(context, current, x, y, heading, visited)
+            if (next == null) {
+                return if (walked >= metres / 2) doubleArrayOf(MapUtils.get31LatitudeY(y), MapUtils.get31LongitudeX(x)) else null
+            }
+            current = next.road
+            index = next.index
+            forward = next.forward
+        }
+    }
+
+    /** Where [roadAhead] carries on: [road] from point [index], driven [forward] or back. */
+    private class Onward(val road: RouteDataObject, val index: Int, val forward: Boolean, val rank: Int, val turn: Double)
+
+    /**
+     * The major road that carries on from [from]'s end at ([x], [y]), arriving on
+     * [heading]: one sharing that map point, not yet [visited], drivable away from it
+     * within [AHEAD_TURN_DEG] of [heading]. Ranked by the same route number, then the same
+     * name, then the same class, then the smaller turn.
+     */
+    private fun continuation(context: RoutingContext, from: RouteDataObject, x: Int, y: Int, heading: Double, visited: Set<Long>): Onward? {
+        val roads = ArrayList<RouteDataObject>()
+        context.loadTileData(x, y, AHEAD_TILE_ZOOM, roads)
+        val ref = from.getRef(null, false, true)?.takeIf { it.isNotBlank() }
+        val name = from.name?.takeIf { it.isNotBlank() }
+        var best: Onward? = null
+        for (road in roads) {
+            if (road.id in visited || road.highway !in MAJOR_ROADS) continue
+            val oneway = context.router.isOneWay(road)
+            val rank = when {
+                ref != null && road.getRef(null, false, true) == ref -> 0
+                name != null && road.name == name -> 1
+                road.highway == from.highway -> 2
+                else -> 3
+            }
+            for (k in 0 until road.pointsLength) {
+                if (road.getPoint31XTile(k) != x || road.getPoint31YTile(k) != y) continue
+                val (kLat, kLon) = latLon(road, k)
+                if (k + 1 < road.pointsLength && oneway >= 0) {
+                    val (nLat, nLon) = latLon(road, k + 1)
+                    val onward = Onward(road, k + 1, true, rank, turn(RouteFollower.bearing(kLat, kLon, nLat, nLon), heading))
+                    if (onward.turn <= AHEAD_TURN_DEG && better(onward, best)) best = onward
+                }
+                if (k > 0 && oneway <= 0) {
+                    val (nLat, nLon) = latLon(road, k - 1)
+                    val onward = Onward(road, k - 1, false, rank, turn(RouteFollower.bearing(kLat, kLon, nLat, nLon), heading))
+                    if (onward.turn <= AHEAD_TURN_DEG && better(onward, best)) best = onward
+                }
+            }
+        }
+        return best
+    }
+
+    private fun better(onward: Onward, than: Onward?): Boolean =
+        than == null || onward.rank < than.rank || (onward.rank == than.rank && onward.turn < than.turn)
+
+    /** A routing context to read the maps' road tiles with, or null when no map is open. */
+    private fun tileContext(): RoutingContext? {
+        val readers = readers()
+        if (readers.isEmpty()) return null
+        val config = builder().build(PROFILE, null, memoryLimits(), profileParameters(RouteOptions()))
+        return RoutePlannerFrontEnd().buildRoutingContext(config, null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL)
     }
 
     /**
@@ -216,13 +485,13 @@ class OsmAndRouter(
         request: RouteRequest,
         readers: List<BinaryMapIndexReader>,
         maxRunningMs: Long,
+        refuseTolls: Boolean,
         started: (SearchHandle) -> Unit,
-        used: UsedRoads?,
     ): Found {
         val nogos = request.nogos
         try {
-            val found = search(request, readers, nogos, used, maxRunningMs, started)
-            if (nogos.none { it.hard } || !cutOff(found.route, request, readers, used, maxRunningMs, started)) {
+            val found = search(request, readers, nogos, maxRunningMs, started, refuseTolls = refuseTolls)
+            if (nogos.none { it.hard } || !cutOff(found.route, request, readers, maxRunningMs, refuseTolls, started)) {
                 return Found(found.route.withNogos(nogos.size, false, closuresAtEnds(found.route, nogos)), found.segments)
             }
         } catch (e: RoutingException) {
@@ -231,7 +500,7 @@ class OsmAndRouter(
         val opened = nogos.map { nogo ->
             if (nogo.hard) nogo.copy(weight = TrafficCost.openedClosureWeight(nogo.radiusM)) else nogo
         }
-        val found = search(request, readers, opened, used, maxRunningMs, started)
+        val found = search(request, readers, opened, maxRunningMs, started, refuseTolls = refuseTolls)
         return Found(found.route.withNogos(opened.size, true), found.segments)
     }
 
@@ -251,15 +520,15 @@ class OsmAndRouter(
         route: Route,
         request: RouteRequest,
         readers: List<BinaryMapIndexReader>,
-        used: UsedRoads?,
         maxRunningMs: Long,
+        refuseTolls: Boolean,
         started: (SearchHandle) -> Unit,
     ): Boolean {
         val start = startDistance(route, request)
         val end = endDistance(route, request)
         if (start <= END_SNAP_M && end <= END_SNAP_M) return false
         val free = try {
-            search(request, readers, request.nogos.filter { !it.hard }, used, maxRunningMs, started, diagnostic = true).route
+            search(request, readers, request.nogos.filter { !it.hard }, maxRunningMs, started, diagnostic = true, refuseTolls = refuseTolls).route
         } catch (e: Expired) {
             return false
         } catch (e: RoutingException) {
@@ -290,34 +559,11 @@ class OsmAndRouter(
     }
 
     /**
-     * Alternative *k*: routes 0 to *k* in turn, each searched with the roads of
-     * the ones before it costing their time twice over ([UsedRoads]).
-     */
-    private fun alternative(
-        request: RouteRequest,
-        readers: List<BinaryMapIndexReader>,
-        maxRunningMs: Long,
-        started: (SearchHandle) -> Unit,
-    ): Route {
-        val used = UsedRoads()
-        var route: Route? = null
-        for (k in 0..request.alternative) {
-            val asked = RouteRequest(
-                request.fromLat, request.fromLon, request.toLat, request.toLon, request.startBearing, request.options,
-                0, request.viaLat, request.viaLon, request.nogos,
-            )
-            val found = withTraffic(asked, readers, maxRunningMs, started, used.takeIf { k > 0 })
-            used.add(found.segments)
-            route = found.route
-        }
-        return route!!
-    }
-
-    /**
-     * One route for [request] with [nogos] and [used] priced in. With nothing priced per
-     * request the highway hierarchy is tried first. It knows nothing of [RequestRouter]'s
-     * rules, so its route is kept only when it drives no road those rules refuse (tracks,
-     * unless allowed); else, and whenever anything is priced, the plain search, which asks
+     * One route for [request] with [nogos] priced in, and toll roads refused outright when
+     * [refuseTolls] ([tollChecked]). With nothing priced per request the highway hierarchy
+     * is tried first. It knows nothing of [RequestRouter]'s rules, so its route is kept only
+     * when it drives no road those rules refuse (tracks, unless allowed; toll roads, when
+     * refused); else, and whenever anything is priced, the plain search, which asks
      * [RequestRouter] about every road and step. A [diagnostic] search throws [Expired]
      * when it runs out of time.
      *
@@ -330,10 +576,10 @@ class OsmAndRouter(
         request: RouteRequest,
         readers: List<BinaryMapIndexReader>,
         nogos: List<Nogo>,
-        used: UsedRoads?,
         maxRunningMs: Long,
         started: (SearchHandle) -> Unit,
         diagnostic: Boolean = false,
+        refuseTolls: Boolean = false,
     ): Found {
         val options = request.options
         val townCircles = if (options.bypassTowns) townsAround(request, maxRunningMs, started, diagnostic) else emptyList()
@@ -342,13 +588,17 @@ class OsmAndRouter(
         val to = LatLon(request.toLat, request.toLon)
         val via = request.viaLat?.let { listOf(LatLon(it, request.viaLon!!)) }
         var withTracks: Found? = null
-        if (penalties == null && used == null && hierarchyCovers(readers, listOf(from) + via.orEmpty() + to)) {
+        if (penalties == null && hierarchyCovers(readers, listOf(from) + via.orEmpty() + to)) {
             val found = searchOnce(request, readers, from, to, via, null, maxRunningMs, started, diagnostic)
-            if (options.allowTracks || found.segments.none { it.getObject().highway in TRACKS }) return found
-            withTracks = found
+            // A route on a refused toll road is no reference for anything: searched again.
+            if (!refuseTolls || !drivesToll(found.segments)) {
+                if (options.allowTracks || found.segments.none { it.getObject().highway in TRACKS }) return found
+                withTracks = found
+            }
         }
+        val rules = RequestRouter.Rules(!options.allowTracks, refuseTolls, penalties)
         val found = try {
-            searchOnce(request, readers, from, to, via, RequestRouter.Rules(!options.allowTracks, penalties, used), maxRunningMs, started, diagnostic)
+            searchOnce(request, readers, from, to, via, rules, maxRunningMs, started, diagnostic)
         } catch (e: RoutingException) {
             if (options.allowTracks || e.stopped) throw e
             val refusal = when (e.message) {
@@ -357,11 +607,11 @@ class OsmAndRouter(
                 OSMAND_END_NOT_LOCATED -> DESTINATION_BY_TRACK
                 else -> throw e
             }
-            val reference = withTracks?.route ?: tracksAllowed(request, readers, from, to, via, penalties, used, maxRunningMs, started)
+            val reference = withTracks?.route ?: tracksAllowed(request, readers, from, to, via, rules, maxRunningMs, started)
             throw if (reference != null) RoutingException(refusal) else e
         }
         if (!options.allowTracks) {
-            trackOnlyEnd(found.route, withTracks?.route, request, readers, from, to, via, penalties, used, maxRunningMs, started)
+            trackOnlyEnd(found.route, withTracks?.route, request, readers, from, to, via, rules, maxRunningMs, started)
                 ?.let { throw RoutingException(it) }
         }
         return found
@@ -385,8 +635,7 @@ class OsmAndRouter(
         from: LatLon,
         to: LatLon,
         via: List<LatLon>?,
-        penalties: StepPenalty?,
-        used: UsedRoads?,
+        rules: RequestRouter.Rules,
         maxRunningMs: Long,
         started: (SearchHandle) -> Unit,
     ): String? {
@@ -394,7 +643,7 @@ class OsmAndRouter(
         val stop = stopDistance(refused, request)
         val end = endDistance(refused, request)
         if (start <= END_SNAP_M && stop <= END_SNAP_M && end <= END_SNAP_M) return null
-        val reference = withTracks ?: tracksAllowed(request, readers, from, to, via, penalties, used, maxRunningMs, started) ?: return null
+        val reference = withTracks ?: tracksAllowed(request, readers, from, to, via, rules, maxRunningMs, started) ?: return null
         return when {
             displaced(start, startDistance(reference, request)) -> START_BY_TRACK
             displaced(stop, stopDistance(reference, request)) -> STOP_BY_TRACK
@@ -404,9 +653,9 @@ class OsmAndRouter(
     }
 
     /**
-     * [request] searched plainly with tracks allowed, to judge a refusal of them by: a
-     * diagnostic, so null when it fails or runs out of time. The caller's stop still ends
-     * the request.
+     * [request] searched plainly with tracks allowed and [rules] otherwise as they are, to
+     * judge a refusal of tracks by: a diagnostic, so null when it fails or runs out of time.
+     * The caller's stop still ends the request.
      */
     private fun tracksAllowed(
         request: RouteRequest,
@@ -414,12 +663,12 @@ class OsmAndRouter(
         from: LatLon,
         to: LatLon,
         via: List<LatLon>?,
-        penalties: StepPenalty?,
-        used: UsedRoads?,
+        rules: RequestRouter.Rules,
         maxRunningMs: Long,
         started: (SearchHandle) -> Unit,
     ): Route? = try {
-        searchOnce(request, readers, from, to, via, RequestRouter.Rules(false, penalties, used), maxRunningMs, started, diagnostic = true).route
+        val allowed = RequestRouter.Rules(false, rules.refuseTolls, rules.penalties)
+        searchOnce(request, readers, from, to, via, allowed, maxRunningMs, started, diagnostic = true).route
     } catch (e: Expired) {
         null
     } catch (e: RoutingException) {
@@ -434,6 +683,8 @@ class OsmAndRouter(
      * is a [diagnostic]. OsmAnd's plain search throws InterruptedException for either, and
      * its hierarchy may return as though done, so both are told apart by the handle alone.
      * The time runs from before [started], so a handle's taker is timed with the search.
+     * A route through a point that is no stop ([RouteRequest.viaStop]) whose legs do not
+     * meet there is refused ([LEGS_APART]).
      */
     private fun searchOnce(
         request: RouteRequest,
@@ -457,8 +708,8 @@ class OsmAndRouter(
         }
         // COMPLEX: past 18 km OsmAnd first routes over the maps' base roads and then searches
         // the detail only within 3 km of that line. NORMAL searches every road out to the
-        // destination, and on the phone's 85 MB budget a 100 km plain search (traffic, an
-        // alternative, or a hierarchy that cannot help) ran out of memory: no route at all.
+        // destination, and on the phone's 85 MB budget a 100 km plain search (traffic, or a
+        // hierarchy that cannot help) ran out of memory: no route at all.
         val context = frontEnd.buildRoutingContext(config, null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.COMPLEX)
         context.leftSideNavigation = false
         val progress = RouteCalculationProgress()
@@ -505,7 +756,22 @@ class OsmAndRouter(
         }
         if (progress.isCancelled) cancelled()
         if (result == null || !result.isCorrect) throw RoutingException(result?.error?.let(::placeless) ?: "no route found")
-        return Found(toRoute(result.list, options, request), result.list)
+        if (request.viaLat != null && !request.viaStop && !joined(result.list)) throw RoutingException(LEGS_APART)
+        // The hierarchy's own whole cost: its result drops a one-step segment where two of
+        // its pieces meet, cost and all, so the segments' sum can fall short of it.
+        val hierarchyCost = (result as? HHRouteDataStructure.HHNetworkRouteRes)?.hhRoutingDetailed
+        return Found(toRoute(result.list, options, request, hierarchyCost), result.list)
+    }
+
+    /**
+     * Whether each of [segments] begins where the one before it ends, to within [JOIN_M].
+     * Within one leg OsmAnd's segments always do; where two legs meet they do only when
+     * both reached the point between them on the same road.
+     */
+    private fun joined(segments: List<RouteSegmentResult>): Boolean = (1 until segments.size).all { i ->
+        val before = segments[i - 1]
+        val after = segments[i]
+        MapUtils.squareRootDist31(before.endPointX, before.endPointY, after.startPointX, after.startPointY) <= JOIN_M
     }
 
     /**
@@ -516,6 +782,9 @@ class OsmAndRouter(
      * every street of it: Austin to Temple with the start's and the destination's cities
      * priced ran out of OsmAnd's 85 MB in 16 s; without them it took 1 s. Longitudes are
      * taken as offsets from the start's, so a trip or a town across 180° is boxed right.
+     * A via point that is no stop ([RouteRequest.viaStop]) counts for none of this: its
+     * route gets the very towns the same trip without it does, or the two could not be
+     * weighed against each other ([RoadAhead]).
      *
      * The open maps' list is read once per set of open maps, under a handle and the
      * request's time like a search, so a newer request need not wait for it; a list cut
@@ -535,8 +804,9 @@ class OsmAndRouter(
             towns = read
             townsFrom = ids
         }
-        val lats = listOfNotNull(request.fromLat, request.toLat, request.viaLat)
-        val offsets = listOfNotNull(request.fromLon, request.toLon, request.viaLon).map { wrapDegrees(it - request.fromLon) }
+        val stop = request.viaStop
+        val lats = listOfNotNull(request.fromLat, request.toLat, request.viaLat?.takeIf { stop })
+        val offsets = listOfNotNull(request.fromLon, request.toLon, request.viaLon?.takeIf { stop }).map { wrapDegrees(it - request.fromLon) }
         val dLat = TOWN_MARGIN_M / METRES_PER_DEGREE
         val dLon = dLat / max(cos(Math.toRadians(lats.maxOf { abs(it) })), 0.01)
         val south = lats.min() - dLat
@@ -611,6 +881,30 @@ class OsmAndRouter(
          */
         const val STOP_BY_TRACK = "stop reachable only by a track; Allow tracks is off"
 
+        /**
+         * A route through a point that is no stop ([RouteRequest.viaStop]) came back in two
+         * legs that do not meet at it ([joined]): OsmAnd moved one leg's end to another road,
+         * across a closure say. No route rather than one with a gap in it.
+         */
+        const val LEGS_APART = "route's legs do not meet at its point ahead"
+
+        /**
+         * How far apart two segments of a route may end and begin and still be joined,
+         * metres: OsmAnd places each leg's end on the road by its own projection, which
+         * agrees to well under a metre on one road, while the nearest other carriageway is
+         * tens of metres off.
+         */
+        private const val JOIN_M = 5.0
+
+        /** The failures that mean no route at all exists with toll roads refused ([tollChecked]). */
+        private val NO_WAY = setOf(NOT_CONNECTED, OSMAND_START_NOT_LOCATED, OSMAND_STOP_NOT_LOCATED, OSMAND_END_NOT_LOCATED)
+
+        /** Whether [road] is a toll road as the car profile's `avoid_toll` prices one: `toll=yes`. */
+        private fun tollRoad(road: RouteDataObject): Boolean = road.getValue("toll") == "yes"
+
+        /** Whether point [point] of [road] is a toll booth, as `avoid_toll` prices one. */
+        private fun tollBooth(road: RouteDataObject, point: Int): Boolean = road.getValue(point, "barrier") == "toll_booth"
+
         private const val METRES_PER_DEGREE = 111_320.0
 
         /**
@@ -638,6 +932,40 @@ class OsmAndRouter(
          * a road whose class nobody has mapped yet. OsmAnd's car profile routes over both.
          */
         private val TRACKS = setOf("track", "road")
+
+        /** The `highway` classes [majorRoadNear] moves a point onto. */
+        private val MAJOR_ROADS = setOf("motorway", "trunk", "primary")
+
+        /** The tile zooms [majorRoadNear] looks round a point at: about 5 km across, then 9. */
+        private val MAJOR_ROAD_ZOOMS = intArrayOf(14, 13)
+
+        /** The tile zoom [roadAhead] reads round each point: OsmAnd's own routing tiles, three by three (about 1.8 km). */
+        private const val AHEAD_TILE_ZOOM = 16
+
+        /** How far from a major road the vehicle may be and still be on it, for [roadAhead], metres. */
+        private const val AHEAD_SNAP_M = 30.0
+
+        /**
+         * The most the road may differ from the vehicle's heading, and turn from one
+         * stretch to the next, for [roadAhead], degrees: a carriageway the other way, or a
+         * branch off at a junction, differs by more.
+         */
+        private const val AHEAD_TURN_DEG = 45.0
+
+        /**
+         * The most the road may have come round from the vehicle's heading over the whole
+         * walk, for [roadAhead], degrees: OsmAnd charges a search leg that starts within 60°
+         * of straight back against the heading (120° or more) as setting off backwards,
+         * and the guard's second leg starts at the point ahead with the vehicle's heading.
+         */
+        private const val AHEAD_HEADING_DEG = 90.0
+
+        /** Point [i] of [road], [latitude, longitude]. */
+        private fun latLon(road: RouteDataObject, i: Int): Pair<Double, Double> =
+            MapUtils.get31LatitudeY(road.getPoint31YTile(i)) to MapUtils.get31LongitudeX(road.getPoint31XTile(i))
+
+        /** Degrees between two headings, 0..180. */
+        private fun turn(a: Double, b: Double): Double = abs(wrapDegrees(a - b))
 
         /**
          * How far past the box round a request's ends a town still counts for going round
@@ -764,10 +1092,11 @@ class OsmAndRouter(
          * [segments] as a [Route]: the geometry point by point, each point's time spread
          * along its segment by distance, a maneuver wherever OsmAnd put a turn after the
          * first segment, the road each stretch drives, and the exit sign at a junction that
-         * has one.
+         * has one. [hierarchyCost] is the highway hierarchy's whole cost of a route it found,
+         * else null: the segments' own costs are summed.
          */
         @JvmStatic
-        fun toRoute(segments: List<RouteSegmentResult>, options: RouteOptions, request: RouteRequest): Route {
+        fun toRoute(segments: List<RouteSegmentResult>, options: RouteOptions, request: RouteRequest, hierarchyCost: Double?): Route {
             val lats = ArrayList<Double>()
             val lons = ArrayList<Double>()
             val times = ArrayList<Float>()
@@ -852,6 +1181,10 @@ class OsmAndRouter(
             }
             if (lats.size < 2) throw RoutingException("no route found")
             val total = segments.sumOf { it.segmentTime.toDouble() }
+            // OsmAnd's own cost of each segment as its search weighed it (RequestRouter's
+            // prices, the profile's priorities and obstacles), where segmentTime is the
+            // plain time. Zero only for segments no search made.
+            val weighed = hierarchyCost ?: segments.sumOf { it.routingTime.toDouble() }
             val paceClasses = paceClasses(lats, lons, classes, junctions, attachedKnown)
             return Route(
                 lats.toDoubleArray(),
@@ -870,6 +1203,7 @@ class OsmAndRouter(
                 false,
                 if (signs.any { it != null }) signs.toTypedArray() else emptyArray(),
                 paceClasses,
+                searchCost = if (weighed > 0.0) weighed else total,
             ).withTimeScale(options.timeFactor)
         }
 
@@ -992,32 +1326,6 @@ class OsmAndRouter(
                 // Nothing to do: the file was only read.
             }
         }
-    }
-
-    /**
-     * The pieces of road earlier alternatives drove, each to cost its time again: every step
-     * between two neighbouring points of a road, either way: the links an earlier route
-     * used. Not whole roads: a motorway both routes start on would then be
-     * dearer for the alternative's every kilometre of it, including the ones only it drives.
-     */
-    private class UsedRoads {
-        /** Per road id, the lower point index of every step driven. */
-        private val steps = HashMap<Long, BitSet>()
-
-        fun add(segments: List<RouteSegmentResult>) {
-            for (segment in segments) {
-                val driven = steps.getOrPut(segment.getObject().id) { BitSet() }
-                val step = if (segment.startPointIndex <= segment.endPointIndex) 1 else -1
-                var point = segment.startPointIndex
-                while (point != segment.endPointIndex) {
-                    driven.set(min(point, point + step))
-                    point += step
-                }
-            }
-        }
-
-        /** Whether the step from [from] to the neighbouring [to] of road [id] was driven. */
-        fun drove(id: Long, from: Int, to: Int): Boolean = steps[id]?.get(min(from, to)) == true
     }
 
     /**
@@ -1222,37 +1530,32 @@ class OsmAndRouter(
     private class RequestRouter(base: GeneralRouter, private val rules: Rules) : GeneralRouter(base, base.parameterValues) {
         /**
          * [refuseTracks]: no [TRACKS] road at all, as BRouter's car profile had it unless
-         * tracks were allowed. [penalties]: traffic and towns, per step. [used]: the roads
-         * earlier alternatives drove, each step's time charged again.
+         * tracks were allowed. [refuseTolls]: no toll road ([tollRoad]) and no step through a
+         * toll booth ([tollBooth]), for the toll check's toll-free route. [penalties]:
+         * traffic and towns, per step.
          */
-        class Rules(val refuseTracks: Boolean, val penalties: StepPenalty?, val used: UsedRoads?) {
+        class Rules(val refuseTracks: Boolean, val refuseTolls: Boolean, val penalties: StepPenalty?) {
             /** Whether any rule applies, so the router is worth wrapping. */
-            val any: Boolean get() = refuseTracks || penalties != null || used != null
+            val any: Boolean get() = refuseTracks || refuseTolls || penalties != null
         }
 
         override fun acceptLine(way: RouteDataObject): Boolean =
-            super.acceptLine(way) && !(rules.refuseTracks && way.highway in TRACKS)
+            super.acceptLine(way) && !(rules.refuseTracks && way.highway in TRACKS) && !(rules.refuseTolls && tollRoad(way))
 
         override fun defineRoutingObstacle(road: RouteDataObject, point: Int, isBackwardDir: Boolean): Float {
             val own = super.defineRoutingObstacle(road, point, isBackwardDir)
-            if (own < 0 || (rules.penalties == null && rules.used == null)) return own
+            if (own < 0) return own
+            if (rules.refuseTolls && tollBooth(road, point)) return -1f
+            if (rules.penalties == null) return own
             val previous = if (isBackwardDir) point + 1 else point - 1
             if (previous < 0 || previous >= road.pointsLength) return own
             val x1 = road.getPoint31XTile(previous)
             val y1 = road.getPoint31YTile(previous)
             val x2 = road.getPoint31XTile(point)
             val y2 = road.getPoint31YTile(point)
-            var added = 0f
-            if (rules.penalties != null) {
-                val priced = rules.penalties.seconds(x1, y1, x2, y2)
-                if (priced < 0) return -1f
-                added += priced
-            }
-            if (rules.used != null && rules.used.drove(road.id, previous, point)) {
-                val speed = defineRoutingSpeed(road, !isBackwardDir) * defineSpeedPriority(road, !isBackwardDir)
-                if (speed > 0) added += (MapUtils.squareRootDist31(x1, y1, x2, y2) / min(speed, maxSpeed)).toFloat()
-            }
-            return own + added
+            val priced = rules.penalties.seconds(x1, y1, x2, y2)
+            if (priced < 0) return -1f
+            return own + priced
         }
     }
 }

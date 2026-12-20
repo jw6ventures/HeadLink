@@ -10,8 +10,9 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Prepared audio for just the current maneuver and its route announcements. Main thread only.
- * One speculative synthesis at a time, on the same voice as live speech. Never plays by itself.
+ * Prepared audio for just the current maneuver and its route announcements, and the silent
+ * warm-up render before the assistant speaks. Main thread only. One speculative synthesis
+ * at a time, on the same voice as live speech. Never plays by itself.
  */
 internal class GuidanceAudio {
     private class Clip {
@@ -24,6 +25,7 @@ internal class GuidanceAudio {
     private var upcoming = emptyList<VoicePrompt>()
     private val clips = HashMap<VoicePrompt, Clip>()
     private var rendering: Render? = null
+    private var warming: Pair<String, ParcelFileDescriptor>? = null
     private var nextId = 0L
 
     /** Releases stale clips and tells the caller whether to stop an obsolete synthesis. */
@@ -44,7 +46,7 @@ internal class GuidanceAudio {
     }
 
     fun prefetch(engine: TextToSpeech, context: Context) {
-        if (rendering != null) return
+        if (rendering != null || warming != null) return
         for (prompt in upcoming) {
             if (prompt in clips) continue
             // Failed requests stay marked until the prompt changes, not retried on every fix.
@@ -59,9 +61,28 @@ internal class GuidanceAudio {
         }
     }
 
+    /**
+     * Renders [WARM_TEXT] to an unlinked file and throws it away, so the engine has loaded
+     * its voice (or reached its server) before the assistant's next sentence. Skipped while
+     * any render is under way: the engine is busy, so already warm.
+     */
+    fun warm(engine: TextToSpeech, context: Context): Boolean {
+        if (rendering != null || warming != null) return false
+        val file = openAudio(context.cacheDir) ?: return false
+        val id = "warm-${++nextId}"
+        if (engine.synthesizeToFile(WARM_TEXT, Bundle.EMPTY, file, id) != TextToSpeech.SUCCESS) {
+            file.close()
+            return false
+        }
+        warming = id to file
+        return true
+    }
+
     /** Forgets a synthesis that is about to be flushed by foreground speech. */
     fun cancelRender(): Boolean {
-        val work = rendering ?: return false
+        val warm = warming?.also { it.second.close() }
+        warming = null
+        val work = rendering ?: return warm != null
         rendering = null
         clips.remove(work.prompt)
         work.file.close()
@@ -69,6 +90,11 @@ internal class GuidanceAudio {
     }
 
     fun rendered(id: String, end: SpeechEnd, attributes: AudioAttributes): Boolean {
+        warming?.takeIf { it.first == id }?.let { (_, file) ->
+            warming = null
+            file.close()
+            return true
+        }
         val work = rendering?.takeIf { it.id == id } ?: return false
         rendering = null
         work.file.use { file ->
@@ -123,5 +149,10 @@ internal class GuidanceAudio {
         }
     } catch (_: IOException) {
         null
+    }
+
+    private companion object {
+        /** Short, and a word the assistant says, so the voice's common sounds are loaded. */
+        const val WARM_TEXT = "Okay."
     }
 }

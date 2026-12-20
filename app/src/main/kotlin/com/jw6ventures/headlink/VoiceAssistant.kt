@@ -63,7 +63,36 @@ object VoiceAssistant {
 
     private var dialog: VoiceDialog? = null
     private var generation = 0
+
+    /** The listen's capture: reserved before its start tone, given back after its stop tone ([ListenOrder]). */
     private var capture: CarMic.Capture? = null
+
+    private val order = ListenOrder(
+        object : ListenOrder.Parts {
+            override fun reserveMic(): Boolean {
+                capture = CarMic.reserve()
+                return capture != null
+            }
+
+            override fun releaseMic() {
+                capture?.release()
+                capture = null
+            }
+
+            override fun startTone(then: () -> Unit) {
+                val app = appContext ?: return
+                Speaker.warmUp()
+                ListenTones.start(app, then)
+            }
+
+            override fun stopTone(then: () -> Unit) = ListenTones.stop(then)
+
+            override fun showStatus(text: String) = status(text)
+        },
+    )
+
+    /** The listen whose start tone, or a turn prompt after it, holds the microphone back ([MicOpening]); null once it opens. */
+    private var opening: MicOpening? = null
     private var phase = Phase.IDLE
     private var pendingListen: Next.Listen? = null
     private var shown: VoicePanelContent? = null
@@ -152,7 +181,7 @@ object VoiceAssistant {
                     }
                 }
             }
-            Phase.LISTENING -> capture?.finish()
+            Phase.LISTENING -> finishListening()
             // A question may be skipped to answer at once; a read-back or "Calling" may not.
             Phase.SPEAKING -> if (pendingListen != null && !speakingMustHear) Speaker.stopAssistant()
             Phase.ENDING -> {
@@ -196,7 +225,7 @@ object VoiceAssistant {
                     abandonCaptureAndSpeech()
                     apply(turn)
                 } else {
-                    capture?.finish()
+                    finishListening()
                 }
             }
             is VoicePanelAction.Row -> dialog.row(action.index)?.let { turn ->
@@ -245,7 +274,9 @@ object VoiceAssistant {
     private fun reset(cancelDialog: Boolean) {
         generation++
         capture?.cancel()
+        ListenTones.cancel()
         capture = null
+        opening = null
         Speaker.stopAssistant()
         speakingMustHear = false
         engineInUse?.cancel()
@@ -260,7 +291,9 @@ object VoiceAssistant {
     private fun abandonCaptureAndSpeech() {
         generation++
         capture?.cancel()
+        ListenTones.cancel()
         capture = null
+        opening = null
         Speaker.stopAssistant()
     }
 
@@ -353,19 +386,68 @@ object VoiceAssistant {
             main.postDelayed({ waitForGuidance(next, gen, deadline) }, GUIDANCE_RECHECK_MS)
             return
         }
-        listen(next)
+        listen(next, deadline)
     }
 
-    private fun listen(next: Next.Listen) {
-        val app = appContext ?: return
-        phase = Phase.LISTENING
-        status(VoiceSay.LISTENING_READY)
+    /**
+     * The start tone, then the microphone; once it closes, the stop tone, then what was
+     * heard. The tones tell the driver when to speak without looking ([ListenTones]). The
+     * speech engine is warmed meanwhile, so the answer is not held up by its cold start.
+     * A turn prompt that begins during the tone holds the microphone back until it ends
+     * or [deadline], the same wait as before the tone ([MicOpening]). The microphone is
+     * reserved first: with the Settings test recording, the listen fails as busy without
+     * focus or a tone ([ListenOrder]).
+     */
+    private fun listen(next: Next.Listen, deadline: Long) {
+        if (appContext == null) return
         val gen = generation
-        capture = CarMic.start(app, onListening = { if (gen == generation) status(VoiceSay.LISTENING) }) { result ->
-            if (gen != generation) return@start
-            capture = null
-            heard(result, next, gen)
+        val opening = MicOpening(deadline)
+        phase = Phase.LISTENING
+        // Before the tone: it may be skipped, and the microphone opened, at once.
+        this.opening = opening
+        if (!order.start { openMic(next, opening, gen) }) {
+            this.opening = null
+            heard(MicResult.Failed(MicFailure.BUSY, null), next, gen)
         }
+    }
+
+    /**
+     * After the start tone: the microphone, once no turn prompt is being said. The capture
+     * takes no focus of its own; the listen's is [ListenTones]'.
+     */
+    private fun openMic(next: Next.Listen, opening: MicOpening, gen: Int) {
+        if (gen != generation) return
+        when (opening.next(SystemClock.elapsedRealtime(), Speaker.speakingGuidance)) {
+            MicOpening.Step.NEVER -> return
+            MicOpening.Step.WAIT -> {
+                main.postDelayed({ openMic(next, opening, gen) }, GUIDANCE_RECHECK_MS)
+                return
+            }
+            MicOpening.Step.OPEN -> this.opening = null
+        }
+        val app = appContext ?: return
+        val capture = capture ?: return
+        CarMic.start(app, capture, holdFocus = false, onListening = { if (gen == generation) status(VoiceSay.LISTENING) }) { result ->
+            if (gen != generation) return@start
+            order.closed { if (gen == generation) heard(result, next, gen) }
+        }
+    }
+
+    /**
+     * A press or Done while listening: an open microphone keeps what it heard. Before it
+     * opened (the start tone, or a turn prompt after it) it never opens: the stop tone,
+     * and the turn goes on as though nothing was said.
+     */
+    private fun finishListening() {
+        val opening = opening
+        if (opening == null || !opening.stop()) {
+            capture?.finish()
+            return
+        }
+        this.opening = null
+        SessionController.note("voice: stopped before the microphone opened")
+        val gen = generation
+        order.closed { if (gen == generation) dialog?.let { apply(it.silence()) } }
     }
 
     private fun heard(result: MicResult, next: Next.Listen, gen: Int) {
@@ -382,7 +464,6 @@ object VoiceAssistant {
                     return
                 }
                 phase = Phase.WORKING
-                status(VoiceSay.WORKING)
                 val prompt = VoiceListenPrompt.build(next.kind, next.extra, ContactMatch.names(contacts))
                 val samples = result.clip.samples
                 offMain {

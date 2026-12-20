@@ -19,7 +19,10 @@ class LiveAlternative(
      * a bubble and the offer never disagree about which is quicker.
      */
     val deltaSeconds: Int,
-    /** Where the bubble goes: a little way into the stretch it does not share with the followed route. */
+    /**
+     * Where the bubble goes: a little way into the stretch it does not share with the followed
+     * route, nor with any other alternative shown with it ([apart]).
+     */
     val labelLat: Double,
     val labelLon: Double,
     /** The last point it shares with the followed route before leaving it. */
@@ -46,14 +49,51 @@ class LiveAlternative(
          */
         @JvmOverloads
         fun of(id: Long, ahead: Route, alternative: Route, extraSeconds: Int = 0): LiveAlternative? {
-            val own = own(ahead, alternative)
+            val own = own(listOf(ahead), alternative)
             if (own.isEmpty()) return null
             val delta = alternative.seconds - ahead.seconds + extraSeconds
             if (!worthShowing(delta, ahead.seconds)) return null
             val split = (own.first() - 1).coerceAtLeast(0)
-            // Near the turn that takes it, not the middle of it: at street zoom the middle of
-            // a Boston alternative was 5 to 6 km off the pane, and a bubble is wanted most as
-            // the vehicle comes up to where it would turn. [LABEL_M] into its own stretch.
+            val label = labelIndex(alternative, own)
+            return LiveAlternative(
+                id, alternative, delta,
+                alternative.latitudes[label], alternative.longitudes[label],
+                alternative.latitudes[split], alternative.longitudes[split],
+            )
+        }
+
+        /**
+         * [made], the alternatives of one look against [ahead], each bubble moved [LABEL_M]
+         * into the stretch that is its own alone: not [ahead]'s nor any other's of [made].
+         * Two ways off at the same exit that part 300 m on had their bubbles at one point,
+         * one drawn over the other, and the one beneath took no tap at any zoom. Each split
+         * stays where it leaves [ahead]. One with no road apart from the others keeps its
+         * place: the others have moved off it.
+         */
+        fun apart(made: List<LiveAlternative>, ahead: Route): List<LiveAlternative> {
+            if (made.size < 2) return made
+            return made.map { alternative ->
+                val others = ArrayList<Route>(made.size)
+                others += ahead
+                for (other in made) if (other !== alternative) others += other.route
+                val own = own(others, alternative.route)
+                if (own.isEmpty()) return@map alternative
+                val label = labelIndex(alternative.route, own)
+                LiveAlternative(
+                    alternative.id, alternative.route, alternative.deltaSeconds,
+                    alternative.route.latitudes[label], alternative.route.longitudes[label],
+                    alternative.splitLat, alternative.splitLon,
+                )
+            }
+        }
+
+        /**
+         * Where on [alternative] its bubble goes, given [own], its points that are its own:
+         * near the turn that takes it, not the middle of it. At street zoom the middle of a
+         * Boston alternative was 5 to 6 km off the pane, and a bubble is wanted most as the
+         * vehicle comes up to where it would turn. [LABEL_M] into its own stretch.
+         */
+        private fun labelIndex(alternative: Route, own: List<Int>): Int {
             val ownSet = own.toHashSet()
             var label = own.first()
             var metres = 0.0
@@ -63,15 +103,11 @@ class LiveAlternative(
                 )
                 label++
             }
-            return LiveAlternative(
-                id, alternative, delta,
-                alternative.latitudes[label], alternative.longitudes[label],
-                alternative.latitudes[split], alternative.longitudes[split],
-            )
+            return label
         }
 
         /**
-         * The points of [alternative] that are its own, not [ahead]'s, in order.
+         * The points of [alternative] that are its own, on none of [others], in order.
          *
          * A route's first and last points are the ends snapped onto the road, between two of
          * its nodes, so they are never points of the other route even where the two are one
@@ -79,9 +115,9 @@ class LiveAlternative(
          * the vehicle already was, and it was gone on the next fix (the first lab drive).
          * Points that near either end are left out of the comparison.
          */
-        private fun own(ahead: Route, alternative: Route): List<Int> {
-            val shared = HashSet<Long>(ahead.points * 2)
-            for (i in 0 until ahead.points) shared += key(ahead.latitudes[i], ahead.longitudes[i])
+        private fun own(others: List<Route>, alternative: Route): List<Int> {
+            val shared = HashSet<Long>(others.sumOf { it.points } * 2)
+            for (other in others) for (i in 0 until other.points) shared += key(other.latitudes[i], other.longitudes[i])
             val n = alternative.points
             return (0 until n).filter { i ->
                 key(alternative.latitudes[i], alternative.longitudes[i]) !in shared &&
@@ -95,7 +131,7 @@ class LiveAlternative(
          * it, as [of] finds it; null when it never leaves. The traffic offer's split (P9.6).
          */
         fun splitIndex(ahead: Route, alternative: Route): Int? =
-            own(ahead, alternative).firstOrNull()?.let { (it - 1).coerceAtLeast(0) }
+            own(listOf(ahead), alternative).firstOrNull()?.let { (it - 1).coerceAtLeast(0) }
 
         /**
          * [shown] less any bubble that is [offered]'s way: the same split and mostly the same
@@ -118,7 +154,7 @@ class LiveAlternative(
          */
         fun throughOwn(ahead: Route, alternative: Route): Route {
             if (alternative.via != null) return alternative
-            val own = own(ahead, alternative)
+            val own = own(listOf(ahead), alternative)
             if (own.isEmpty()) return alternative
             val middle = own[own.size / 2]
             return Route(
@@ -181,19 +217,21 @@ class LiveAlternative(
  */
 object AlternativeSearch {
     /**
-     * Alternatives to [trip]'s route, none a [RoutePreview.duplicate] of another or of the
-     * route itself. [trip]'s points go into every search ([PreviewRequest.nogos]).
+     * Alternatives to [trip]'s route. [trip]'s points go into every search ([PreviewRequest.nogos]).
      *
      * With [aroundTraffic], the first search is the engine's own best route over the same trip
      * with the points: the way round the traffic that the engine would take, which the finder's
-     * corridors, built to differ from the route on show, may not include. It is made to pass
+     * corridors, built to differ from the route on show, may not include. Used when it leaves
+     * the route at all ([LiveAlternative.splitIndex]): a way round a jam on a long trip shares
+     * most of the route's points and is still the way round. It is made to pass
      * through its own stretch ([LiveAlternative.throughOwn]) so that taking it from the
      * vehicle keeps to it, and given to [wayRound] the moment it is found, so the traffic offer
-     * can be decided on it without waiting for the finder's searches (up to eight more, each
+     * can be decided on it without waiting for the finder's searches (a dozen or more, each
      * as slow as this one). One search more, asked only when the traffic ahead is heavy enough
      * for a way round to be offered ([Traffic.worthLooking]).
      *
-     * Then [AlternativeFinder]'s alternatives, each given to [found] as it is chosen; with
+     * Then [AlternativeFinder]'s alternatives, each given to [found], chosen with the way round
+     * as one already on offer ([AlternativeFinder.choose]) and not filtered again; with
      * [aroundTraffic] only while the bubbles are on ([RouteOptions.showAlternatives]), since
      * nothing else shows them. Returns the last failure, or null.
      */
@@ -207,13 +245,13 @@ object AlternativeSearch {
         wayRound: (Route) -> Unit,
         found: (Route) -> Unit,
     ): String? {
-        val given = mutableListOf(trip.route)
+        val offered = ArrayList<Route>(1)
         var failure: String? = null
         if (aroundTraffic && trip.nogos.isNotEmpty() && !cancelled()) {
             try {
-                val around = router.compute(trip.alternative(0), maxRunningMs, started)
-                if (!RoutePreview.duplicate(around, given)) {
-                    given += around
+                val around = router.compute(trip.best(), maxRunningMs, started)
+                if (LiveAlternative.splitIndex(trip.route, around) != null) {
+                    offered += around
                     wayRound(LiveAlternative.throughOwn(trip.route, around))
                 }
             } catch (e: RoutingException) {
@@ -221,12 +259,7 @@ object AlternativeSearch {
             }
         }
         if (cancelled() || (aroundTraffic && !trip.options.showAlternatives)) return failure
-        val finderFailure = AlternativeFinder(router, trip, maxRunningMs, started, cancelled).find { route ->
-            if (!RoutePreview.duplicate(route, given)) {
-                given += route
-                found(route)
-            }
-        }
+        val finderFailure = AlternativeFinder(router, trip, maxRunningMs, started, cancelled, offered).find(found)
         return finderFailure ?: failure
     }
 }
@@ -234,8 +267,8 @@ object AlternativeSearch {
 /**
  * Stops one look's searches ([LiveAlternatives]) once a newer traffic update supersedes it:
  * the search running is terminated at once, and every search the look starts after that is
- * terminated as its handle arrives, the further searches inside one engine request too (an
- * OsmAnd alternative *k* is *k* + 1 searches, each handing out its own). Local to its look,
+ * terminated as its handle arrives, the further searches inside one engine request too (a
+ * request can be more than one search, each handing out its own). Local to its look,
  * so stopping it never touches the look that follows. Any thread.
  */
 class LookStop {
@@ -308,7 +341,7 @@ class LookStop {
  * asks for one look at once ([lookNow]), whether or not the bubbles are on, in place of
  * the next timed one; that is the only extra search traffic makes. Such a look searches
  * the engine's own way round first and lays it on the traffic as soon as it is found, so
- * the offer comes after one search, not after the bubbles' eight more. With the bubbles on
+ * the offer comes after one search, not after the bubbles' dozen or more. With the bubbles on
  * that is provisional ([Traffic.assessWayRound]: it never swaps or takes down a different
  * offer up) until the look's bubbles decide again. With them off those are not searched at
  * all, and the way round alone is the look's whole decision ([Traffic.assess]): it keeps,
@@ -658,9 +691,12 @@ object LiveAlternatives {
         // Laid on the traffic held, if any, before anything is shown; the offer is decided there.
         Traffic.assess(look.revision, look.follower.route, look.ahead, look.aheadAlongM, routes) { extras, offered ->
             if (look.token != token || look.token != Routing.token) return@assess
-            val made = routes.indices
-                .filter { routes[it] !== offered }
-                .mapNotNull { LiveAlternative.of(nextId++, look.ahead, routes[it], extras[it]) }
+            val made = LiveAlternative.apart(
+                routes.indices
+                    .filter { routes[it] !== offered }
+                    .mapNotNull { LiveAlternative.of(nextId++, look.ahead, routes[it], extras[it]) },
+                look.ahead,
+            )
             splitAlong.clear()
             for (alternative in made) splitAlong[alternative.id] = look.follower.alongNearest(alternative.splitLat, alternative.splitLon)
             found += made.size
@@ -702,8 +738,9 @@ object LiveAlternatives {
      * The alternative starts a little ahead of where the vehicle now is, so it is not
      * followed as it is. Its via point becomes the chosen route's ([Navigation.via]) and a
      * route is asked for from the vehicle through it: the road ahead and then the
-     * alternative. One with no via point (the engine's own, when no via route qualified) is
-     * taken as it is, and the follower joins it or re-routes.
+     * alternative. Every alternative has a via point: the finder's are routed through one, and
+     * the way round the traffic is given one ([LiveAlternative.throughOwn]). One without would
+     * be taken as it is, and the follower would join it or re-route.
      */
     fun choose(context: Context, id: Long) {
         val alternative = shown.firstOrNull { it.id == id } ?: return

@@ -275,6 +275,9 @@ public final class AppSettingsTest {
         // as the single W3 switch behaved before the button-only choice existed.
         check(new SavedSettings().getWirelessAutoStart(), "wireless automatic start is on by default");
         check(!stored("wireless_auto_start", false).getWirelessAutoStart(), "and can be cleared");
+        // Diagnostics → Route capture: off unless turned on, and kept once it is.
+        check(!new SavedSettings().getRouteCapture(), "route capture is off by default");
+        check(stored("route_capture", true).getRouteCapture(), "and stays on once turned on");
 
         // The saved value is kept even while the stage hides it.
         check(discoveryOnly.getAudio() && discoveryOnly.getEncoderFps() == 30, "a hidden choice is still saved");
@@ -288,8 +291,9 @@ public final class AppSettingsTest {
                 "nor any capture");
         check(!plugIn.getSensorLocation(), "nor position in the report");
         for (String key : new SavedSettings().toStored().keySet()) {
-            check(!key.contains("first_use") && !key.contains("trust") && !key.contains("capture")
-                    && !key.contains("location"), "no one-shot option is stored: " + key);
+            // Route capture is the one saved capture: it writes its own file, never a report.
+            check(key.equals("route_capture") || (!key.contains("first_use") && !key.contains("trust") && !key.contains("capture")
+                    && !key.contains("location")), "no one-shot option is stored: " + key);
         }
         // APP09, spec section 10: a stale key from an earlier build turns nothing on.
         check(!stored("sensor_location", true).attempt(PINS, PerAttempt.Companion.getNONE()).getSensorLocation(),
@@ -311,7 +315,7 @@ public final class AppSettingsTest {
                 "marker_colour", "magenta", "clock_format", "12", "day_night", "night", "notifications_on_dashboard", true,
                 "notification_exclusions", excluded, "notifications_paused", true, "call_controls", true,
                 "read_aloud", false, "speech_media", "duck", "wireless_keep_awake", false,
-                "wireless_auto_start", false);
+                "wireless_auto_start", false, "route_capture", true);
         SavedSettings d = new SavedSettings();
         // Every field moved off its default, so a key that failed to read would show.
         check(!changed.getProfile().equals(d.getProfile()) && changed.getKeyframeSeconds() == 60
@@ -320,10 +324,11 @@ public final class AppSettingsTest {
                 && changed.getDayNight() == DayNightMode.NIGHT && changed.getNotificationExclusions().equals(excluded)
                 && !changed.getAutoStart() && changed.getCallControls() && !changed.getMapOnLeft()
                 && !changed.getReadAloud() && changed.getSpeechMedia() == SpeechMedia.DUCK
-                && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart(),
+                && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart()
+                && changed.getRouteCapture(),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 66, "66 fields stored, one key each: " + form.size());
+        check(form.size() == 68, "68 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }

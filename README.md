@@ -23,7 +23,7 @@ Assistant button, both off by default.
 - **Offline maps and navigation.** The maps you download in OsmAnd, read in place for the
   map, routes and search, with no network needed. Turn-by-turn directions on the dashboard, spoken
   turn prompts, automatic re-routing, and route preferences (avoid highways, tolls,
-  unpaved roads).
+  unpaved roads; take a toll road only when it saves a set share of the time).
 - **Turn-by-turn on the instrument cluster**, on cars whose cluster shows Android Auto
   directions.
 - **Destinations** shared from OsmAnd or any other app, address search from OsmAnd's map

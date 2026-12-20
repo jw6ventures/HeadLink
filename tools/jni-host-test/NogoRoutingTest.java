@@ -99,7 +99,7 @@ public final class NogoRoutingTest {
 
     private static void refused(Nogo nogo, String what) {
         try {
-            new RouteRequest(30.27, -97.74, 30.51, -97.68, null, new RouteOptions(), 0, null, null, List.of(nogo));
+            new RouteRequest(30.27, -97.74, 30.51, -97.68, null, new RouteOptions(), null, null, List.of(nogo));
         } catch (IllegalArgumentException expected) {
             passed++;
             return;
@@ -337,14 +337,14 @@ public final class NogoRoutingTest {
     private static void aVehicleOnAClosedRoadStillGetsOut(OsmAndRouter router, Route base) throws Exception {
         List<Nogo> closed = points(base, 10000, 13000, null, 1);
         double[] inside = pointAt(base, 11155);
-        Route out = route(router, new RouteRequest(inside[0], inside[1], I35[2], I35[3], null, new RouteOptions(), 0, null, null, closed));
+        Route out = route(router, new RouteRequest(inside[0], inside[1], I35[2], I35[3], null, new RouteOptions(), null, null, closed));
         check(out.getNogoCount() == closed.size() && marked(out, closed),
                 "a vehicle on the closed stretch still gets a route, marked if it passes a closure: opened=" + out.getClosuresOpened()
                 + " end_closures=" + out.getEndClosures().size() + " nearest_closure_m=" + Math.round(nearestNogo(out, closed)));
         double startOff = metres(out.getLatitudes()[0], out.getLongitudes()[0], inside[0], inside[1]);
         check(startOff < 30, "and its first point is where the vehicle is: " + Math.round(startOff) + " m");
         Nogo held = closed.get(closed.size() / 2);
-        Route to = route(router, new RouteRequest(I35[0], I35[1], held.getLatitude(), held.getLongitude(), null, new RouteOptions(), 0, null, null, closed));
+        Route to = route(router, new RouteRequest(I35[0], I35[1], held.getLatitude(), held.getLongitude(), null, new RouteOptions(), null, null, closed));
         int last = to.getPoints() - 1;
         double endOff = metres(to.getLatitudes()[last], to.getLongitudes()[last], held.getLatitude(), held.getLongitude());
         check(endOff <= OsmAndRouter.END_SNAP_M && marked(to, closed),
@@ -515,7 +515,7 @@ public final class NogoRoutingTest {
     private static RouteRequest request(double[] ends, List<Nogo> nogos) {
         List<Nogo> all = new ArrayList<>(nogos);
         all.add(CONTROL);
-        return new RouteRequest(ends[0], ends[1], ends[2], ends[3], null, new RouteOptions(), 0, null, null, all);
+        return new RouteRequest(ends[0], ends[1], ends[2], ends[3], null, new RouteOptions(), null, null, all);
     }
 
     /** The trip with no nogos at all, as a route without traffic is asked for. */

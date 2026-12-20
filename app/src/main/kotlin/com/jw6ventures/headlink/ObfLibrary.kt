@@ -54,6 +54,20 @@ object ObfRules {
      */
     data class FileKey(val name: String, val size: Long, val modifiedMs: Long)
 
+    /** The OBF version OsmAnd's own reader accepts (`BinaryMapIndexReader`); a later one is refused, not misread. */
+    private const val KNOWN_VERSION = 2
+
+    /**
+     * Refuses a file the phone will not read: a version later than [KNOWN_VERSION], or a
+     * closing version that does not match the opening one (the file is cut short). Also
+     * what RouteReplay uses, so a replay opens the maps the phone would.
+     */
+    @Throws(IOException::class)
+    fun check(toc: ObfToc) {
+        if (toc.version > KNOWN_VERSION) throw ObfNewerFormatException("OBF version ${toc.version}")
+        if (!toc.complete) throw IOException("OBF file incomplete")
+    }
+
     /**
      * The region a file covers, from OsmAnd's naming: `Us_texas_austin_northamerica.obf`
      * is "Texas", `Netherlands_noord-holland_europe.obf` is "Netherlands". Null when the
@@ -543,18 +557,10 @@ class ObfNewerFormatException(message: String) : IOException(message)
 
 /** Where [ObfLibrary] meets the reader: kept to one place so the reader's API is named once. */
 private object ObfReaders {
-    /** The OBF version OsmAnd's own reader accepts (`BinaryMapIndexReader`); a later one is refused, not misread. */
-    private const val KNOWN_VERSION = 2
-
-    /**
-     * Opens [channel] as a source named [name]: the table of contents is read here. A file
-     * whose closing version does not match its opening one is cut short, and refused.
-     */
+    /** Opens [channel] as a source named [name]: the table of contents is read here, and checked ([ObfRules.check]). */
     fun open(channel: FileChannel, name: String): ObfSource {
         val file = ObfFile(channel, name)
-        val toc = file.toc
-        if (toc.version > KNOWN_VERSION) throw ObfNewerFormatException("OBF version ${toc.version}")
-        if (!toc.complete) throw IOException("OBF file incomplete")
+        ObfRules.check(file.toc)
         return file
     }
 
