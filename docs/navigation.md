@@ -930,7 +930,13 @@ descriptors the library had since closed, so every reader failed (`obf_reader_fa
 `IOException`) and the map stayed blank for the session. With no reader open a tile fails,
 so VTM asks for it again, and the loader asks for the files again at most every 5 s. A tile asks every file for the objects in the
 tile's box at the tile's zoom; a way in two neighbouring regions' files is drawn once.
-Above zoom 17 tiles are cut from zoom 17's, as VTM does for its own sources.
+Above zoom 17 tiles are cut from zoom 17's, as VTM does for its own sources. Below a file's
+lowest map level a tile reads that level (`ObfMapSource.searchZoom`): OsmAnd's regional
+files hold levels 9-10, 11-12, 13-14 and 15-22 and nothing further out, so the phone's
+preview, fitted to a whole route of 100 km or more, drew the routes on a bare ground. A
+zoom 6 tile over the Austin region reads about 13,000
+objects at level 9 in 65 ms on the host. The themes draw motorways and trunk roads from
+zoom 5, primary roads from 7 and city names from 5.
 
 **Tags** (`ObfMapTiles`). OsmAnd's map types are OSM tag and value pairs, the keys the
 themes already match, so they pass through; additional types (`oneway`, `toll`) and names
@@ -948,8 +954,9 @@ which both themes fill first, under everything else.
 **Report.** The session report names the data `obf:N` (a count; file names say which
 region the phone is in) and counts `obf_tiles` and `obf_tile_failures`.
 
-**Not done.** The world basemap is not read, so far-out zoom levels show only what the
-regional files carry. Theme rules have not been tuned against OsmAnd's data, which
+**Not done.** The world basemap is not read; below zoom 9 the regional files' zoom 9 level
+stands in for it, so a tile reads every object of that level in its box. Theme rules have
+not been tuned against OsmAnd's data, which
 generalises roads by zoom differently from the Mapsforge data they were first written for. Not yet timed on the phone.
 
 **Verified:** host tests over objects built in memory (`ObfMapTilesTest`): the tile box,

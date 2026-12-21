@@ -30,6 +30,7 @@ import java.util.logging.Logger
  * per thread costs one table-of-contents read per file, once.
  *
  * Above [overZoom] tiles are cut from the tile one level up, as VTM does for its own sources.
+ * Below a file's lowest map level each tile reads that level ([searchZoom]).
  */
 class ObfMapSource(
     private val maps: () -> List<OsmAndRouter.MapFile>,
@@ -78,6 +79,9 @@ class ObfMapSource(
         @Volatile
         private var request: BinaryMapIndexReader.SearchRequest<BinaryMapDataObject>? = null
 
+        @Volatile
+        private var cancelled = false
+
         private fun readers(): List<BinaryMapIndexReader> {
             opened?.let { list -> return list.map { it.second } }
             val now = System.nanoTime()
@@ -90,6 +94,7 @@ class ObfMapSource(
         }
 
         override fun query(tile: MapTile, sink: ITileDataSink) {
+            cancelled = false
             try {
                 val box = ObfMapTiles.box(tile.tileX, tile.tileY, tile.zoomLevel.toInt())
                 val buffer = if (box.zoom > ObfMapTiles.BUILDING_ZOOM) Tile.SIZE / 2f else CLIP_BUFFER
@@ -99,8 +104,6 @@ class ObfMapSource(
                 var ocean = false
                 var land = false
                 val ids = HashSet<Long>()
-                val req = BinaryMapIndexReader.buildSearchRequest(box.left, box.right, box.top, box.bottom, box.zoom, null)
-                request = req
                 val readers = readers()
                 if (readers.isEmpty()) {
                     // Failed, not an empty tile: VTM keeps an empty tile, and asks again for a
@@ -110,7 +113,13 @@ class ObfMapSource(
                     return
                 }
                 for (reader in readers) {
-                    req.clearSearchResults()
+                    val req = BinaryMapIndexReader.buildSearchRequest(box.left, box.right, box.top, box.bottom, searchZoom(reader, box.zoom), null)
+                    // Published before the flag is read, so a cancel either sees this request or is seen here.
+                    request = req
+                    if (cancelled) {
+                        sink.completed(QueryResult.FAILED)
+                        return
+                    }
                     val found = reader.searchMapIndex(req)
                     if (req.isCancelled) {
                         sink.completed(QueryResult.FAILED)
@@ -156,6 +165,7 @@ class ObfMapSource(
         }
 
         override fun cancel() {
+            cancelled = true
             request?.setInterrupted(true)
         }
     }
@@ -168,6 +178,24 @@ class ObfMapSource(
 
         /** VTM's MapFile clip margin below building zoom, in tile pixels. */
         private const val CLIP_BUFFER = 16f
+
+        /**
+         * The map level to read [reader] at for a tile at [zoom]: [zoom] when a level of the
+         * file holds it, else the nearest level above it. OsmAnd's regional files start at
+         * zoom 9 (levels 9-10, 11-12, 13-14, 15-22), so a tile further out, as a whole
+         * route fitted to a phone screen is, would otherwise read nothing and the map stay
+         * blank under the route.
+         */
+        private fun searchZoom(reader: BinaryMapIndexReader, zoom: Int): Int {
+            var above = Int.MAX_VALUE
+            for (index in reader.mapIndexes) {
+                for (root in index.roots) {
+                    if (zoom in root.minZoom..root.maxZoom) return zoom
+                    if (root.minZoom > zoom) above = minOf(above, root.minZoom)
+                }
+            }
+            return if (above == Int.MAX_VALUE) zoom else above
+        }
 
         private fun hasMapData(map: OsmAndRouter.MapFile): Boolean =
             openReader(map)?.let { (file, reader) ->

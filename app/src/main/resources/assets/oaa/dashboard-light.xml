@@ -143,10 +143,22 @@
             <m v="tertiary|tertiary_link" zoom-min="12">
                 <line use="casing-tertiary" />
             </m>
-            <m v="secondary|secondary_link|primary|primary_link" zoom-min="10">
+            <!-- Out to zoom 5 and 7 as in dashboard-dark.xml. -->
+            <m v="secondary|secondary_link|primary_link" zoom-min="10">
                 <line use="casing-arterial" />
             </m>
-            <m v="motorway|motorway_link|trunk|trunk_link" zoom-min="8">
+            <m v="primary" zoom-min="7">
+                <line use="casing-arterial" />
+            </m>
+            <m v="motorway_link|trunk_link" zoom-min="8">
+                <m k="toll" v="yes|true">
+                    <line use="casing-toll" />
+                </m>
+                <m k="toll" v="-|yes|true">
+                    <line use="casing-motorway" />
+                </m>
+            </m>
+            <m v="motorway|trunk" zoom-min="5">
                 <!-- The second rule is the exact complement of the first (`-` is an
                      absent key or any unlisted value), so no toll value draws no line at
                      all; see the Texas drive note in dashboard-dark.xml. -->
@@ -170,10 +182,13 @@
             <m v="tertiary|tertiary_link" zoom-min="12">
                 <line use="street-tertiary" />
             </m>
-            <m v="secondary|secondary_link|primary|primary_link" zoom-min="10">
+            <m v="secondary|secondary_link|primary_link" zoom-min="10">
                 <line use="arterial" />
             </m>
-            <m v="motorway|trunk" zoom-min="8">
+            <m v="primary" zoom-min="7">
+                <line use="arterial" />
+            </m>
+            <m v="motorway|trunk" zoom-min="5">
                 <m k="toll" v="yes|true">
                     <line use="toll" />
                 </m>
@@ -213,7 +228,10 @@
 
     <!--###### PLACE LABELS ######-->
     <m e="node">
-        <m k="place" v="city|town" zoom-min="8">
+        <m k="place" v="city" zoom-min="5">
+            <text use="place-name" />
+        </m>
+        <m k="place" v="town" zoom-min="8">
             <text use="place-name" />
         </m>
         <m k="place" v="village|suburb|neighbourhood" zoom-min="13">
