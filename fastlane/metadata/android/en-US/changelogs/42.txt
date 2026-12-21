@@ -1,0 +1,1 @@
+Route preview: the map under a long route now shows motorways, main roads and city names when zoomed out to the whole route, instead of a blank background.
