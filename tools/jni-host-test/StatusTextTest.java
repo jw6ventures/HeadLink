@@ -66,8 +66,8 @@ public final class StatusTextTest {
                 "The head unit didn't accept this phone's identity. It may need one you import",
                 StatusAction.IMPORT_IDENTITY, "AUTH_FAILED -3");
         is(idle("NO_ACCESSORY", false), "Unplugged", StatusAction.NONE, "NO_ACCESSORY");
-        is(idle("TLS_CERT_POLICY", true), "This head unit isn't trusted yet", StatusAction.TRUST_AND_CONNECT,
-                "certificate policy failure");
+        is(idle("TLS_CERT_POLICY", true), "This car is new to HeadLink. Tap Trust and connect to use it",
+                StatusAction.TRUST_AND_CONNECT, "certificate policy failure");
         check(StatusText.CERT_POLICY.equals("TLS_CERT_POLICY"), "the native category name for a pin failure");
         // Beyond the table: an armed attempt that found only a non-matching accessory.
         is(TEXT.of(Stage.ARMED, "-", null, true, null, false, true),
@@ -112,13 +112,28 @@ public final class StatusTextTest {
         is(TEXT.of(Stage.IDLE, "USB_PERMISSION_DENIED", null, true, null, false, false, false, false),
                 "USB access was refused", StatusAction.TRY_AGAIN, "a refusal untrusted");
         is(TEXT.of(Stage.IDLE, "TLS_CERT_POLICY", null, true, null, false, false, false, false),
-                "This head unit isn't trusted yet", StatusAction.TRUST_AND_CONNECT, "pin failure untrusted");
+                "This car is new to HeadLink. Tap Trust and connect to use it", StatusAction.TRUST_AND_CONNECT,
+                "pin failure untrusted");
         is(TEXT.of(Stage.IDLE, "-", null, true, null, true, false, false, false), "Unplugged", StatusAction.NONE, "unplug untrusted");
         is(TEXT.of(Stage.ARMED, "-", null, true, null, false, false, false, false),
                 "Waiting for the head unit \u2014 plug in the USB cable", StatusAction.STOP, "ARMED untrusted");
         // An identity still loading says so before anything else: Connect is off meanwhile.
         is(TEXT.of(Stage.IDLE, "-", null, true, null, false, false, true, false),
                 "Getting ready to connect\u2026", StatusAction.NONE, "identity preparing, untrusted");
+        // A refusal stands until a head unit connects: the car re-attaching and failing some
+        // other way, or Stop, still says to trust it (reports 656a6d60 to 850691d9).
+        for (String later : List.of("-", "CANCELLED", "IO_ERROR", "VERSION_TIMEOUT", "TLS_CERT_POLICY")) {
+            Status status = TEXT.of(Stage.IDLE, later, null, true, null, false, false, false, true, true);
+            is(status, "This car is new to HeadLink. Tap Trust and connect to use it", StatusAction.TRUST_AND_CONNECT,
+                    later + " after a refusal");
+            check(status.getTone() == StatusTone.PROBLEM, later + " after a refusal is a problem");
+        }
+        is(TEXT.of(Stage.IDLE, "IO_ERROR", null, true, null, true, false, false, true, true), "Unplugged",
+                StatusAction.NONE, "unplugged after a refusal");
+        is(TEXT.of(Stage.IDLE, "USB_PERMISSION_DENIED", null, true, null, false, false, false, true, true),
+                "USB access was refused", StatusAction.TRY_AGAIN, "a USB refusal after a pin refusal");
+        is(TEXT.of(Stage.VERSION, "-", null, true, null, false, false, false, true, true),
+                "Connecting to the head unit\u2026", StatusAction.STOP, "connecting after a refusal");
     }
 
     /** Nothing gets less visible than it was: an unknown category keeps its raw name. */

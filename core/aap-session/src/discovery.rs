@@ -931,12 +931,19 @@ impl Capabilities {
 /// advertises a configuration it will not show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VideoPreference {
-    /// Most content pixels, then most frame pixels, then the highest frame rate. A head
-    /// unit scales the content rectangle onto a window whose size it never states, so the
-    /// picture is the same size whichever configuration is taken and only its sharpness
-    /// differs: Ford advertises the same 1.5125 content aspect at all three of its
-    /// configurations, and its 1334x882 rectangle at 1080p carries 3.4x the pixels of the
-    /// 726x480 one at 800x480.
+    /// Most content pixels, then the smallest frame carrying them, then the highest frame
+    /// rate. A head unit scales the content rectangle onto a window whose size it never
+    /// states, so the picture is the same size whichever configuration is taken and only
+    /// its sharpness differs: Ford advertises the same 1.5125 content aspect at all three
+    /// of its configurations, and its 1334x882 rectangle at 1080p carries 3.4x the pixels
+    /// of the 726x480 one at 800x480.
+    ///
+    /// The smallest frame on a tie, because the rest of a larger one is margin the head
+    /// unit crops: Subaru's Harman unit (800x480 screen) advertises 1920x1080 with
+    /// 1120x600 margins, 1280x720 and 800x480, and the 1080p one ranked first by content,
+    /// so neither of the others has more than its 800x480. Taking it sent 5.4x the pixels
+    /// for the same picture, and every session that started that way lost USB within
+    /// seconds (reports a721d984, 70dfb367, a2344d4a).
     #[default]
     Largest,
     /// The reverse: fewest content pixels, then fewest frame pixels, then the lowest frame
@@ -983,8 +990,8 @@ impl fmt::Display for VideoPreference {
 /// The configuration `preference` selects, or `None` when none qualifies. Ties break on
 /// the lowest channel and configuration index so the choice is deterministic.
 pub fn preferred(videos: &[VideoChoice], preference: VideoPreference) -> Option<VideoChoice> {
-    // Maximised in every arm, so `Smallest` negates its own terms rather than using a
-    // separate minimising pass that would break ties the other way.
+    // Maximised in every arm, so the terms that should be small are negated rather than
+    // using a separate minimising pass that would break ties the other way.
     let rank = |v: &VideoChoice| {
         let (content, frame, fps) = (
             i64::from(v.content.width) * i64::from(v.content.height),
@@ -993,7 +1000,7 @@ pub fn preferred(videos: &[VideoChoice], preference: VideoPreference) -> Option<
         );
         let (content, frame, fps) = match preference {
             VideoPreference::Smallest => (-content, -frame, -fps),
-            VideoPreference::Largest | VideoPreference::Pinned(..) => (content, frame, fps),
+            VideoPreference::Largest | VideoPreference::Pinned(..) => (content, -frame, fps),
         };
         (
             content,
@@ -1089,6 +1096,17 @@ impl fmt::Display for Capabilities {
                 writeln!(f, "discovery_usable_video_geometry={}", v.geometry())?;
             }
             None => writeln!(f, "discovery_usable_video=-")?,
+        }
+        // Every candidate's geometry, not only the chosen one's: which were level on
+        // content is what the choice turned on.
+        for v in &self.video_candidates {
+            writeln!(
+                f,
+                "discovery_video_candidate_{:03}_{:02}={v} {}",
+                v.channel,
+                v.config_index,
+                v.geometry()
+            )?;
         }
         match &self.input {
             Some(i) => {

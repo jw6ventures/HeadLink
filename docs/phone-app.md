@@ -66,7 +66,7 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 | Projecting | Projecting · routing to *destination* (or just Projecting) | Stop |
 | `USB_PERMISSION_DENIED` | USB access was refused | Try again |
 | `AUTH_FAILED` with `auth_status=-3` | The head unit didn't accept this phone's identity | Import identity |
-| `TLS_CERT_POLICY` (head unit not pinned) | This head unit isn't trusted yet | Trust and connect |
+| `TLS_CERT_POLICY` (head unit not pinned), and every ending after it until a head unit connects | This car is new to HeadLink. Tap Trust and connect to use it | Trust and connect |
 | Unplugged, or `NO_ACCESSORY` | Unplugged | — |
 | Any other category | Ended: *CATEGORY* | Open Diagnostics |
 
@@ -87,6 +87,12 @@ sentence (`StatusText.notification`) and has a **Stop** action.
   head unit" box and connects. If no attempt starts (the identity was still loading), the
   box is cleared straight away so it can't arm a later Connect. Pinning is covered in
   [protocol.md](protocol.md).
+- **A car refused as unknown** (`SessionController.headUnitRefused`): with another car
+  already trusted, plugging into a new one starts by itself and fails the pin check. The
+  same confirmation then opens by itself, once (`ConnectionActivity.offerTrust`), or the
+  next time the screen is in front. The status row stands until a head unit completes TLS,
+  because the car re-attaches after a refusal and those attempts end as `VERSION_TIMEOUT`
+  or `IO_ERROR`.
 - **Connect** asks for the notification permission if it isn't held, at most once per
   attempt, and arms either way. A plug-in start never asks. It may run behind the lock
   screen where nobody would see a prompt.

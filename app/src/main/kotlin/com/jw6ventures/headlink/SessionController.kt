@@ -203,6 +203,15 @@ object SessionController {
     var finalDetail = "-"
         private set
 
+    /**
+     * A head unit was refused for not being pinned ([StatusText.CERT_POLICY]) and none has
+     * completed TLS since. Outlives the attempt: the car re-attaches by itself after a
+     * refusal, and those attempts end as timeouts and I/O errors, which would otherwise
+     * replace the one result that says what to do (reports 656a6d60 to 850691d9).
+     */
+    var headUnitRefused = false
+        private set
+
     /** Latest native report text for the current or most recent attempt. */
     var nativeReport = ""
         private set
@@ -334,6 +343,7 @@ object SessionController {
         val reached = NATIVE_MILESTONES.indexOf(fields["last_completed_stage"])
         for (milestone in NATIVE_MILESTONES.take(reached + 1)) {
             if (!isCurrent(which) || MILESTONES.indexOf(milestone) <= MILESTONES.indexOf(lastCompleted)) continue
+            if (milestone == "tls") headUnitRefused = false
             log(
                 when (milestone) {
                     "version" -> "version requested=${fields["requested_version"]} response=${fields["response_version"]}"
@@ -386,6 +396,7 @@ object SessionController {
         if (stage != Stage.STOPPING) move(Stage.STOPPING, "finishing: $category")
         finalCategory = category
         finalDetail = detail
+        if (category == StatusText.CERT_POLICY) headUnitRefused = true
         move(Stage.IDLE, "final_category=$category")
     }
 

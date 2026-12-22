@@ -366,6 +366,50 @@ fn the_video_preference_chooses_among_advertised_configurations() {
     }
 }
 
+/// Subaru's Harman unit (reports a721d984, 70dfb367) offers one 800x480 picture at three
+/// frame sizes, the larger two padded with margins it crops. `largest` takes the frame
+/// with no padding, in whichever order they are advertised.
+#[test]
+fn equal_content_takes_the_smallest_frame() {
+    let config = |config_index, width, height| {
+        let (margin_w, margin_h) = (width - 800, height - 480);
+        discovery::VideoChoice {
+            channel: 8,
+            display_id: 0,
+            config_index,
+            width,
+            height,
+            fps: 30,
+            margins: (margin_w, margin_h),
+            insets: None,
+            content: discovery::Rect {
+                x: margin_w / 2,
+                y: margin_h / 2,
+                width: 800,
+                height: 480,
+            },
+        }
+    };
+    let subaru = [
+        config(0, 1920, 1080),
+        config(1, 1280, 720),
+        config(2, 800, 480),
+    ];
+    let reversed = [
+        config(0, 800, 480),
+        config(1, 1280, 720),
+        config(2, 1920, 1080),
+    ];
+    for preference in [VideoPreference::Largest, VideoPreference::Smallest] {
+        for videos in [&subaru, &reversed] {
+            let chosen = discovery::preferred(videos, preference).unwrap();
+            assert_eq!((chosen.width, chosen.height), (800, 480), "{preference}");
+        }
+    }
+    let pinned = discovery::preferred(&subaru, VideoPreference::Pinned(1280, 720)).unwrap();
+    assert_eq!(pinned.config_index, 1);
+}
+
 #[test]
 fn video_preference_names_round_trip_and_reject_nonsense() {
     for (name, expected) in [

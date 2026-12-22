@@ -69,7 +69,10 @@ object StatusText {
      * [identityPreparing] is the source identity still loading or passing its self-test,
      * when Connect is off and a plug-in start is held: idle says so rather than "Ready".
      * [trusted] says a head unit is pinned: with none, plugging in starts nothing on its
-     * own ([AutoStart.NO_PINS]), so an idle Home says to trust one first.
+     * own ([AutoStart.NO_PINS]), so an idle Home says to trust one first. [refused] is
+     * [SessionController.headUnitRefused]: a head unit was turned away as unknown and none
+     * has connected since, so idle keeps asking whether to trust it whatever the attempts
+     * after it ended as (the car re-attaching and failing some other way, mostly).
      */
     @JvmOverloads
     fun of(
@@ -82,8 +85,9 @@ object StatusText {
         mismatch: Boolean = false,
         identityPreparing: Boolean = false,
         trusted: Boolean = true,
+        refused: Boolean = false,
     ): Status = when (stage) {
-        Stage.IDLE -> idle(finalCategory, authStatus, autoStart, unplugged, identityPreparing, trusted)
+        Stage.IDLE -> idle(finalCategory, authStatus, autoStart, unplugged, identityPreparing, trusted, refused)
         Stage.ARMED ->
             if (mismatch) {
                 Status("A USB device is connected, but it doesn't look like a head unit", StatusAction.USE_LISTED, StatusTone.PROBLEM)
@@ -115,12 +119,20 @@ object StatusText {
         unplugged: Boolean,
         identityPreparing: Boolean,
         trusted: Boolean,
+        refused: Boolean,
     ): Status = when {
         // An unplug ends a session as a stop, an I/O error, or a missing accessory,
         // depending on when it lands; all of them are the same thing to the driver.
         unplugged || category == "NO_ACCESSORY" -> Status("Unplugged", StatusAction.NONE, StatusTone.QUIET)
         // Connect is off until the identity is ready, so "Ready to connect" would be wrong.
         category in ORDINARY_ENDINGS && identityPreparing -> Status("Getting ready to connect…", StatusAction.NONE, StatusTone.BUSY)
+        category == "USB_PERMISSION_DENIED" -> Status("USB access was refused", StatusAction.TRY_AGAIN, StatusTone.PROBLEM)
+        category == "AUTH_FAILED" && authStatus == AUTH_REJECTED ->
+            Status("The head unit didn't accept this phone's identity. It may need one you import", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
+        // Before the endings below: the car keeps re-attaching after a refusal, and those
+        // attempts end as timeouts and I/O errors that say nothing about what to do.
+        refused || category == CERT_POLICY ->
+            Status("This car is new to HeadLink. Tap Trust and connect to use it", StatusAction.TRUST_AND_CONNECT, StatusTone.PROBLEM)
         category in ORDINARY_ENDINGS ->
             if (!trusted) {
                 Status("First time with this car? Tap Trust and connect, then plug in the USB cable", StatusAction.TRUST_AND_CONNECT, StatusTone.QUIET)
@@ -129,10 +141,6 @@ object StatusText {
             } else {
                 Status("Ready to connect", StatusAction.CONNECT, StatusTone.QUIET)
             }
-        category == "USB_PERMISSION_DENIED" -> Status("USB access was refused", StatusAction.TRY_AGAIN, StatusTone.PROBLEM)
-        category == "AUTH_FAILED" && authStatus == AUTH_REJECTED ->
-            Status("The head unit didn't accept this phone's identity. It may need one you import", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
-        category == CERT_POLICY -> Status("This head unit isn't trusted yet", StatusAction.TRUST_AND_CONNECT, StatusTone.PROBLEM)
         else -> Status("Ended: $category", StatusAction.OPEN_DIAGNOSTICS, StatusTone.PROBLEM)
     }
 

@@ -72,6 +72,7 @@ class ConnectionActivity : Activity() {
     private val render: () -> Unit = {
         renderState()
         leaveAfterAutoStart()
+        offerTrust()
         retryAutoStart()
     }
 
@@ -289,6 +290,10 @@ class ConnectionActivity : Activity() {
     /** Standby's: Start wirelessly when the truck connects, as well as on its button. */
     private lateinit var wirelessAutoCheck: CompoundButton
     private var cardAction = StatusAction.NONE
+    /** In front and taking input: the only time [offerTrust] may put a dialog up. */
+    private var resumed = false
+    /** [offerTrust] has asked about the refusal now standing in [SessionController.headUnitRefused]. */
+    private var trustOffered = false
     private lateinit var routeSummaryText: TextView
     /** Home's parked-car card ([ParkingSpot]): shown between drives while a spot is saved. */
     private lateinit var parkingCard: LinearLayout
@@ -372,6 +377,7 @@ class ConnectionActivity : Activity() {
     /** Notification access may have been granted or withdrawn in Settings meanwhile. */
     override fun onResume() {
         super.onResume()
+        resumed = true
         // The dashboard's ☀/☾ saves day/night from the head unit while this screen is
         // behind it, so the row is re-read rather than trusted. Selecting
         // the same position again fires nothing, and a changed one stores what it read.
@@ -387,6 +393,12 @@ class ConnectionActivity : Activity() {
         // W3: the link to the truck can be removed in Android's settings too.
         WirelessAuto.refresh(this)
         renderState()
+        offerTrust()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     /**
@@ -706,8 +718,10 @@ class ConnectionActivity : Activity() {
      * because this activity is in front, and whether the platform still counts it as in
      * front by the time the service promotes itself is exactly what the locked-phone
      * experiment (docs/connecting.md, "Start when plugged in") has to find out. Leaving only after the session has moved
-     * past PERMISSION — the service promotes itself before that — keeps this step out of
-     * that question. A failed attempt leaves the screen up, so the failure is seen.
+     * past TLS — the service promotes itself well before that — keeps this step out of
+     * that question, and keeps the screen up for the one failure that needs an answer on
+     * it: a head unit refused as unknown, which [offerTrust] asks about. A failed attempt
+     * leaves the screen up, so the failure is seen.
      */
     private fun leaveAfterAutoStart() {
         val generation = autoStarted ?: return
@@ -716,7 +730,8 @@ class ConnectionActivity : Activity() {
             autoStarted = null
             return
         }
-        if (SessionController.stage.ordinal <= Stage.PERMISSION.ordinal) return
+        // STOPPING sorts after every other stage and is on its way to IDLE, a failure.
+        if (SessionController.stage.ordinal <= Stage.TLS.ordinal || SessionController.stage == Stage.STOPPING) return
         autoStarted = null
         SessionController.note("auto-started attempt running; moving to the back")
         moveTaskToBack(true)
@@ -1644,6 +1659,7 @@ class ConnectionActivity : Activity() {
             mismatch = stage == Stage.ARMED && attempt?.mismatchCandidate != null,
             identityPreparing = identityState() == AutoStart.Identity.LOADING,
             trusted = pins > 0,
+            refused = SessionController.headUnitRefused,
         )
         // A live region announces every setText, and every session event renders.
         if (statusSentence.text.toString() != status.sentence) statusSentence.text = status.sentence
@@ -1988,6 +2004,23 @@ class ConnectionActivity : Activity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /**
+     * Asks about a head unit that was just refused as unknown, without waiting for the
+     * operator to find the button: plugging into a new car starts an attempt on its own
+     * once any other car is trusted, and that attempt can only fail the pin check. Once
+     * per refusal standing, so a car that keeps re-attaching after Cancel asks nothing
+     * more; Home's status and large button still offer it.
+     */
+    private fun offerTrust() {
+        if (!SessionController.headUnitRefused) {
+            trustOffered = false
+            return
+        }
+        if (trustOffered || !resumed || SessionController.stage != Stage.IDLE) return
+        trustOffered = true
+        trustAndConnect()
     }
 
     /**

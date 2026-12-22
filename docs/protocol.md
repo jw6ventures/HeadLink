@@ -254,7 +254,9 @@ required-field schema check. `Capabilities::from_response` then validates it:
   configuration. Requiring `stream_type` made all of Ford's video unusable.
 - **Usable input**: an input channel for that display with a valid touch screen or keycodes.
 - **Choosing a configuration**: `VideoPreference`, default `largest` (most content pixels,
-  then frame pixels, then frame rate). `smallest` and pinned sizes (`1920x1080`, `1280x720`,
+  then the smallest frame carrying them, then frame rate). Subaru's Harman unit (800×480
+  screen) advertises 1920×1080 with 1120×600 margins, 1280×720 and 800×480, all with the
+  same 800×480 content, so `largest` takes its 800×480. `smallest` and pinned sizes (`1920x1080`, `1280x720`,
   `800x480`) are on the Diagnostics tab. A pinned size the head unit does not advertise
   leaves no usable video rather than falling back.
 - **Content rectangle**: the configuration's margins, placed by the

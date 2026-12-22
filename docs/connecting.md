@@ -96,8 +96,10 @@ decides again once the identity settles. It gives up after 30 s (`AutoStart.WAIT
 
 An automatic start never arms first-use trust or any other one-shot option (`PerAttempt.NONE`),
 and never asks for the notification permission: nobody would see a prompt behind the lock
-screen. Only once the attempt is past `PERMISSION` (the service has promoted itself) does the activity
-move itself to the back (`leaveAfterAutoStart`), so a failure before then stays on screen.
+screen. Only once the attempt is past `TLS` (the service promoted itself well before) does the activity
+move itself to the back (`leaveAfterAutoStart`), so a failure before then stays on screen. That
+includes a head unit refused as unknown, which is asked about there and then (see
+[phone-app.md](phone-app.md)).
 
 ### Teardown
 
