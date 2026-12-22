@@ -1,0 +1,1 @@
+A car you haven't used before: HeadLink now stays on screen and asks whether to trust it as soon as it is refused, in plain words, and Home keeps offering Trust and connect until the car connects. Cars that offer the same picture at several video sizes (seen on a Subaru) now get the smallest one, which may fix a connection dropping after a few seconds. Not yet tried in a car.
