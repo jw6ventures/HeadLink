@@ -19,10 +19,14 @@ object BubblePlacement {
         }
     }
 
-    /** The nearest free place always touches the edge of something [taken], or keeps one of [bubble]'s own coordinates. */
+    /**
+     * Each coordinate of the nearest free place is [bubble]'s own, or is set by the edge of
+     * something [taken] or of [area], so those are all there is to try. The [area]'s count
+     * because the map can put a bubble partly outside it.
+     */
     private fun nearestFree(bubble: Box, taken: List<Box>, area: Box, gap: Int): Box? {
-        val xs = taken.flatMap { listOf(it.x - gap - bubble.width, it.right + gap) } + bubble.x
-        val ys = taken.flatMap { listOf(it.y - gap - bubble.height, it.bottom + gap) } + bubble.y
+        val xs = taken.flatMap { listOf(it.x - gap - bubble.width, it.right + gap) } + bubble.x + area.x + (area.right - bubble.width)
+        val ys = taken.flatMap { listOf(it.y - gap - bubble.height, it.bottom + gap) } + bubble.y + area.y + (area.bottom - bubble.height)
         val blocked = taken.map { Box(it.x - gap, it.y - gap, it.width + 2 * gap, it.height + 2 * gap) }
         return xs.asSequence()
             .flatMap { x -> ys.asSequence().map { y -> bubble.copy(x = x, y = y) } }

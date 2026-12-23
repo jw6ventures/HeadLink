@@ -14,6 +14,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.BubblePlacement;
@@ -63,6 +64,8 @@ public final class SpeedLimitTest {
         theDashboardShowsAndTints();
         offRemovesBoth();
         withNoRoomItIsLeftOut();
+        aBubblePartlyAboveTheBadgeGoesLevelWithItsTop();
+        itIsTheNearestPlaceThereIs();
         aTouchOnTheBadgeIsOnTheMap();
         for (OfferLayout offer : OfferLayout.values()) {
             for (boolean left : new boolean[] {true, false}) {
@@ -488,6 +491,51 @@ public final class SpeedLimitTest {
             List.of(under), badge, List.of(control, new Box(65, 25, 75, 35)), area, 5)), "the one place there is");
         check(Arrays.asList(new Box(62, 5, 30, 20), null).equals(BubblePlacement.INSTANCE.clearOfBadge(
             List.of(new Box(62, 5, 30, 20), under), badge, List.of(control, new Box(65, 40, 75, 20)), area, 5)), "none left: left out");
+    }
+
+    private static void aBubblePartlyAboveTheBadgeGoesLevelWithItsTop() {
+        Box badge = new Box(100, 20, 40, 40), above = new Box(80, 12, 30, 20), area = new Box(0, 20, 140, 100);
+        check(List.of(new Box(65, 20, 30, 20)).equals(BubblePlacement.INSTANCE.clearOfBadge(List.of(above), badge, List.of(), area, 5)),
+            "level with the badge's top, not under the badge");
+    }
+
+    /** Against every whole-pixel place in a small area, with controls and starting places scattered about it. */
+    private static void itIsTheNearestPlaceThereIs() {
+        Random random = new Random(35);
+        Box area = new Box(0, 10, 90, 60), badge = new Box(62, 10, 24, 24);
+        int gap = 3, moved = 0;
+        for (int round = 0; round < 2000; round++) {
+            Box bubble = new Box(random.nextInt(75), random.nextInt(35), 15 + random.nextInt(10), 8 + random.nextInt(6));
+            if (!overlaps(bubble, badge)) continue;
+            List<Box> controls = new ArrayList<>();
+            for (int i = random.nextInt(5); i > 0; i--) controls.add(new Box(random.nextInt(80), 10 + random.nextInt(50), 10, 10));
+            Box placed = BubblePlacement.INSTANCE.clearOfBadge(List.of(bubble), badge, controls, area, gap).get(0);
+            long nearest = nearestFreeDistance(bubble, badge, controls, area, gap);
+            check((placed == null ? Long.MAX_VALUE : distance(bubble, placed.getX(), placed.getY())) == nearest,
+                "round " + round + ": " + bubble + " went to " + placed + ", nearest is " + nearest + " away (squared), past " + controls);
+            moved++;
+        }
+        check(moved > 300, "enough bubbles under the badge to say so: " + moved);
+    }
+
+    private static long nearestFreeDistance(Box bubble, Box badge, List<Box> controls, Box area, int gap) {
+        long nearest = Long.MAX_VALUE;
+        for (int x = area.getX(); x <= area.getRight() - bubble.getWidth(); x++) {
+            for (int y = area.getY(); y <= area.getBottom() - bubble.getHeight(); y++) {
+                Box place = new Box(x, y, bubble.getWidth(), bubble.getHeight());
+                if (distance(bubble, x, y) < nearest && !overlaps(place, grown(badge, gap))
+                    && controls.stream().noneMatch(c -> overlaps(place, grown(c, gap)))) {
+                    nearest = distance(bubble, x, y);
+                }
+            }
+        }
+        return nearest;
+    }
+
+    /** Squared pixels from [bubble]'s place to one at ([x], [y]). */
+    private static long distance(Box bubble, int x, int y) {
+        long dx = x - bubble.getX(), dy = y - bubble.getY();
+        return dx * dx + dy * dy;
     }
 
     /** The latitude and longitude the north-up [camera] draws at ([x], [y]). */
