@@ -1190,8 +1190,10 @@ enum class SpeedUnit(val label: String, val perMetrePerSecond: Double) {
      * A null speed still draws its unit: an em dash beside "mph" says the source has
      * not reported one, where a bare dash would look like a drawing that failed.
      */
-    fun format(metresPerSecond: Double?): String =
-        "${metresPerSecond?.let { Math.round(it * perMetrePerSecond) } ?: "—"} $label"
+    fun format(metresPerSecond: Double?): String = "${metresPerSecond?.let(::whole) ?: "—"} $label"
+
+    /** A speed as the whole number [format] draws, which is what the speed limit is compared with. */
+    fun whole(metresPerSecond: Double): Long = Math.round(metresPerSecond * perMetrePerSecond)
 
     /**
      * A distance in the system this speed unit belongs to: feet then miles beside mph,
@@ -1376,6 +1378,8 @@ data class DashboardChoices @JvmOverloads constructor(
     val adaptiveZoom: AdaptiveZoomSettings = AdaptiveZoomSettings.OFF,
     /** The voice assistant's mic bubble, shown while Voice input is on. */
     val voiceInput: Boolean = false,
+    /** The speed limit badge, and when the header's speed is tinted for being over it. */
+    val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
 )
 
 /**
@@ -1595,6 +1599,10 @@ class Dashboard @JvmOverloads constructor(
         val voicePanel: VoicePanelView? = null,
         /** The panel's numbered pins where the map puts them now; one off the pane is left out. */
         val voicePins: List<VoicePinView> = emptyList(),
+        /** The limit of the stretch of route being driven, as a sign over the map pane; or null with none to show. */
+        val speedLimit: SpeedLimitSign? = null,
+        /** [speed] is over [speedLimit] by more than the driver's margin: the header draws it in the warning colour. */
+        val overLimit: Boolean = false,
     ) {
         /** Leaves out everything drawn from the phone's own data, in case a snapshot is ever printed. */
         override fun toString(): String = "Snapshot(frame=$frame flex=${flex.key} keypad=$keypadOpen)"
@@ -1644,6 +1652,7 @@ class Dashboard @JvmOverloads constructor(
     private val markerColour = choices.markerColour
     private val clockFormat = choices.clockFormat
     private val diagnostics = choices.diagnostics
+    private val speedLimitSettings = choices.speedLimit
     private var notificationsPaused = choices.notificationsPaused
 
     /** The palette last handed to [DashboardSaves.resolvedNight], so a save is per change. */
@@ -2078,8 +2087,8 @@ class Dashboard @JvmOverloads constructor(
         return hits.sortedBy { it.first }.map { it.second }
     }
 
-    /** The row's top edge now: under the turn card or the divided card while either is drawn. */
-    private fun poiTop(): Int = layout.poiButtonsTop(turnCard() != null, shownOffer() != null)
+    /** The top edge now of what hangs from the pane's top: under the turn card or the divided card while either is drawn. */
+    private fun belowCards(): Int = layout.poiButtonsTop(turnCard() != null, shownOffer() != null)
 
     /** The card as drawn this frame, with distances from the vehicle (else the map's centre). */
     private fun poiCardView(nowMillis: Long): PoiCardView? {
@@ -2688,7 +2697,7 @@ class Dashboard @JvmOverloads constructor(
                     // P11.5: the Gas, Food and Shop buttons, as the bubbles are: over the map
                     // and everything drawn on it, and never a pan.
                     pressedPoiButton = if (pressedMapBubble == null && pressedZoom == null && !onCard) {
-                        layout.hitPoiButton(px, py, poiTop())
+                        layout.hitPoiButton(px, py, belowCards())
                     } else {
                         null
                     }
@@ -3133,7 +3142,7 @@ class Dashboard @JvmOverloads constructor(
         pressedPoiMarker = null
         pressedPoiCardButton = null
         pressedPoiRow = -1
-        if (wasButton != null && layout.hitPoiButton(px, py, poiTop()) == wasButton) {
+        if (wasButton != null && layout.hitPoiButton(px, py, belowCards()) == wasButton) {
             poiButtonPresses[wasButton.ordinal]++
             val on = poiKinds.add(wasButton)
             if (!on) poiKinds.remove(wasButton)
@@ -3302,6 +3311,7 @@ class Dashboard @JvmOverloads constructor(
         if ((weatherView != null || weatherAlert != null) && weatherState.reading?.let { WeatherText.farKm(it.place, weatherFix) } != null) {
             weatherFar = true
         }
+        val limit = shownLimit()
         val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
         return Snapshot(
@@ -3377,14 +3387,20 @@ class Dashboard @JvmOverloads constructor(
             },
             weatherView = weatherView,
             weatherAlert = weatherAlert,
-            poiButtons = PoiButtons(poiKinds(), pressedPoiButton, poiTop()),
+            poiButtons = PoiButtons(poiKinds(), pressedPoiButton, belowCards()),
             poiCard = if (flex == FlexSource.POI) poiCardView(nowMillis) else null,
             homeAssistant = if (homeAssistantOn) HomeAssistantButton(pressedHomeAssistant, homeAssistantState) else null,
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
             voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
             voicePins = voicePins().also { if (it.size > voicePinsMax) voicePinsMax = it.size },
+            speedLimit = limit?.let { SpeedLimitSign.of(layout, it, speedUnit, belowCards()) },
+            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit),
         )
     }
+
+    /** The limit to show, in the driver's unit: guidance gives one only while the vehicle is on the route. */
+    private fun shownLimit(): Int? =
+        if (speedLimitSettings.shown) upcomingTurn?.limit?.shownIn(speedUnit) else null
 
     /** The position the map should follow, or null when nothing has a fix. */
     @Synchronized

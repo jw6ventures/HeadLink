@@ -549,6 +549,34 @@ object RoutePreview {
         out.writeBoolean(classes)
         if (classes) out.write(route.paceClasses)
         out.writeDouble(route.timeScale)
+        // Version 8: the speed limits, so a restart and a route chosen on the phone keep them.
+        writeLimits(out, route.speedLimits)
+    }
+
+    /** Each stretch's start and signed number, 0 for no limit, then for a limit whether it is in mph. */
+    private fun writeLimits(out: DataOutputStream, limits: RouteLimits) {
+        out.writeInt(limits.starts.size)
+        for (k in limits.starts.indices) {
+            val limit = limits.limits[k]
+            out.writeInt(limits.starts[k])
+            out.writeInt(limit?.value ?: 0)
+            if (limit != null) out.writeBoolean(limit.unit == SpeedUnit.MPH)
+        }
+    }
+
+    private fun readLimits(input: DataInputStream, points: Int): RouteLimits {
+        val stretches = count(input.readInt(), points)
+        val starts = IntArray(stretches)
+        val limits = arrayOfNulls<SpeedLimit>(stretches)
+        for (k in 0 until stretches) {
+            starts[k] = input.readInt()
+            if (starts[k] !in 0 until points) throw IOException("route file has a speed limit off the route")
+            val value = input.readInt()
+            if (value == 0) continue
+            if (value !in SpeedLimit.SIGNED) throw IOException("route file speed limit out of range")
+            limits[k] = SpeedLimit(value, if (input.readBoolean()) SpeedUnit.MPH else SpeedUnit.KMH)
+        }
+        return RouteLimits(starts, limits)
     }
 
     private fun writeOptional(out: DataOutputStream, value: String?) {
@@ -622,10 +650,11 @@ object RoutePreview {
             scale = input.readDouble()
             if (!(scale > 0.0 && scale < 10.0)) throw IOException("route file time scale out of range: $scale")
         }
+        val limits = if (version >= 8) readLimits(input, points) else RouteLimits.NONE
         val timed = if (seconds.any { it.isNaN() }) FloatArray(0) else seconds
         return Route(
             latitudes, longitudes, distance, total, indices, exits, commands, timed, starts, names, topSpeed, via,
-            if (shaped) 1 else 0, opened, signs, classes, scale,
+            if (shaped) 1 else 0, opened, signs, classes, scale, speedLimits = limits,
         )
     }
 
@@ -742,9 +771,9 @@ object RoutePreview {
      * 2: routes carry their via point. 3: and whether traffic shaped them (P9). 4: and their
      * exit signs. 5: and their pace classes and time scale. 6: a preview request carries
      * one flag fewer; routes are as at 5. 7: a preview request carries the toll saving after
-     * the time adjustment; routes are as at 5.
+     * the time adjustment; routes are as at 5. 8: routes carry their speed limits.
      */
-    private const val VERSION = 7
+    private const val VERSION = 8
     /** The oldest still read: 2, written before P9, as when 3 was current. */
     private const val OLDEST_VERSION = 2
 

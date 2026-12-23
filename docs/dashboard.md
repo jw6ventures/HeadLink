@@ -179,6 +179,13 @@ middle of the header stays empty; the turn moved to the turn card.
   phone's route line.
 - **Speed.** Setting *Speed unit*, mph (default) or km/h. A missing speed is drawn as
   `— mph`, so it reads as "no reading" rather than a failed drawing.
+- **Over the limit.** While the map pane shows a speed limit, the speed and its unit turn the
+  palette's `warning` colour when the speed is over it by more than the setting *Over-limit
+  margin* (`SpeedLimitMargin`): 0, 5 or 10 in the speed unit, or 5%, 10% (default) or 15% of
+  the limit. The whole numbers on screen are compared: at 10%, 71 in a 65 is not tinted and
+  72 is. There is no smoothing, so the colour can switch back and forth right at the
+  threshold. With no limit on show or no speed reading there is no tint, and nothing in the
+  header ever moves or changes size for it.
 - **Speed and bearing sources.** Each is taken independently:
   - **Speed:** the head unit's `car_speed`, else its `gps_speed`, each only at a validated
     scale; otherwise the phone's.
@@ -594,6 +601,21 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     in the rotation on show and zooms out only, never in. Any drag, pinch, twist, zoom or
     compass press hands the map back to the driver. Take, Keep or recentre returns it to
     following at the old zoom.
+- **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). While the vehicle is on a route, a
+  badge in the pane's top-right corner shows the limit of the road being driven, under the
+  turn card or the divided card.
+  - **Shape** follows the *Speed unit*: a white rectangle with a black border in mph, a white
+    disc with a red ring in km/h. A sign keeps its own colours by day and by night.
+  - **Number:** as signed when the sign is in the driver's unit, else converted and rounded
+    to the nearest whole one.
+  - **Size:** one and a half map bubbles tall, which at 726x480 still clears the zoom bubbles
+    under the taller, stacked offer card.
+  - **Not a control:** a touch on it is a touch on the map.
+  - **Hidden** where the map has no limit for the road, and with no route, while re-routing,
+    off the route and after arriving. Where the limit comes from is in
+    [navigation.md](navigation.md#speed-limits).
+  - **Settings:** *Show speed limit*, on by default, removes both the badge and the header's
+    tint when off. It and *Over-limit margin* are read when projection starts.
 - **Lines on the map** (`MapEngine`, `TrafficLines`):
   - **Route:** cyan `#22C7F0`, 9 px at 240 dpi. The day theme adds a `#0B4F6C` casing
     4 px wider underneath.
@@ -636,7 +658,8 @@ Verified:
 
 - **Truck:** the map, pinch, the turn card, and guidance on the cluster.
 - **Never seen on the truck:** the resize fix, the POI buttons and markers, the
-  divided offer card, and adaptive zoom.
+  divided offer card, adaptive zoom, and the speed limit badge and tint. Whether the badge
+  reads at arm's length on the Ford screen needs a drive.
 - **Lab and host tests only:** the zoom buttons pressed through the lab receiver, and
   marker colours.
 

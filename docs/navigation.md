@@ -601,6 +601,38 @@ route every 20 m past each maneuver and taking the road a majority of samples la
 **Verified:** host tests on a real route and map (with `StreetNames`, before 0.12), and the lab. On the truck a road name
 appears on the cluster; which field it comes from is unknown.
 
+## Speed limits
+
+**What.** Each stretch of a route carries the signed speed limit of its road. The dashboard
+shows the one being driven and tints the speed when it is exceeded
+([dashboard.md](dashboard.md#map-pane)). Nothing is spoken or sent to the cluster.
+
+**Where it comes from.** `OsmAndSpeedLimit` reads the road's own OSM tags from OsmAnd's
+routing data while `OsmAndRouter` builds the route, so nothing is looked up while driving.
+
+- **Which tag.** `maxspeed:motorcar` before `maxspeed`, and of either, the `:forward` or
+  `:backward` one for the way the route drives the road before the one for both ways.
+- **As signed.** The number and its unit are kept, not OsmAnd's metres per second. OsmAnd
+  takes a mile as 1.6 km, so in its figures 75 mph and 120 km/h are the same, and 90 mph is
+  the same as its marker for `maxspeed=none`.
+
+`Route.speedLimits` holds them (`RouteLimits`), kept through scaling, `remainder` and the
+saved route file. `RouteFollower` puts the current one in `NextStep.limit`, only while on the
+route. A route saved by an earlier build has none until the next re-route or new
+destination. The report says `routing_limited_stretches=<with a limit>/<stretches>`, never a
+limit.
+
+**What it does not cover.**
+
+- Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
+  road's class.
+- Conditional limits (school hours, wet roads), variable limits and truck limits.
+- Driving with no route, or off it.
+- A sign changed since the map was made: the limit is the map's, as of its date.
+
+**Verified:** host tests (`SpeedLimitTest`, `OsmAndRoutingTest` over a synthetic file). How
+many real roads carry a limit has not been measured.
+
 ## Exit signs
 
 **What.** At a highway exit the turn card, the cluster and the voice give the exit number

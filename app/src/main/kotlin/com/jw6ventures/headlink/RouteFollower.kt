@@ -47,6 +47,8 @@ class NextStep @JvmOverloads constructor(
     val later: List<LaterStep> = emptyList(),
     /** The exit sign for this maneuver, or null where there is none or none is known. */
     val sign: ExitSign? = null,
+    /** The speed limit of the stretch being driven, or null when it has none or the vehicle is not on the route. */
+    val limit: SpeedLimit? = null,
 )
 
 /** A maneuver past the next one, and the metres along the route from the vehicle to it. */
@@ -201,6 +203,7 @@ class RouteFollower(val route: Route, private val generation: Long) {
                 LaterStep(steps[j].second, along[steps[j].first] - from + lead)
             },
             sign = sign,
+            limit = if (onRoute) route.speedLimits.at(segmentAt(from)) else null,
         )
     }
 

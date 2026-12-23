@@ -147,6 +147,9 @@ class ConnectionActivity : Activity() {
     private lateinit var adaptiveZoomInSpinner: Spinner
     private lateinit var adaptiveZoomGlideSpinner: Spinner
     private lateinit var clockFormatSpinner: Spinner
+    private lateinit var speedLimitCheck: CompoundButton
+    private lateinit var overLimitMarginSpinner: Spinner
+    private lateinit var overLimitMarginLabels: ArrayAdapter<String>
     private lateinit var dayNightSpinner: Spinner
     private lateinit var notificationsOnDashboardCheck: CompoundButton
     private lateinit var callControlsCheck: CompoundButton
@@ -1488,6 +1491,19 @@ class ConnectionActivity : Activity() {
         main.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     }
 
+    /**
+     * Over-limit margin's choices in [unit]'s words. Swapped in one step, because a list seen
+     * empty in between would move the spinner back to its first choice, and save it.
+     */
+    private fun labelOverLimitMargins(unit: SpeedUnit) {
+        val labels = SpeedLimitMargin.entries.map { it.label(unit) }
+        if (overLimitMarginLabels.count > 0 && overLimitMarginLabels.getItem(0) == labels[0]) return
+        overLimitMarginLabels.setNotifyOnChange(false)
+        overLimitMarginLabels.clear()
+        overLimitMarginLabels.addAll(labels)
+        overLimitMarginLabels.notifyDataSetChanged()
+    }
+
     private fun renderState() {
         val stage = SessionController.stage
         val attempt = SessionController.attempt
@@ -1576,6 +1592,8 @@ class ConnectionActivity : Activity() {
         // The unit is the dashboard header's; the demo scene draws no speed at all.
         speedUnitSpinner.isEnabled = sceneSpinner.isEnabled && dashboard
         speedUnitRow.visibility = if (dashboard) View.VISIBLE else View.GONE
+        labelOverLimitMargins(SpeedUnit.entries.getOrElse(speedUnitSpinner.selectedItemPosition) { SpeedUnit.MPH })
+        overLimitMarginSpinner.isEnabled = speedLimitCheck.isChecked
         // The destination's name is the operator's own and may be shown here; the report
         // beside it carries only which source set it. Home says the same in words; this
         // is the pre-P7.7 detail, with where the destination came from and the search time.
@@ -2810,6 +2828,10 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner = spinner(AdaptiveZoomSettings.IN_SECONDS.map(AdaptiveZoomSettings::secondsLabel))
         adaptiveZoomGlideSpinner = spinner(AdaptiveZoomSettings.GLIDE_MILLIS.map(AdaptiveZoomSettings::glideLabel))
         clockFormatSpinner = spinner(ClockFormat.LABELS)
+        speedLimitCheck = switch(R.string.speed_limit_label)
+        overLimitMarginLabels = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ArrayList<String>())
+        labelOverLimitMargins(AppSettings.load(this).speedUnit)
+        overLimitMarginSpinner = Spinner(this).apply { adapter = overLimitMarginLabels }
         dayNightSpinner = spinner(DayNightMode.LABELS)
         notificationsOnDashboardCheck = switch(R.string.notifications_on_dashboard)
         callControlsCheck = switch(R.string.call_controls)
@@ -3135,6 +3157,8 @@ class ConnectionActivity : Activity() {
             ui.card(
                 ui.title(R.string.settings_dashboard),
                 speedUnitRow,
+                ui.withHelp(speedLimitCheck, R.string.speed_limit_label, R.string.speed_limit_help),
+                ui.labelled(R.string.over_limit_margin_label, R.string.over_limit_margin_help, overLimitMarginSpinner),
                 ui.labelled(R.string.clock_format_label, R.string.clock_format_help, clockFormatSpinner),
                 mapSideRow,
                 ui.labelled(R.string.marker_colour_label, null, markerColourSpinner),
@@ -3359,6 +3383,8 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner.setSelection(AdaptiveZoomSettings.IN_SECONDS.indexOf(saved.adaptiveZoom.zoomInSeconds))
         adaptiveZoomGlideSpinner.setSelection(AdaptiveZoomSettings.GLIDE_MILLIS.indexOf(saved.adaptiveZoom.glideMillis))
         clockFormatSpinner.setSelection(saved.clockFormat.ordinal)
+        speedLimitCheck.isChecked = saved.speedLimit.shown
+        overLimitMarginSpinner.setSelection(saved.speedLimit.margin.ordinal)
         dayNightSpinner.setSelection(saved.dayNight.ordinal)
         notificationsOnDashboardCheck.isChecked = saved.notificationsOnDashboard
         callControlsCheck.isChecked = saved.callControls
@@ -3448,6 +3474,8 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner.saves { s, i -> s.copy(adaptiveZoom = s.adaptiveZoom.copy(zoomInSeconds = AdaptiveZoomSettings.IN_SECONDS[i])) }
         adaptiveZoomGlideSpinner.saves { s, i -> s.copy(adaptiveZoom = s.adaptiveZoom.copy(glideMillis = AdaptiveZoomSettings.GLIDE_MILLIS[i])) }
         clockFormatSpinner.saves { s, i -> s.copy(clockFormat = ClockFormat.entries[i]) }
+        speedLimitCheck.saves { s, on -> s.copy(speedLimit = s.speedLimit.copy(shown = on)) }
+        overLimitMarginSpinner.saves { s, i -> s.copy(speedLimit = s.speedLimit.copy(margin = SpeedLimitMargin.entries[i])) }
         dayNightSpinner.saves { s, i -> s.copy(dayNight = DayNightMode.entries[i]) }
         notificationsOnDashboardCheck.saves { s, on -> s.copy(notificationsOnDashboard = on) }
         callControlsCheck.saves { s, on -> s.copy(callControls = on) }

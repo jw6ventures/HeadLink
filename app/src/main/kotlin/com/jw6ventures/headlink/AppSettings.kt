@@ -102,6 +102,8 @@ data class SavedSettings(
      * its own file for replay on a desktop ([RouteCapture]). Off by default; never a report.
      */
     val routeCapture: Boolean = false,
+    /** Settings → Dashboard: Show speed limit and Over-limit margin (docs/dashboard.md, "Map pane"). */
+    val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
 ) {
     /**
      * This value with every stored choice a list no longer offers put back to its
@@ -257,6 +259,8 @@ data class SavedSettings(
             ADAPTIVE_ZOOM_IN_SECONDS to s.adaptiveZoom.zoomInSeconds,
             ADAPTIVE_ZOOM_GLIDE_MILLIS to s.adaptiveZoom.glideMillis,
             ROUTE_CAPTURE to s.routeCapture,
+            SPEED_LIMIT_SHOWN to s.speedLimit.shown,
+            OVER_LIMIT_MARGIN to s.speedLimit.margin.key,
         )
     }
 
@@ -355,6 +359,10 @@ data class SavedSettings(
                     glideMillis = number(ADAPTIVE_ZOOM_GLIDE_MILLIS, d.adaptiveZoom.glideMillis),
                 ),
                 routeCapture = flag(ROUTE_CAPTURE, d.routeCapture),
+                speedLimit = SpeedLimitSettings(
+                    shown = flag(SPEED_LIMIT_SHOWN, d.speedLimit.shown),
+                    margin = SpeedLimitMargin.of(stored[OVER_LIMIT_MARGIN] as? String),
+                ),
             ).repaired()
         }
 
@@ -388,6 +396,8 @@ data class SavedSettings(
         private const val MARKER_COLOUR = "marker_colour"
         private const val CLOCK_FORMAT = "clock_format"
         private const val DAY_NIGHT = "day_night"
+        private const val SPEED_LIMIT_SHOWN = "speed_limit_shown"
+        private const val OVER_LIMIT_MARGIN = "over_limit_margin"
         private const val NOTIFICATIONS_ON_DASHBOARD = "notifications_on_dashboard"
         private const val NOTIFICATION_EXCLUSIONS = "notification_exclusions"
         private const val NOTIFICATIONS_PAUSED = "notifications_paused"
@@ -529,8 +539,8 @@ enum class AutoStart(val reason: String) {
  * leave the truck with lab settings.
  *
  * Choices are stored by their string forms — the spinner values, [SpeedUnit.label],
- * [MarkerColour.key], [ClockFormat.key], [DayNightMode.key], [SpeechMedia.key], [PromptTiming.label],
- * [PromptDetail.label] — never by list position, so reordering a list in a later build
+ * [MarkerColour.key], [ClockFormat.key], [DayNightMode.key], [SpeechMedia.key], [SpeedLimitMargin.key],
+ * [PromptTiming.label], [PromptDetail.label] — never by list position, so reordering a list in a later build
  * cannot silently turn one saved choice into another.
  * Whatever reads back is [SavedSettings.repaired].
  *

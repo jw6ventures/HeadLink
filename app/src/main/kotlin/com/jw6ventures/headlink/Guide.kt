@@ -604,6 +604,7 @@ object Guide {
                 else -> UpcomingTurn(
                     step.instruction, step.metres, step.maneuver.type, step.maneuver.exit, step.onto,
                     step.destinationMetres, shown(step.destinationSeconds), step.later,
+                    step.limit,
                 )
             },
         )
@@ -728,6 +729,8 @@ class UpcomingTurn @JvmOverloads constructor(
     val destinationSeconds: Int? = null,
     /** The maneuvers after this one ([RouteFollower.LATER_STEPS] at most). */
     val later: List<LaterStep> = emptyList(),
+    /** The speed limit where the vehicle is on the route, or null when there is none to show. */
+    val limit: SpeedLimit? = null,
 ) {
     companion object {
         const val REROUTING = "Rerouting…"

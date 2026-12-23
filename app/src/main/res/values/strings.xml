@@ -113,6 +113,10 @@ Incomplete from a previous run: %3$s</string>
     <string name="marker_colour_label">Vehicle marker colour</string>
     <string name="clock_format_label">Clock</string>
     <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here. Takes effect when projection next starts.</string>
+    <string name="speed_limit_label">Show speed limit</string>
+    <string name="speed_limit_help">While following a route, the map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. The limit is the map\'s and can be out of date: the sign on the road is the one that counts. Takes effect when projection next starts.</string>
+    <string name="over_limit_margin_label">Over-limit margin</string>
+    <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone. Takes effect when projection next starts.</string>
     <string name="day_night_label">Day/night</string>
     <string name="notifications_on_dashboard">Notifications on the dashboard</string>
     <string name="call_controls">Call controls</string>

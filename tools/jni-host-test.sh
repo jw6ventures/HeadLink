@@ -122,7 +122,8 @@
 #   road saving a few percent left for the free detour at 20% asked (where avoid_toll keeps
 #   it) and kept at 1%, no toll-free route from on the toll road, the toll-free search out
 #   of memory or throwing keeping the toll road, and the road ahead walked only where the
-#   car profile's oneway:motorcar lets a car go. OBF_DIR with
+#   car profile's oneway:motorcar lets a car go, and a road in pieces
+#   giving each piece's own speed limit both ways. OBF_DIR with
 #   Us_texas_austin_northamerica.obf adds a 58 km route with a jam under the phone's 256 MB
 #   heap (the plain search's memory failure), a hierarchy route weighed at the hierarchy's
 #   whole cost, and with the San Antonio map from another OsmAnd build, that the hierarchy
@@ -142,6 +143,12 @@
 #   screen built before, the stage conditions, the stored form and its repair — the marker
 #   colours and day/night cycle, and every branch of the plug-in auto-start rule; since
 #   P8.2 the voice guidance keys P8.3's screens build on.
+# * SpeedLimitTest: the speed limit - a road's tags read as signed (the car's own, the
+#   direction driven, none, values that are no limit), the number in the driver's unit, every
+#   margin at its boundary, the limits kept by every route made from another and by the route
+#   file, given by the follower only on the route, and the dashboard's badge and tint; the
+#   badge clear of the cards, buttons, bubbles and credits, with its number inside it, at
+#   1080p, 726x480 and 800x480 both sides. Its drawing and its legibility need a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
 #   order, the flex tile's notification filter and feed, and the call state mapping. The
@@ -358,6 +365,7 @@ java -cp "$out:$classes:$stdlib" DashboardTripTest
 java -cp "$out:$classes:$stdlib" DashboardFlexTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
+java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest
 java -cp "$out:$classes:$stdlib" RouteCaptureTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoutePlannerTest "${OBF_DIR:-}"
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoadAheadTest "${OBF_DIR:-}"
