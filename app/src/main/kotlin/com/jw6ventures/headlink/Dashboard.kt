@@ -26,6 +26,9 @@ data class AlternativeMark @JvmOverloads constructor(
     val route: Route? = null,
 )
 
+/** What moves with the map on one frame, in drawing order. */
+private class MovingBubbles(val alternatives: List<AlternativeBubble>, val voicePins: List<VoicePinView>)
+
 /** An alternative's bubble on this frame: where, what it says, and whether a finger is on it. */
 data class AlternativeBubble(val id: Long, val box: Box, val label: String, val pressed: Boolean)
 
@@ -217,18 +220,14 @@ class DashboardLayout @JvmOverloads constructor(
     /**
      * A live alternative's "+6 min" bubble centred on ([x], [y]), kept inside the map pane:
      * as tall as three quarters of a map bubble, wide enough for "+12 min", and never
-     * smaller than a finger. One that would touch [badge], the speed limit in the pane's
-     * top-right corner, goes to its left: under it the bubble would be hidden and still
-     * take the press.
+     * smaller than a finger.
      */
-    @JvmOverloads
-    fun alternativeBubble(x: Int, y: Int, badge: Box? = null): Box {
+    fun alternativeBubble(x: Int, y: Int): Box {
         val height = maxOf(24, bubbleSize * 3 / 4)
         val width = height * 5 / 2
         val left = (x - width / 2).coerceIn(map.x, maxOf(map.x, map.right - width))
         val top = (y - height / 2).coerceIn(map.y, maxOf(map.y, map.bottom - height))
-        val bubble = Box(left, top, width, height)
-        return if (badge != null && bubble.overlaps(badge)) bubble.copy(x = badge.x - margin - width) else bubble
+        return Box(left, top, width, height)
     }
 
     /** The zoom action at a point, or null. Square targets, as [hitMapBubble] explains. */
@@ -606,8 +605,7 @@ class DashboardLayout @JvmOverloads constructor(
         (0 until minOf(count, VOICE_PANEL_ROWS)).firstOrNull { voicePanelRow(it, count).contains(px, py) } ?: -1
 
     /** A numbered voice pin centred on ([x], [y]): the same bubble as a live alternative's. */
-    @JvmOverloads
-    fun voicePin(x: Int, y: Int, badge: Box? = null): Box = alternativeBubble(x, y, badge)
+    fun voicePin(x: Int, y: Int): Box = alternativeBubble(x, y)
 
     /**
      * The three transport buttons across the lower part of the media pane, right of the
@@ -974,6 +972,16 @@ class DashboardLayout @JvmOverloads constructor(
         } else {
             Box(map.x + margin + index * (bubbleSize + margin), top, bubbleSize, bubbleSize)
         }
+
+    /**
+     * Everything that has a fixed place over the map under the cards, with the POI buttons at
+     * [poiTop]: the buttons and bubbles, whether or not a setting shows them all, and both credits.
+     */
+    fun mapControls(poiTop: Int): List<Box> =
+        PoiRules.ORDER.indices.map { poiButton(it, poiTop) } +
+            MAP_ACTIONS.indices.map(::mapBubble) +
+            ZOOM_ACTIONS.indices.map(::zoomBubble) +
+            listOf(voiceBubble, homeAssistantBubble, trafficAttribution, Box(map.x, attributionTop, map.width, map.bottom - attributionTop))
 
     /**
      * Whether the column fits between [top] and the voice assistant's mic bubble, at the top
@@ -2277,33 +2285,45 @@ class Dashboard @JvmOverloads constructor(
         }
     }
 
-    /** Each alternative's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun alternativeBubbles(): List<AlternativeBubble> {
-        val badge = speedLimitSign()?.box
-        return alternatives.mapNotNull { mark ->
-            mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) ->
-                AlternativeBubble(mark.id, layout.alternativeBubble(x, y, badge), mark.label, mark.id == pressedAlternative)
-            }
+    /**
+     * The alternatives' bubbles and the voice pins, where the map puts them now: one off the
+     * pane is not drawn and takes no press. Placed together, because one moved out from under
+     * the speed limit badge must not land on another of either kind.
+     */
+    private fun movingBubbles(): MovingBubbles {
+        val marks = alternatives.mapNotNull { mark ->
+            mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) -> mark to layout.alternativeBubble(x, y) }
         }
+        val pins = voiceContent?.pins.orEmpty().withIndex().mapNotNull { pin ->
+            mapControl.marker(layout.map, pin.value.latitude to pin.value.longitude)?.let { (x, y) -> pin to layout.voicePin(x, y) }
+        }
+        val places = clearOfBadge((marks + pins).map { it.second })
+        return MovingBubbles(
+            marks.zip(places).mapNotNull { (drawn, place) ->
+                val mark = drawn.first
+                place?.let { AlternativeBubble(mark.id, it, mark.label, mark.id == pressedAlternative) }
+            },
+            pins.zip(places.drop(marks.size)).mapNotNull { (drawn, place) ->
+                val (index, pin) = drawn.first
+                place?.let { VoicePinView(index, it, pin.label, index == pressedVoicePin) }
+            },
+        )
+    }
+
+    private fun clearOfBadge(bubbles: List<Box>): List<Box?> {
+        val badge = speedLimitSign()?.box ?: return bubbles
+        // The badge hangs under the cards, so what is level with it or lower is clear of them.
+        val area = Box(layout.map.x, badge.y, layout.map.width, layout.map.bottom - badge.y)
+        return BubblePlacement.clearOfBadge(bubbles, badge, layout.mapControls(badge.y), area, layout.margin)
     }
 
     /** The alternative whose bubble is at a point, the last drawn (topmost) first, or null. */
     private fun hitAlternative(px: Int, py: Int): Long? =
-        alternativeBubbles().lastOrNull { it.box.contains(px, py) }?.id
-
-    /** Each voice pin's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun voicePins(): List<VoicePinView> {
-        val badge = speedLimitSign()?.box
-        return voiceContent?.pins.orEmpty().mapIndexedNotNull { i, pin ->
-            mapControl.marker(layout.map, pin.latitude to pin.longitude)?.let { (x, y) ->
-                VoicePinView(i, layout.voicePin(x, y, badge), pin.label, i == pressedVoicePin)
-            }
-        }
-    }
+        movingBubbles().alternatives.lastOrNull { it.box.contains(px, py) }?.id
 
     /** The voice pin at a point, the last drawn (topmost) first, as its index, or -1. */
     private fun hitVoicePin(px: Int, py: Int): Int =
-        voicePins().lastOrNull { it.box.contains(px, py) }?.index ?: -1
+        movingBubbles().voicePins.lastOrNull { it.box.contains(px, py) }?.index ?: -1
 
     /** Whether a point is on the turn card, or on the divided card while an offer is up. */
     private fun onCard(px: Int, py: Int): Boolean =
@@ -3325,6 +3345,7 @@ class Dashboard @JvmOverloads constructor(
             weatherFar = true
         }
         val limit = speedLimitSign()
+        val moving = movingBubbles()
         val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
         return Snapshot(
@@ -3353,7 +3374,7 @@ class Dashboard @JvmOverloads constructor(
             mapFollowing = mapControl.following,
             mapRotation = Math.round(mapControl.rotation),
             mapMarker = mapControl.marker(layout.map, followPosition()),
-            alternativeBubbles = alternativeBubbles().also { if (it.isNotEmpty()) alternativeBubbleFrames++ },
+            alternativeBubbles = moving.alternatives.also { if (it.isNotEmpty()) alternativeBubbleFrames++ },
             mapArrow = arrow,
             tileTaps = tileTaps.toList(),
             favorites = favorites,
@@ -3405,7 +3426,7 @@ class Dashboard @JvmOverloads constructor(
             homeAssistant = if (homeAssistantOn) HomeAssistantButton(pressedHomeAssistant, homeAssistantState) else null,
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
             voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
-            voicePins = voicePins().also { if (it.size > voicePinsMax) voicePinsMax = it.size },
+            voicePins = moving.voicePins.also { if (it.size > voicePinsMax) voicePinsMax = it.size },
             speedLimit = limit,
             overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit.limit),
         )

@@ -3,7 +3,8 @@
 // every margin at its boundary, the limit kept through everything that makes one route from
 // another and through the route file, when the follower gives one, and on the dashboard the
 // badge and the tint, the setting that turns both off, a touch on the badge, what moves with
-// the map (alternatives, voice pins, places) kept from under it, and the badge
+// the map (alternatives, voice pins, places) kept from under it and from under each other,
+// and the badge
 // clear of everything drawn over the map at 1080p, 726x480 and 800x480 both ways round. Text
 // widths are DashboardLayout.EM_PER_CHARACTER's estimate; the drawing itself is not run here.
 // OsmAndRoutingTest reads the limits off a route over a synthetic map.
@@ -15,6 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Box;
+import com.jw6ventures.headlink.BubblePlacement;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardChoices;
 import com.jw6ventures.headlink.DashboardLayout;
@@ -40,6 +42,7 @@ import com.jw6ventures.headlink.SpeedLimitSign;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.UpcomingTurn;
+import com.jw6ventures.headlink.VoicePanelAction;
 import com.jw6ventures.headlink.VoicePanelContent;
 import com.jw6ventures.headlink.VoicePin;
 import com.jw6ventures.headlink.VoiceRow;
@@ -59,6 +62,7 @@ public final class SpeedLimitTest {
         theFollowerGivesOneOnlyOnTheRoute();
         theDashboardShowsAndTints();
         offRemovesBoth();
+        withNoRoomItIsLeftOut();
         aTouchOnTheBadgeIsOnTheMap();
         for (OfferLayout offer : OfferLayout.values()) {
             for (boolean left : new boolean[] {true, false}) {
@@ -72,6 +76,9 @@ public final class SpeedLimitTest {
                 nothingOnTheMapIsUnderTheBadge(new DashboardLayout(0, 0, 1920, 1080, left), unit);
                 nothingOnTheMapIsUnderTheBadge(new DashboardLayout(74, 0, 726, 480, left), unit);
                 nothingOnTheMapIsUnderTheBadge(new DashboardLayout(0, 0, 800, 480, left), unit);
+                twoChoicesStayTwo(new DashboardLayout(0, 0, 1920, 1080, left), unit);
+                twoChoicesStayTwo(new DashboardLayout(74, 0, 726, 480, left), unit);
+                twoChoicesStayTwo(new DashboardLayout(0, 0, 800, 480, left), unit);
             }
         }
         System.out.println("jni-host-test: ok " + passed + " speed limit checks");
@@ -322,7 +329,7 @@ public final class SpeedLimitTest {
 
     /**
      * An alternative, a voice pin and a place's marker, each put by the map under the badge:
-     * the first two are drawn and pressed beside it, and a tap on the badge takes none of them.
+     * the first two are drawn and pressed clear of it, and a tap on the badge takes none of them.
      */
     private static void nothingOnTheMapIsUnderTheBadge(DashboardLayout l, SpeedUnit unit) {
         String at = l.getWidth() + "x" + l.getHeight() + (l.getMapOnLeft() ? "L " : "R ") + unit + ": ";
@@ -339,7 +346,7 @@ public final class SpeedLimitTest {
 
         d.alternatives(List.of(new AlternativeMark(7L, under[0], under[1], "+6 min")));
         Box bubble = d.nextFrame(0).getAlternativeBubbles().get(0).getBox();
-        besideTheBadge(l, bubble, badge, at + "alternative");
+        clearOfTheBadge(l, bubble, badge, at + "alternative");
         tap(d, badge.getCenterX(), badge.getCenterY());
         check(d.takeAlternativePick() == null, at + "a tap on the badge takes no alternative");
         tap(d, bubble.getCenterX(), bubble.getCenterY());
@@ -347,17 +354,10 @@ public final class SpeedLimitTest {
         d.alternatives(List.of());
 
         // The panel frames the map on its pins, so the pin goes under the badge by a pan after.
-        d.voicePanel(new VoicePanelContent("Go to Walmart?", null, null, List.of(new VoiceRow("Walmart", "Rockdale")), "Go",
-            List.of(new VoicePin(LAT, LON, "1"))));
-        d.mapCamera(0);
-        Box pin = d.nextFrame(0).getVoicePins().get(0).getBox();
-        int startX = l.getMap().getCenterX(), startY = l.getMap().getCenterY() + pin.getHeight() * 2;
-        d.touch("down", startX, startY, 0);
-        d.touch("move", startX + badge.getCenterX() - pin.getCenterX(), startY + badge.getCenterY() - pin.getCenterY(), 50);
-        d.touch("up", startX + badge.getCenterX() - pin.getCenterX(), startY + badge.getCenterY() - pin.getCenterY(), 100);
-        d.mapCamera(100);
-        pin = d.nextFrame(100).getVoicePins().get(0).getBox();
-        besideTheBadge(l, pin, badge, at + "voice pin");
+        d.voicePanel(panel(new VoicePin(LAT, LON, "1")));
+        panFirstPinUnder(d, l, badge);
+        Box pin = d.nextFrame(100).getVoicePins().get(0).getBox();
+        clearOfTheBadge(l, pin, badge, at + "voice pin");
         d.takeVoicePanelAction();
         tap(d, badge.getCenterX(), badge.getCenterY());
         check(d.takeVoicePanelAction() == null, at + "a tap on the badge takes no pin");
@@ -365,10 +365,129 @@ public final class SpeedLimitTest {
         check(d.takeVoicePanelAction() != null, at + "a tap on the pin where it is drawn does");
     }
 
-    /** Moved exactly beside it, so the place really was under the badge, and under no POI button there. */
-    private static void besideTheBadge(DashboardLayout l, Box bubble, Box badge, String what) {
-        check(bubble.getRight() == badge.getX() - l.getMargin() && bubble.getX() >= l.getMap().getX(), what + " " + bubble + " beside " + badge);
-        for (int i = 0; i < 3; i++) check(!overlaps(bubble, l.poiButton(i, badge.getY())), what + " " + bubble + " clear of POI button " + i);
+    /** A margin clear of the badge and of everything with a fixed place there, inside the pane. */
+    private static void clearOfTheBadge(DashboardLayout l, Box bubble, Box badge, String what) {
+        Box map = l.getMap();
+        check(bubble.getX() >= map.getX() && bubble.getRight() <= map.getRight() && bubble.getY() >= badge.getY()
+            && bubble.getBottom() <= map.getBottom(), what + " " + bubble + " in the pane, under the cards");
+        check(!overlaps(bubble, grown(badge, l.getMargin())), what + " " + bubble + " clear of " + badge);
+        for (Box control : l.mapControls(badge.getY())) {
+            check(!overlaps(bubble, grown(control, l.getMargin())), what + " " + bubble + " clear of " + control);
+        }
+    }
+
+    private static Box grown(Box b, int by) {
+        return new Box(b.getX() - by, b.getY() - by, b.getWidth() + 2 * by, b.getHeight() + 2 * by);
+    }
+
+    private static VoicePanelContent panel(VoicePin... pins) {
+        return new VoicePanelContent("Which one?", null, null, List.of(new VoiceRow("Walmart", "Rockdale"), new VoiceRow("H-E-B", "Cameron")),
+            "Go", List.of(pins));
+    }
+
+    /** Drags the map until the place of the panel's first pin is under the middle of the badge, by 100 ms. */
+    private static void panFirstPinUnder(Dashboard d, DashboardLayout l, Box badge) {
+        d.mapCamera(0);
+        Box pin = d.nextFrame(0).getVoicePins().get(0).getBox();
+        int startX = l.getMap().getCenterX(), startY = l.getMap().getCenterY() + pin.getHeight() * 2;
+        int endX = startX + badge.getCenterX() - pin.getCenterX(), endY = startY + badge.getCenterY() - pin.getCenterY();
+        d.touch("down", startX, startY, 0);
+        d.touch("move", endX, endY, 50);
+        d.touch("up", endX, endY, 100);
+        d.mapCamera(100);
+    }
+
+    /**
+     * Two choices, one the map puts under the badge and one anywhere along its left or under
+     * it: drawn apart, and a tap on the middle of each takes that one, whichever is listed
+     * first. For alternatives, and for voice pins, and for one of each.
+     */
+    private static void twoChoicesStayTwo(DashboardLayout l, SpeedUnit unit) {
+        String size = l.getWidth() + "x" + l.getHeight() + (l.getMapOnLeft() ? "L " : "R ") + unit + " ";
+        Dashboard d = dashboard(l, unit, new SpeedLimitSettings());
+        d.upcomingTurn(driving(limit(30, MPH)));
+        at(d, 30, unit);
+        MapCamera camera = d.mapCamera(0);
+        Box badge = d.nextFrame(0).getSpeedLimit().getBox();
+        Box shape = l.alternativeBubble(l.getMap().getCenterX(), l.getMap().getCenterY());
+        double[] under = placeAt(camera, l.getMap(), badge.getCenterX(), badge.getCenterY());
+        for (int dy = 0; dy <= 2 * shape.getHeight(); dy += shape.getHeight() / 2) {
+            for (int dx = 0; dx <= 3 * shape.getWidth(); dx += shape.getWidth() / 8) {
+                int x = badge.getCenterX() - dx, y = badge.getCenterY() + dy;
+                if (!l.getMap().contains(x, y)) continue;
+                String at = size + "-" + dx + "+" + dy + ": ";
+                double[] other = placeAt(camera, l.getMap(), x, y);
+                AlternativeMark first = new AlternativeMark(7L, under[0], under[1], "+6 min"), second = new AlternativeMark(8L, other[0], other[1], "+9 min");
+                for (List<AlternativeMark> marks : List.of(List.of(first, second), List.of(second, first))) {
+                    d.alternatives(marks);
+                    var drawn = d.nextFrame(0).getAlternativeBubbles();
+                    check(drawn.size() == 2, at + "both alternatives are drawn");
+                    check(!overlaps(drawn.get(0).getBox(), drawn.get(1).getBox()), at + "alternatives apart: " + drawn);
+                    for (var bubble : drawn) {
+                        if (onAControl(l, bubble.getBox(), badge)) continue;
+                        tap(d, bubble.getBox().getCenterX(), bubble.getBox().getCenterY());
+                        check(Long.valueOf(bubble.getId()).equals(d.takeAlternativePick()), at + "a tap on each alternative takes it");
+                    }
+                }
+                Box natural = l.alternativeBubble(x, y);
+                if (!overlaps(natural, badge)) {
+                    check(d.nextFrame(0).getAlternativeBubbles().get(0).getBox().equals(natural), at + "one clear of the badge is not moved");
+                }
+            }
+        }
+        d.alternatives(List.of());
+        for (int dx : new int[] {0, shape.getWidth() / 2, shape.getWidth(), shape.getWidth() * 3 / 2}) twoPins(l, unit, dx, size + "pins -" + dx + ": ");
+    }
+
+    /** The first pin under the badge and the second [dx] left of it, in both orders, then with an alternative there as well. */
+    private static void twoPins(DashboardLayout l, SpeedUnit unit, int dx, String at) {
+        for (int sign : new int[] {1, -1}) {
+            Dashboard d = dashboard(l, unit, new SpeedLimitSettings());
+            d.upcomingTurn(driving(limit(30, MPH)));
+            at(d, 30, unit);
+            MapCamera camera = d.mapCamera(0);
+            Box badge = d.nextFrame(0).getSpeedLimit().getBox(), map = l.getMap();
+            double[] left = placeAt(camera, map, map.getCenterX() - dx, map.getCenterY()), right = {0, camera.getLongitude()};
+            VoicePin one = new VoicePin(camera.getLatitude(), left[1], "1"), two = new VoicePin(camera.getLatitude(), right[1], "2");
+            d.voicePanel(sign > 0 ? panel(two, one) : panel(one, two));
+            // The rightmost of the two goes under the badge, whichever is listed first.
+            Box badgeForFirst = sign > 0 ? badge : new Box(badge.getX() - dx, badge.getY(), badge.getWidth(), badge.getHeight());
+            panFirstPinUnder(d, l, badgeForFirst);
+            double[] place = placeAt(d.mapCamera(100), map, badge.getCenterX(), badge.getCenterY());
+            d.alternatives(List.of(new AlternativeMark(7L, place[0], place[1], "+6 min")));
+            Dashboard.Snapshot s = d.nextFrame(100);
+            var pins = s.getVoicePins();
+            check(pins.size() == 2 && s.getAlternativeBubbles().size() == 1, at + "both pins and the alternative are drawn");
+            List<Box> boxes = List.of(pins.get(0).getBox(), pins.get(1).getBox(), s.getAlternativeBubbles().get(0).getBox());
+            for (int i = 0; i < 3; i++) {
+                check(!overlaps(boxes.get(i), badge), at + "clear of the badge: " + boxes.get(i));
+                for (int j = 0; j < i; j++) check(!overlaps(boxes.get(i), boxes.get(j)), at + "apart: " + boxes);
+            }
+            d.takeVoicePanelAction();
+            for (var pin : pins) {
+                if (onAControl(l, pin.getBox(), badge)) continue;
+                tap(d, pin.getBox().getCenterX(), pin.getBox().getCenterY());
+                check(new VoicePanelAction.Row(pin.getIndex()).equals(d.takeVoicePanelAction()), at + "a tap on each pin takes it");
+            }
+            tap(d, boxes.get(2).getCenterX(), boxes.get(2).getCenterY());
+            check(Long.valueOf(7L).equals(d.takeAlternativePick()), at + "a tap on the alternative takes it");
+        }
+    }
+
+    /** Whether the map itself put the middle of a bubble under a control, which wins the press there as it always has. */
+    private static boolean onAControl(DashboardLayout l, Box bubble, Box badge) {
+        for (Box control : l.mapControls(badge.getY())) if (control.contains(bubble.getCenterX(), bubble.getCenterY())) return true;
+        return false;
+    }
+
+    /** With every place taken the bubble is left out, and never drawn over another. */
+    private static void withNoRoomItIsLeftOut() {
+        Box badge = new Box(100, 0, 40, 40), under = new Box(110, 10, 30, 20), area = new Box(0, 0, 140, 60);
+        Box control = new Box(0, 0, 60, 60);
+        check(Arrays.asList(new Box(65, 0, 30, 20)).equals(BubblePlacement.INSTANCE.clearOfBadge(
+            List.of(under), badge, List.of(control, new Box(65, 25, 75, 35)), area, 5)), "the one place there is");
+        check(Arrays.asList(new Box(62, 5, 30, 20), null).equals(BubblePlacement.INSTANCE.clearOfBadge(
+            List.of(new Box(62, 5, 30, 20), under), badge, List.of(control, new Box(65, 40, 75, 20)), area, 5)), "none left: left out");
     }
 
     /** The latitude and longitude the north-up [camera] draws at ([x], [y]). */
@@ -411,9 +530,22 @@ public final class SpeedLimitTest {
                             && box.getBottom() <= map.getBottom(), at + "in the pane's top right");
                         for (Box other : others) check(!overlaps(box, other), at + unit + " " + box + " clear of " + other);
                         theNumberFits(sign, at + unit + " " + limit);
+                        theChoicesUnderItHaveRoom(l, box, at + unit + " " + limit);
                     }
                 }
             }
+        }
+    }
+
+    /** Under any card, three choices the map puts under the badge at once each get a place of their own. */
+    private static void theChoicesUnderItHaveRoom(DashboardLayout l, Box badge, String what) {
+        Box map = l.getMap(), under = l.alternativeBubble(badge.getCenterX(), badge.getCenterY());
+        List<Box> placed = BubblePlacement.INSTANCE.clearOfBadge(List.of(under, under, under), badge, l.mapControls(badge.getY()),
+            new Box(map.getX(), badge.getY(), map.getWidth(), map.getBottom() - badge.getY()), l.getMargin());
+        for (int i = 0; i < 3; i++) {
+            check(placed.get(i) != null, what + ": room for choice " + i);
+            clearOfTheBadge(l, placed.get(i), badge, what);
+            for (int j = 0; j < i; j++) check(!overlaps(placed.get(i), placed.get(j)), what + ": apart " + placed);
         }
     }
 
