@@ -2,7 +2,8 @@
 // direction driven, none, values that are no limit), the number shown in the driver's unit,
 // every margin at its boundary, the limit kept through everything that makes one route from
 // another and through the route file, when the follower gives one, and on the dashboard the
-// badge and the tint, the setting that turns both off, a touch on the badge, and the badge
+// badge and the tint, the setting that turns both off, a touch on the badge, what moves with
+// the map (alternatives, voice pins, places) kept from under it, and the badge
 // clear of everything drawn over the map at 1080p, 726x480 and 800x480 both ways round. Text
 // widths are DashboardLayout.EM_PER_CHARACTER's estimate; the drawing itself is not run here.
 // OsmAndRoutingTest reads the limits off a route over a synthetic map.
@@ -12,6 +13,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardChoices;
@@ -20,9 +22,13 @@ import com.jw6ventures.headlink.FollowState;
 import com.jw6ventures.headlink.FollowResult;
 import com.jw6ventures.headlink.LiveAlternative;
 import com.jw6ventures.headlink.Maneuvers;
+import com.jw6ventures.headlink.MapCamera;
+import com.jw6ventures.headlink.MapControl;
+import com.jw6ventures.headlink.ObfPoi;
 import com.jw6ventures.headlink.OfferLayout;
 import com.jw6ventures.headlink.OsmAndSpeedLimit;
 import com.jw6ventures.headlink.PhoneSnapshot;
+import com.jw6ventures.headlink.PoiKind;
 import com.jw6ventures.headlink.Route;
 import com.jw6ventures.headlink.RouteFollower;
 import com.jw6ventures.headlink.RouteLimits;
@@ -34,6 +40,9 @@ import com.jw6ventures.headlink.SpeedLimitSign;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.UpcomingTurn;
+import com.jw6ventures.headlink.VoicePanelContent;
+import com.jw6ventures.headlink.VoicePin;
+import com.jw6ventures.headlink.VoiceRow;
 import net.osmand.binary.BinaryMapRouteReaderAdapter.RouteRegion;
 import net.osmand.binary.RouteDataObject;
 
@@ -56,6 +65,13 @@ public final class SpeedLimitTest {
                 theBadgeIsClearOfEverything(new DashboardLayout(0, 0, 1920, 1080, left, offer));
                 theBadgeIsClearOfEverything(new DashboardLayout(74, 0, 726, 480, left, offer));
                 theBadgeIsClearOfEverything(new DashboardLayout(0, 0, 800, 480, left, offer));
+            }
+        }
+        for (boolean left : new boolean[] {true, false}) {
+            for (SpeedUnit unit : SpeedUnit.values()) {
+                nothingOnTheMapIsUnderTheBadge(new DashboardLayout(0, 0, 1920, 1080, left), unit);
+                nothingOnTheMapIsUnderTheBadge(new DashboardLayout(74, 0, 726, 480, left), unit);
+                nothingOnTheMapIsUnderTheBadge(new DashboardLayout(0, 0, 800, 480, left), unit);
             }
         }
         System.out.println("jni-host-test: ok " + passed + " speed limit checks");
@@ -302,6 +318,70 @@ public final class SpeedLimitTest {
         d.touch("move", badge.getCenterX() - 60, badge.getCenterY() + 60, 50);
         d.touch("up", badge.getCenterX() - 60, badge.getCenterY() + 60, 100);
         check(!d.nextFrame(0).getMapFollowing(), "a drag begun on the badge pans the map under it");
+    }
+
+    /**
+     * An alternative, a voice pin and a place's marker, each put by the map under the badge:
+     * the first two are drawn and pressed beside it, and a tap on the badge takes none of them.
+     */
+    private static void nothingOnTheMapIsUnderTheBadge(DashboardLayout l, SpeedUnit unit) {
+        String at = l.getWidth() + "x" + l.getHeight() + (l.getMapOnLeft() ? "L " : "R ") + unit + ": ";
+        Dashboard d = dashboard(l, unit, new SpeedLimitSettings());
+        d.upcomingTurn(driving(limit(30, MPH)));
+        at(d, 30, unit);
+        MapCamera camera = d.mapCamera(0);
+        Box badge = d.nextFrame(0).getSpeedLimit().getBox();
+        double[] under = placeAt(camera, l.getMap(), badge.getCenterX(), badge.getCenterY());
+
+        d.pois(List.of(new ObfPoi(1, under[0], under[1], "Shell", null, "transportation", "fuel", PoiKind.GAS, null, null, "f.obf")));
+        tap(d, badge.getCenterX(), badge.getCenterY());
+        check(d.poiCard() == null, at + "a tap on the badge opens no hidden marker");
+
+        d.alternatives(List.of(new AlternativeMark(7L, under[0], under[1], "+6 min")));
+        Box bubble = d.nextFrame(0).getAlternativeBubbles().get(0).getBox();
+        besideTheBadge(l, bubble, badge, at + "alternative");
+        tap(d, badge.getCenterX(), badge.getCenterY());
+        check(d.takeAlternativePick() == null, at + "a tap on the badge takes no alternative");
+        tap(d, bubble.getCenterX(), bubble.getCenterY());
+        check(Long.valueOf(7L).equals(d.takeAlternativePick()), at + "a tap on the bubble where it is drawn does");
+        d.alternatives(List.of());
+
+        // The panel frames the map on its pins, so the pin goes under the badge by a pan after.
+        d.voicePanel(new VoicePanelContent("Go to Walmart?", null, null, List.of(new VoiceRow("Walmart", "Rockdale")), "Go",
+            List.of(new VoicePin(LAT, LON, "1"))));
+        d.mapCamera(0);
+        Box pin = d.nextFrame(0).getVoicePins().get(0).getBox();
+        int startX = l.getMap().getCenterX(), startY = l.getMap().getCenterY() + pin.getHeight() * 2;
+        d.touch("down", startX, startY, 0);
+        d.touch("move", startX + badge.getCenterX() - pin.getCenterX(), startY + badge.getCenterY() - pin.getCenterY(), 50);
+        d.touch("up", startX + badge.getCenterX() - pin.getCenterX(), startY + badge.getCenterY() - pin.getCenterY(), 100);
+        d.mapCamera(100);
+        pin = d.nextFrame(100).getVoicePins().get(0).getBox();
+        besideTheBadge(l, pin, badge, at + "voice pin");
+        d.takeVoicePanelAction();
+        tap(d, badge.getCenterX(), badge.getCenterY());
+        check(d.takeVoicePanelAction() == null, at + "a tap on the badge takes no pin");
+        tap(d, pin.getCenterX(), pin.getCenterY());
+        check(d.takeVoicePanelAction() != null, at + "a tap on the pin where it is drawn does");
+    }
+
+    /** Moved exactly beside it, so the place really was under the badge, and under no POI button there. */
+    private static void besideTheBadge(DashboardLayout l, Box bubble, Box badge, String what) {
+        check(bubble.getRight() == badge.getX() - l.getMargin() && bubble.getX() >= l.getMap().getX(), what + " " + bubble + " beside " + badge);
+        for (int i = 0; i < 3; i++) check(!overlaps(bubble, l.poiButton(i, badge.getY())), what + " " + bubble + " clear of POI button " + i);
+    }
+
+    /** The latitude and longitude the north-up [camera] draws at ([x], [y]). */
+    private static double[] placeAt(MapCamera camera, Box pane, int x, int y) {
+        double world = camera.getScale() * MapControl.DEFAULT_TILE_SIZE;
+        double mercator = Math.log(Math.tan(Math.PI / 4 + Math.toRadians(camera.getLatitude()) / 2)) - 2 * Math.PI * (y - pane.getCenterY()) / world;
+        return new double[] {Math.toDegrees(2 * Math.atan(Math.exp(mercator)) - Math.PI / 2),
+            camera.getLongitude() + 360 * (x - pane.getCenterX()) / world};
+    }
+
+    private static void tap(Dashboard d, int x, int y) {
+        d.touch("down", x, y, 1_000);
+        d.touch("up", x, y, 1_050);
     }
 
     // --- fit -------------------------------------------------------------------------

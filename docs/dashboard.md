@@ -610,7 +610,10 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     to the nearest whole one.
   - **Size:** one and a half map bubbles tall, which at 726x480 still clears the zoom bubbles
     under the taller, stacked offer card.
-  - **Not a control:** a touch on it is a touch on the map.
+  - **Not a control:** a touch on it is a touch on the map, and never on a place's marker
+    hidden under it.
+  - **Moving bubbles keep clear:** a "+N min" bubble or a voice pin that the map would put
+    under the badge is drawn, and pressed, just left of it.
   - **Hidden** where the map has no limit for the road, and with no route, while re-routing,
     off the route and after arriving. Where the limit comes from is in
     [navigation.md](navigation.md#speed-limits).

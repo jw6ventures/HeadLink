@@ -1070,14 +1070,6 @@ public final class OsmAndRoutingTest {
         return new RouteOptions(false, avoid, false, false, false, 121, 0, true, true, saving);
     }
 
-    /**
-     * 50 m of toll road beside a free detour of about 950 m, on a 20 km trip: the toll road
-     * saves a few percent. The car profile's avoid_toll still takes it, so a toll check that
-     * only avoided toll roads found no toll-free route and kept it whatever saving was asked;
-     * refused outright, the free detour is found, and at 20% asked it is taken. A trip that
-     * starts on the toll road has no way off it there, and keeps it. The toll-free search
-     * running out of memory, or failing, keeps the toll road and is no failure of the route.
-     */
     /** One road in pieces, driven each way: the limit of the piece, for that way, as it is signed. */
     private static void theLimitsAreTheRoadsOwnForTheWayDriven() throws Exception {
         Path file = Files.createTempFile("osmand-limits", ".obf");
@@ -1111,6 +1103,14 @@ public final class OsmAndRoutingTest {
         }
     }
 
+    /**
+     * 50 m of toll road beside a free detour of about 950 m, on a 20 km trip: the toll road
+     * saves a few percent. The car profile's avoid_toll still takes it, so a toll check that
+     * only avoided toll roads found no toll-free route and kept it whatever saving was asked;
+     * refused outright, the free detour is found, and at 20% asked it is taken. A trip that
+     * starts on the toll road has no way off it there, and keeps it. The toll-free search
+     * running out of memory, or failing, keeps the toll road and is no failure of the route.
+     */
     private static void aTollRoadSavingTooLittleIsLeft() throws Exception {
         Path file = Files.createTempFile("osmand-tolls", ".obf");
         try {

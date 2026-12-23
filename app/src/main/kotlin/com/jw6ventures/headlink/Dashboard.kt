@@ -10,6 +10,8 @@ data class Box(val x: Int, val y: Int, val width: Int, val height: Int) {
     val centerY: Int get() = y + height / 2
 
     fun contains(px: Int, py: Int): Boolean = px >= x && px < right && py >= y && py < bottom
+
+    fun overlaps(other: Box): Boolean = x < other.right && other.x < right && y < other.bottom && other.y < bottom
 }
 
 /**
@@ -215,14 +217,18 @@ class DashboardLayout @JvmOverloads constructor(
     /**
      * A live alternative's "+6 min" bubble centred on ([x], [y]), kept inside the map pane:
      * as tall as three quarters of a map bubble, wide enough for "+12 min", and never
-     * smaller than a finger.
+     * smaller than a finger. One that would touch [badge], the speed limit in the pane's
+     * top-right corner, goes to its left: under it the bubble would be hidden and still
+     * take the press.
      */
-    fun alternativeBubble(x: Int, y: Int): Box {
+    @JvmOverloads
+    fun alternativeBubble(x: Int, y: Int, badge: Box? = null): Box {
         val height = maxOf(24, bubbleSize * 3 / 4)
         val width = height * 5 / 2
         val left = (x - width / 2).coerceIn(map.x, maxOf(map.x, map.right - width))
         val top = (y - height / 2).coerceIn(map.y, maxOf(map.y, map.bottom - height))
-        return Box(left, top, width, height)
+        val bubble = Box(left, top, width, height)
+        return if (badge != null && bubble.overlaps(badge)) bubble.copy(x = badge.x - margin - width) else bubble
     }
 
     /** The zoom action at a point, or null. Square targets, as [hitMapBubble] explains. */
@@ -600,7 +606,8 @@ class DashboardLayout @JvmOverloads constructor(
         (0 until minOf(count, VOICE_PANEL_ROWS)).firstOrNull { voicePanelRow(it, count).contains(px, py) } ?: -1
 
     /** A numbered voice pin centred on ([x], [y]): the same bubble as a live alternative's. */
-    fun voicePin(x: Int, y: Int): Box = alternativeBubble(x, y)
+    @JvmOverloads
+    fun voicePin(x: Int, y: Int, badge: Box? = null): Box = alternativeBubble(x, y, badge)
 
     /**
      * The three transport buttons across the lower part of the media pane, right of the
@@ -2072,9 +2079,10 @@ class Dashboard @JvmOverloads constructor(
      * Every marker within [DashboardLayout.poiHitRadius] of a point, nearest first. Markers
      * overlap — a fuel station and its own convenience shop are two places on one spot — and
      * which one VTM draws on top is its own business, so a tap on a pile lists the pile.
+     * None through the speed limit badge, which hides them: that tap is the bare map's.
      */
     private fun hitPoiMarkers(px: Int, py: Int): List<ObfPoi> {
-        if (poiMarkers.isEmpty()) return emptyList()
+        if (poiMarkers.isEmpty() || speedLimitSign()?.box?.contains(px, py) == true) return emptyList()
         val r = layout.poiHitRadius.toLong()
         val hits = ArrayList<Pair<Long, ObfPoi>>()
         for (poi in poiMarkers) {
@@ -2270,9 +2278,12 @@ class Dashboard @JvmOverloads constructor(
     }
 
     /** Each alternative's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun alternativeBubbles(): List<AlternativeBubble> = alternatives.mapNotNull { mark ->
-        mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) ->
-            AlternativeBubble(mark.id, layout.alternativeBubble(x, y), mark.label, mark.id == pressedAlternative)
+    private fun alternativeBubbles(): List<AlternativeBubble> {
+        val badge = speedLimitSign()?.box
+        return alternatives.mapNotNull { mark ->
+            mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) ->
+                AlternativeBubble(mark.id, layout.alternativeBubble(x, y, badge), mark.label, mark.id == pressedAlternative)
+            }
         }
     }
 
@@ -2281,12 +2292,14 @@ class Dashboard @JvmOverloads constructor(
         alternativeBubbles().lastOrNull { it.box.contains(px, py) }?.id
 
     /** Each voice pin's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun voicePins(): List<VoicePinView> =
-        voiceContent?.pins.orEmpty().mapIndexedNotNull { i, pin ->
+    private fun voicePins(): List<VoicePinView> {
+        val badge = speedLimitSign()?.box
+        return voiceContent?.pins.orEmpty().mapIndexedNotNull { i, pin ->
             mapControl.marker(layout.map, pin.latitude to pin.longitude)?.let { (x, y) ->
-                VoicePinView(i, layout.voicePin(x, y), pin.label, i == pressedVoicePin)
+                VoicePinView(i, layout.voicePin(x, y, badge), pin.label, i == pressedVoicePin)
             }
         }
+    }
 
     /** The voice pin at a point, the last drawn (topmost) first, as its index, or -1. */
     private fun hitVoicePin(px: Int, py: Int): Int =
@@ -3311,7 +3324,7 @@ class Dashboard @JvmOverloads constructor(
         if ((weatherView != null || weatherAlert != null) && weatherState.reading?.let { WeatherText.farKm(it.place, weatherFix) } != null) {
             weatherFar = true
         }
-        val limit = shownLimit()
+        val limit = speedLimitSign()
         val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
         return Snapshot(
@@ -3393,14 +3406,16 @@ class Dashboard @JvmOverloads constructor(
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
             voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
             voicePins = voicePins().also { if (it.size > voicePinsMax) voicePinsMax = it.size },
-            speedLimit = limit?.let { SpeedLimitSign.of(layout, it, speedUnit, belowCards()) },
-            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit),
+            speedLimit = limit,
+            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit.limit),
         )
     }
 
-    /** The limit to show, in the driver's unit: guidance gives one only while the vehicle is on the route. */
-    private fun shownLimit(): Int? =
-        if (speedLimitSettings.shown) upcomingTurn?.limit?.shownIn(speedUnit) else null
+    /** The badge to show now, in the driver's unit: guidance gives a limit only while the vehicle is on the route. */
+    private fun speedLimitSign(): SpeedLimitSign? {
+        val limit = if (speedLimitSettings.shown) upcomingTurn?.limit else null
+        return limit?.let { SpeedLimitSign.of(layout, it.shownIn(speedUnit), speedUnit, belowCards()) }
+    }
 
     /** The position the map should follow, or null when nothing has a fix. */
     @Synchronized

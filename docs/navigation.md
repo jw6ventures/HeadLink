@@ -396,9 +396,9 @@ own files came later and complements shares.
 so the driver stays in the sharing app. The manifest adds no permission for it.
 
 **The destination and route are saved** (`NavigationStore`, `files/navigation/current.bin`,
-the preview's route format, written at version 7; saved routes and preview choices read
-versions 2 to 7): the destination, its label and source, a chosen via
-point, and the route itself, plus whether traffic shaped it, its road names and exit
+the preview's route format, written at version 8; saved routes and preview choices read
+versions 2 to 8, and an earlier build cannot read a version 8 file): the destination, its
+label and source, a chosen via point, and the route itself, plus whether traffic shaped it, its road names and exit
 signs as computed. It is written off the main
 thread when the route changes, deleted when the route is cleared or ends, and read when the
 main process starts. The route is kept whole, not as something to recompute, because a
@@ -1013,8 +1013,8 @@ startup work in `:preview`. The processes share files only: the main process wri
 `files/preview/choice.bin`; `Routing.adopt` takes the choice only if the token still names
 the route on show, so a choice made stale by a re-route is refused. Both files are
 versioned, written to `.part` and renamed, and bounds-checked on read: a preview request
-must be version 7 (seven option flags, then the top speed, time adjustment and toll
-saving), and a choice reads versions 2 to 7.
+must be version 8 (seven option flags, then the top speed, time adjustment and toll
+saving), and a choice reads versions 2 to 8.
 
 **Corridor alternatives** (`AlternativeFinder` in `RoutePreview.kt`). The alternatives are
 meant to be different ways, not variations on the best route's highway. The finder lays a
