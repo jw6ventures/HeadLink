@@ -36,10 +36,13 @@
 // first row, presses the notification pause twice, then waits for a call's green Answer,
 // presses it, and with --call-controls full presses Mute, Keypad, three keys, Close and
 // Hang up (basic: Hang up alone), checking each press in the picture.
+// With --script card it opens the notification card from a row and presses each way out of
+// it (CARD_STEPS), in both palettes.
 // With --script speech (P8.1) it waits for notifications in the flex tile and taps the
-// first row three times, a few seconds apart - read it, stop it, read it again - and
-// reports how lit the row still is a few seconds after each tap, after the tap's own
-// flash; the app's report says what each tap did. It listens to nothing.
+// first row, then its card, presses Back, taps the row again and presses Back again, a few
+// seconds apart - read it, stop it, read it again - and reports how lit the row is after the
+// stop and during the last read, past the tap's own flash; the app's report says what each
+// tap did. It listens to nothing.
 // With --script weather (P10) it presses the header's weather item and checks the flex tile
 // open and close (a second press, a press on the view, the 30 s timeout, a call), an alert
 // take the tile over a notification and two presses dismiss it, and the header's glyph, its
@@ -297,6 +300,9 @@ struct DashboardPane {
     /// row's buttons with full controls (Mute, Keypad, Hang up) and Hang up alone, and the
     /// keypad: its box, echo strip, Close and the twelve keys in "123456789*0#" order.
     Rect flexTile, muteBox, keypad, keypadEcho;
+    /// The card script: the second row, the notification card's words, and Back and Dismiss
+    /// when there is no Reply (with it, the three are callRow's).
+    QPoint secondNotificationRow, cardWords, cardOfTwo[2];
     QPoint notificationRow, answer, answerPatch, callRow[3], hangUpAlone, keypadClose, keys[12];
     /// P9.6 (the traffic script): the whole map pane, and the turn card divided for a traffic
     /// offer in the layout the app was told to use (DashboardLayout.offerCard, offerPart,
@@ -392,6 +398,7 @@ struct DashboardPane {
         const int listTop = flex.y + title;
         const int listHeight = std::max(0, flex.y + rowHeight - margin - listTop);
         pane.notificationRow = QPoint(flex.x + flex.width / 2, listTop + listHeight / 2 / 2);
+        pane.secondNotificationRow = QPoint(flex.x + flex.width / 2, listTop + listHeight * 3 / 4);
         const int nameBottom = flex.y + title + rowHeight / 5;
         const int ringTop = nameBottom + margin;
         const int ringWidth = std::max(0, (tileWidth - 3 * margin) / 2);
@@ -404,6 +411,11 @@ struct DashboardPane {
         for (int i = 0; i < 3; ++i)
             pane.callRow[i] = QPoint(flex.x + margin + i * (callWidth + margin) + callWidth / 2,
                                      rowTopCall + rowCallHeight / 2);
+        const int halfWidth = std::max(0, (tileWidth - 3 * margin) / 2);
+        for (int i = 0; i < 2; ++i)
+            pane.cardOfTwo[i] = QPoint(flex.x + margin + i * (halfWidth + margin) + halfWidth / 2,
+                                       rowTopCall + rowCallHeight / 2);
+        pane.cardWords = QPoint(flex.x + flex.width / 2, (listTop + rowTopCall - margin) / 2);
         pane.muteBox = {flex.x + margin, rowTopCall, callWidth, rowCallHeight};
         pane.hangUpAlone = QPoint(flex.x + flex.width / 2, rowTopCall + rowCallHeight / 2);
         pane.keypad = {originX, pane.media.y, paneWidth, rowHeight * 2 + margin};
@@ -1534,7 +1546,7 @@ int main(int argc, char** argv)
                                         "sends), frame, or advertised.", "name", "content");
     QCommandLineOption scriptOption("script",
                                     "Projection script: taps, focus, stall, transport, audio, "
-                                    "track, navigation, guidance, daynight, controls, endroute, calls, speech, voice, traffic, "
+                                    "track, navigation, guidance, daynight, controls, endroute, calls, speech, card, voice, traffic, "
                                     "weather, congestion, assistant, or none.", "name", "taps");
     QCommandLineOption trafficModeOption("traffic-mode",
                                          "For --script traffic (P9): offer (wait for the divided turn card, "
@@ -1652,7 +1664,7 @@ int main(int argc, char** argv)
     const int tolerance = parser.value(toleranceOption).toInt();
     const QString script = parser.value(scriptOption);
     if (!QStringList{"taps", "focus", "stall", "transport", "audio", "track", "navigation",
-                     "guidance", "daynight", "controls", "endroute", "calls", "speech", "voice", "traffic", "weather",
+                     "guidance", "daynight", "controls", "endroute", "calls", "speech", "card", "voice", "traffic", "weather",
                      "congestion", "assistant", "none"}
              .contains(script)) {
         QTextStream(stderr) << "invalid --script\n";
@@ -1822,7 +1834,7 @@ int main(int argc, char** argv)
         QTextStream(stderr) << "--script weather needs --weather-dir\n";
         return 1;
     }
-    if ((script == "calls" || script == "speech" || script == "weather" || script == "assistant") && !projection) {
+    if ((script == "calls" || script == "speech" || script == "card" || script == "weather" || script == "assistant") && !projection) {
         QTextStream(stderr) << "--script " << script << " needs --projection\n";
         return 1;
     }
@@ -2700,6 +2712,46 @@ int main(int argc, char** argv)
         check(changed >= min, QString("%1 changed only %2 of what it should").arg(what).arg(changed));
         return true;
     };
+    // The card script (tools/emulator-lab.sh): one row a step. A step presses [press], or
+    // flips the palette, waits for the flex tile to change by [min], holds, checks it changed
+    // by no more than [max] and names the picture for the renders. A step with [go] waits
+    // for the lab to say it is ready first.
+    struct CardStep {
+        const char* name;
+        QPoint press;
+        bool flip;
+        double min;
+        double max;
+        qint64 waitMs;
+        qint64 holdMs;
+        const char* render;
+        const char* go;
+    };
+    const QPoint noPress(-1, -1);
+    const QVector<CardStep> CARD_STEPS = {
+        {"notifications-arrived", noPress, false, 0.03, 1.0, 90000, 2000, nullptr, nullptr},
+        {"open", pane.notificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 3000, "card-reply-first", nullptr},
+        // A tap on the words stops the read and leaves the card as it was.
+        {"stop", pane.cardWords, false, 0.0, 0.02, TAP_DEADLINE_MS, 2000, nullptr, nullptr},
+        {"palette", noPress, true, 0.30, 1.0, 10000, 4000, "card-reply-other-palette", nullptr},
+        {"palette-back", noPress, true, 0.30, 1.0, 10000, 4000, nullptr, nullptr},
+        {"back", pane.callRow[0], false, 0.05, 1.0, TAP_DEADLINE_MS, 300, nullptr, nullptr},
+        {"open-second", pane.secondNotificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 3000, "card-no-reply", nullptr},
+        {"dismiss", pane.cardOfTwo[1], false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, "card-dismissed", nullptr},
+        // The lab updates the dismissed one silently, then alerting: only then a row again.
+        {"returned", noPress, false, 0.03, 1.0, 90000, 2000, nullptr, nullptr},
+        {"open-returned", pane.notificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, nullptr, nullptr},
+        {"timeout", noPress, false, 0.05, 1.0, 45000, 1000, nullptr, nullptr},
+        {"open-for-reply", pane.secondNotificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 2000, nullptr, "/out/card-go-reply"},
+        {"reply", pane.callRow[2], false, 0.05, 1.0, TAP_DEADLINE_MS, 1500, "card-reply-voice", nullptr},
+        {"done", noPress, false, 0.0, 1.0, 0, 0, nullptr, "/out/card-go-done"},
+    };
+    const qint64 CARD_GO_MS = 300000;
+    // Read after about a second, the untouched card closes 30 s later; the lab is slow.
+    const double CARD_TIMEOUT_MIN_S = 29.0;
+    int cardIndex = 0;
+    qint64 cardOpenedAt = 0;
+    double cardTimeoutS = 0.0;
     double controlBeforeMean = 0.0;
     int controlSettleTries = 0;
     // P9 (the traffic script). Colours are judged in YUV off the decoded picture: amber
@@ -3035,6 +3087,8 @@ int main(int argc, char** argv)
                 base = 1600;
             else if (script == "assistant")
                 base = 1700;
+            else if (script == "card")
+                base = 1800;
             switch (step + base) {
             case 0:
             case 2:
@@ -4127,11 +4181,13 @@ int main(int argc, char** argv)
                     return;
                 step = 30;
                 break;
-            // P8.1. The flex tile fills; the first row is tapped (read), tapped again (a
-            // second tap stops it) and tapped a third time (read again), each 2.5 s apart.
-            // 2.5 s after a tap the 800 ms flash is over, so a row still lit then is being
-            // read; how lit is reported, not checked, because only the app knows whether an
-            // engine was there to read it. Then 30 s for the last read to finish.
+            // P8.1. The flex tile fills; the first row is tapped (read, and its card opens),
+            // the card's words are tapped (which stops it), Back returns to the list, the row
+            // is tapped again (read again) and Back pressed while it is read, each 2.5 s
+            // apart. 2.5 s after that the 800 ms flash is over, so a row still lit then is
+            // being read; how lit is reported, not checked, because only the app knows whether
+            // an engine was there to read it. Then the rest of 30 s for the read to finish.
+            // With no engine nothing is read, so the stop press falls on the card in vain.
             case 1200: {
                 if (stepDeadline == 0) {
                     stepDeadline = uptime.elapsed() + 4000;
@@ -4153,22 +4209,36 @@ int main(int argc, char** argv)
                 break;
             case 1202:
             case 1203:
-            case 1204: {
+            case 1204:
+            case 1205:
+            case 1206: {
                 if (uptime.elapsed() < stepDeadline)
                     return;
                 if (step == 2) {
                     speechUnlit = paneLuma(pane.flexTile);
-                } else {
+                } else if (step == 5) {
                     const double lit = changedFraction(speechUnlit, paneLuma(pane.flexTile), TRACK_LUMA_THRESHOLD);
-                    out << "receiver_speech=lit " << (step == 3 ? "after-read" : "after-stop") << " " << lit << "\n";
-                    callsResults << QString("%1=%2").arg(step == 3 ? "lit-after-read" : "lit-after-stop").arg(lit, 0, 'f', 3);
+                    out << "receiver_speech=lit after-stop " << lit << "\n";
+                    callsResults << QString("lit-after-stop=%1").arg(lit, 0, 'f', 3);
                 }
-                callsPress(pane.notificationRow, step == 2 ? "read" : step == 3 ? "stop" : "read-again");
-                stepDeadline = uptime.elapsed() + (step == 4 ? 30000 : 2500);
+                const char* press[] = {"read", "stop", "back", "read-again", "back-while-read"};
+                const bool back = step == 4 || step == 6;
+                callsPress(back ? pane.callRow[0] : step == 3 ? pane.cardWords : pane.notificationRow, press[step - 2]);
+                stepDeadline = uptime.elapsed() + 2500;
                 ++step;
                 break;
             }
-            case 1205: {
+            case 1207: {
+                if (uptime.elapsed() < stepDeadline)
+                    return;
+                const double lit = changedFraction(speechUnlit, paneLuma(pane.flexTile), TRACK_LUMA_THRESHOLD);
+                out << "receiver_speech=lit while-read " << lit << "\n";
+                callsResults << QString("lit-while-read=%1").arg(lit, 0, 'f', 3);
+                stepDeadline = uptime.elapsed() + 27500;
+                ++step;
+                break;
+            }
+            case 1208: {
                 if (uptime.elapsed() < stepDeadline)
                     return;
                 const double lit = changedFraction(speechUnlit, paneLuma(pane.flexTile), TRACK_LUMA_THRESHOLD);
@@ -5035,6 +5105,56 @@ int main(int argc, char** argv)
                 step = 0;
                 break;
             }
+            // The card script, a row of CARD_STEPS at a time: enter it, wait, hold.
+            case 1800: {
+                const CardStep& now = CARD_STEPS[cardIndex];
+                if (stepDeadline == 0)
+                    stepDeadline = uptime.elapsed() + (now.go ? CARD_GO_MS : 4000);
+                if (now.go ? !QFile::exists(now.go) : cardIndex == 0) {
+                    if (uptime.elapsed() < stepDeadline)
+                        return;
+                    if (now.go) {
+                        check(false, QString("the lab never wrote %1").arg(now.go));
+                        step = 99;
+                        break;
+                    }
+                }
+                callsBefore = paneLuma(pane.flexTile);
+                if (now.press != noPress)
+                    callsPress(now.press, now.name);
+                if (now.flip)
+                    check(labSensors && labSensors->sendNight(!labSensors->night()), "NIGHT_DATA could not be sent for the other palette");
+                if (QString(now.name) == "open-returned")
+                    cardOpenedAt = uptime.elapsed();
+                stepDeadline = uptime.elapsed() + now.waitMs;
+                ++step;
+                break;
+            }
+            case 1801: {
+                const CardStep& now = CARD_STEPS[cardIndex];
+                if (now.min > 0.0 && !callsChanged(pane.flexTile, now.min, now.name))
+                    return;
+                if (QString(now.name) == "timeout") {
+                    cardTimeoutS = (uptime.elapsed() - cardOpenedAt) / 1000.0;
+                    check(cardTimeoutS >= CARD_TIMEOUT_MIN_S, QString("the untouched card closed after %1 s").arg(cardTimeoutS));
+                }
+                stepDeadline = uptime.elapsed() + now.holdMs;
+                ++step;
+                break;
+            }
+            case 1802: {
+                const CardStep& now = CARD_STEPS[cardIndex];
+                if (uptime.elapsed() < stepDeadline)
+                    return;
+                const double changed = changedFraction(callsBefore, paneLuma(pane.flexTile), TRACK_LUMA_THRESHOLD);
+                check(changed <= now.max, QString("%1 changed %2 of a tile it should have left alone").arg(now.name).arg(changed));
+                if (now.render)
+                    out << "receiver_card=render " << now.render << " picture=" << decoder.frames << "\n";
+                out.flush();
+                stepDeadline = 0;
+                step = ++cardIndex < CARD_STEPS.size() ? 0 : 99;
+                break;
+            }
             default:
                 scriptTimer.stop();
                 QTimer::singleShot(holdMs, &app, [&]() {
@@ -5081,9 +5201,16 @@ int main(int argc, char** argv)
             out << "receiver_calls=controls " << (callsFull ? "full" : "basic") << " " << callsResults.join(' ') << "\n";
         }
         if (script == "speech") {
-            // P8.1, from the receiver's side: three taps landed. What each did is the app's.
+            // P8.1, from the receiver's side: the presses landed. What each did is the app's.
             check(step == 30, QString("the speech script stopped at step %1").arg(step));
             out << "receiver_speech=taps " << callsResults.join(' ') << "\n";
+        }
+        if (script == "card") {
+            // From the receiver's side: every press changed the tile as it should. What each
+            // did to the notification, the read and the reply is the app's report's to say.
+            check(cardIndex == CARD_STEPS.size(),
+                  QString("the card script stopped at %1").arg(CARD_STEPS[std::min<int>(cardIndex, CARD_STEPS.size() - 1)].name));
+            out << "receiver_card=summary timeout_s=" << cardTimeoutS << " " << callsResults.join(' ') << "\n";
         }
         if (script == "endroute" && navigation) {
             // P7.4, from the receiver's side: the press ended the route on the cluster and

@@ -496,6 +496,7 @@ object DashboardDrawing {
         when (snapshot.flex) {
             FlexSource.CALL -> drawCallCard(canvas, paint, layout, snapshot, palette)
             FlexSource.POI -> snapshot.poiCard?.let { drawPoiCard(canvas, paint, layout, it, palette) }
+            FlexSource.NOTIFICATION_CARD -> snapshot.notificationCard?.let { drawNotificationCard(canvas, paint, layout, it, palette) }
             FlexSource.NOTIFICATIONS -> drawNotifications(canvas, paint, layout, snapshot, palette)
             FlexSource.WEATHER -> snapshot.weatherView?.let {
                 WeatherDrawing.drawView(canvas, paint, layout, layout.notificationsList, it, palette)
@@ -572,6 +573,61 @@ object DashboardDrawing {
                 paint.color = palette.text
                 canvas.drawText(fit(paint, item.text, x + textWidth - cursor), cursor, baseline, paint)
             }
+        }
+    }
+
+    /**
+     * A tapped notification's card: who, bold; then the app's name, dim, and the row's own
+     * text wrapped over the lines left; and the buttons across the bottom in the call row's
+     * boxes. Nothing is shown that the row does not hold.
+     */
+    private fun drawNotificationCard(
+        canvas: Canvas,
+        paint: Paint,
+        layout: DashboardLayout,
+        card: NotificationCardView,
+        palette: DashboardPalette,
+    ) {
+        val box = layout.notificationCardText
+        if (box.width <= 0 || box.height <= 0) return
+        val item = card.item
+        val width = box.width.toFloat()
+        val typeface = paint.typeface
+        val rowHeight = layout.notificationRowHeight
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = palette.text
+        paint.textSize = rowHeight * 0.25f
+        var y = box.y + paint.textSize
+        canvas.drawText(fit(paint, item.title, width), box.x.toFloat(), y, paint)
+        paint.typeface = typeface
+        paint.textSize = rowHeight * 0.18f
+        val step = paint.textSize * 1.2f
+        // The app's name leads the text, as in the row: the lines are too few to give it one.
+        // It is left out when the row already fell back to it as the title.
+        val app = if (item.title == item.appLabel) "" else fit(paint, item.appLabel, width * 0.6f)
+        val lead = if (app.isEmpty() || item.text.isEmpty()) app else "$app · "
+        val lines = ((box.bottom - y) / step).toInt()
+        if (lines > 0) {
+            WeatherDrawing.wrap(paint, lead + item.text, width, lines).forEachIndexed { index, line ->
+                y += step
+                val dimmed = if (index == 0) line.take(lead.length) else ""
+                paint.color = palette.dim
+                canvas.drawText(dimmed, box.x.toFloat(), y, paint)
+                val x = box.x + paint.measureText(dimmed)
+                paint.color = palette.text
+                canvas.drawText(line.substring(dimmed.length), x, y, paint)
+            }
+        }
+        card.actions.forEachIndexed { index, action ->
+            val (label, fill, ink) = when (action) {
+                FlexRules.CARD_REPLY -> Triple("Reply", palette.accent, palette.onAction)
+                FlexRules.CARD_DISMISS -> Triple("Dismiss", palette.button, palette.text)
+                else -> Triple("Back", palette.button, palette.text)
+            }
+            drawCallButton(
+                canvas, paint, layout, layout.callRowButton(index, card.actions.size), label, fill, ink,
+                card.pressed == action, palette,
+            )
         }
     }
 

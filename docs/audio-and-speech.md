@@ -244,14 +244,16 @@ running, wired or wireless. It never speaks on the phone's own speaker.
   | Turn prompt | Anything | Cuts it off. A cut-off notification isn't resumed |
   | Notification tap | A turn prompt or weather alert | Dropped, not queued |
   | Notification tap | Another notification | Newest tap wins (`replaced`) |
-  | Notification tap | The same notification | Stops it (`stopped_by_tap`) |
+  | Notification tap | The same notification, on its row or its card | Stops it (`stopped_by_tap`) |
+  | Dismiss on its card | The same notification | Stops it (`stopped`) |
   | Weather alert | A turn prompt or another alert | Waits its turn, then is said. Never cuts either off |
   | Weather alert | A notification | Cuts it off |
   | Search-ahead result | A turn prompt | Waits up to 10 s, then is said anyway |
 
 ### Reading a tapped notification aloud
 
-Tapping a notification row on the dashboard reads it aloud. Notifications are never read
+Tapping a notification row on the dashboard reads it aloud, and opens its card
+([dashboard.md](dashboard.md#notifications)). Notifications are never read
 automatically as they arrive.
 
 - **What is said:** the sender and the text, never the app's name: "Sarah. Running ten
@@ -266,7 +268,8 @@ automatically as they arrive.
 - Whitespace is collapsed. Text over 400 characters (about 30 s) is cut at a word and
   ends with "Message truncated."
 - The row stays lit while it is read (`Speaker.readingListener` →
-  `Dashboard.reading`). Tapping it again stops the reading.
+  `Dashboard.reading`). Tapping it again, or its card, stops the reading. The card's 30 s
+  run from the end of the read. Back leaves the read going; Dismiss stops it.
 - Governed by **Settings → Notifications and calls → Read aloud when tapped** (default
   on). It shows only while dashboard notifications are on.
 
@@ -403,8 +406,8 @@ Counts only, never content (spec.md §10). The report has four speech lines (fro
 - `speech_focus_requests/denied/abandons/held`, `speech_lead_ins`.
 
 Never logged or reported: the spoken text, sender, app, notification key, street,
-destination or speed. The event log says only "notification read aloud" or "voice prompt
-(prepare)".
+destination or speed. The event log says only "notification read aloud", "dashboard
+notification dismissed" or "voice prompt (prepare)".
 
 ### Testing and verified state
 
@@ -741,7 +744,13 @@ opens with "What can I do?", the start tone plays, and the assistant listens for
   action is kept only while the part is usable and the feed is active, in memory, until
   its row goes; never the notification's words. Each offer of an action has a revision,
   and the reply goes only through the one the driver confirmed: if the notification was
-  updated or left the tile meanwhile, nothing is sent (`reply_failed`).
+  updated or left the tile meanwhile, nothing is sent (`reply_failed`). One dismissed on the
+  dashboard has left the tile, so it is not found.
+- **Reply from a notification's card** (`VoiceDialog.startReply`). The conversation opens at
+  "What's your reply to <sender>?" with no "What can I do?", for that notification alone and
+  through the offer of its action that the card held when Reply was pressed. From there it is
+  the conversation above, and it counts as a `reply` command. It speaks as the assistant
+  does, so it cuts off the read.
 - **Media.** Play, pause, next and previous go to `MediaControl.transport`; "play <name>"
   asks the active player to search for it.
 - **Retries.** An answer not understood, or silence, is asked again once with a retry

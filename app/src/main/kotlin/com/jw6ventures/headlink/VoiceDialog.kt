@@ -365,6 +365,18 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
         return turn(null, panelOf(step), listenOf(step))
     }
 
+    /**
+     * Opens the conversation at the dictation of a reply to [to], as Reply on a
+     * notification's card asks: no "What can I do?", and no other notification considered.
+     * Counted as a reply command; from here on it is the conversation "reply" starts.
+     */
+    fun startReply(to: Repliable): Turn {
+        lastCommand = REPLY_KEY
+        tally.command(REPLY_KEY)
+        return gate(parts.reply, VoiceSay.OFF_REPLY, VoiceSay.NEEDS_REPLY)
+            ?: ask(Step.Dictate(Target.Reply(to.key, to.revision, to.sender)))
+    }
+
     /** The driver said [text]; [world] is what it may refer to. */
     fun heard(text: String, world: VoiceWorld): Turn = when (val s = step) {
         is Step.Command -> command(misheardText(VoiceCommands.parse(text), text, world), world)
@@ -828,6 +840,9 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
     private companion object {
         const val MAX_CONTACTS = 3
         const val MAX_PLACES = 5
+
+        /** [VoiceCommand.Reply]'s key, for a reply that was tapped rather than said. */
+        const val REPLY_KEY = "reply"
         val ORDINALS = listOf("First", "Second", "Third")
         val NUMBER_WORDS = listOf("one", "two", "three", "four", "five")
         val NO_NAME = listOf("that", "it", "them", "the message", "the last message").map { VoiceWords.phrase(it) }

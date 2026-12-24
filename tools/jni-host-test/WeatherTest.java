@@ -86,6 +86,7 @@ public final class WeatherTest {
         for (DashboardLayout layout : layouts()) theHeaderItemFits(layout);
         theViewOpensAndCloses();
         aTapDuringACallDoesNothing();
+        aNotificationsCardGivesWayAndDoesNotComeBack();
         theAlertTakesTheTileAndIsDismissed();
         theViewsSayWhereAndHowOld();
         alertsAreSpokenByTheRules();
@@ -631,6 +632,25 @@ public final class WeatherTest {
         Dashboard.Snapshot s = d.nextFrame(NOON);
         check(s.getFlex() == FlexSource.CALL && !d.weatherOpen(), "the call keeps the tile");
         check(d.report().contains("weather_taps_in_call=1 ") && d.report().contains("weather_view_opens=0 "), "counted, not opened");
+    }
+
+    private static void aNotificationsCardGivesWayAndDoesNotComeBack() {
+        Dashboard d = dashboard(true, AlertLevel.SEVERE);
+        d.weather(state(NOON, ""));
+        d.notifications(List.of(new com.jw6ventures.headlink.DashNotification("k", "App", "Sender", "Text", NOON, "org.example")));
+        Box list = d.getLayout().getNotificationsList();
+        Box row = new Box(list.getX(), list.getY(), list.getWidth(), d.getLayout().getNotificationRowHeight());
+        tap(d, row, NOON);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATION_CARD, "a tapped notification's card");
+        tap(d, d.getLayout().getHeaderWeather(), NOON);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.WEATHER, "gives way to the weather view");
+        tap(d, d.getLayout().getHeaderWeather(), NOON);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "and does not come back after it");
+        tap(d, row, NOON);
+        d.weather(state(NOON, alert("severe", NOON, NOON + 2 * HOUR, 4, "#aa0000", "Severe")));
+        check(d.nextFrame(NOON).getFlex() == FlexSource.WEATHER_ALERT, "nor does it hold off an alert");
+        tap(d, d.getLayout().getFlexTile(), NOON);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "or come back once that is dismissed");
     }
 
     private static void theAlertTakesTheTileAndIsDismissed() {

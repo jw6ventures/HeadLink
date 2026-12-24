@@ -22,8 +22,8 @@
 #   its alternatives, what the panel says, and what closes it; two alternatives off one
 #   exit with their bubbles apart, a tap on each taking it.
 # * DashboardFlexTest: P7.8 and P7.9 — the flex tile's priority and label, its notification
-#   rows on the favourites' shared scroll rules with the read-aloud stub, the call card on
-#   both call routes, the pop-up keypad and its tones, the answer and decline colours in
+#   rows on the favourites' shared scroll rules, a tapped one's card (its buttons, what closes
+#   it, when Reply is drawn and what it and Dismiss hand on), the call card on both call routes, the pop-up keypad and its tones, the answer and decline colours in
 #   both palettes, and that no report, note or printed snapshot carries a caller, a
 #   notification or a keypad digit.
 # * RoutePlannerTest: the routing thread over a stand-in RouteEngine - a typed request read
@@ -151,7 +151,8 @@
 #   1080p, 726x480 and 800x480 both sides. Its drawing and its legibility need a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
-#   order, the flex tile's notification filter and feed, and the call state mapping. The
+#   order, the flex tile's notification filter and feed with what a dismissed one comes back
+#   for, and the call state mapping. The
 #   Android halves (TelephonyCallback, MediaBrowser, the listener, Telecom) need a phone.
 # * StatusTextTest: P7.7's status in words (every row of the status table in docs/phone-app.md and the
 #   raw-name fallback), the route summary on Home, and the Setup checklist.

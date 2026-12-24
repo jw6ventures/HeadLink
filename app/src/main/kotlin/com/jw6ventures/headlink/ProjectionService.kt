@@ -539,6 +539,20 @@ class ProjectionService : Service() {
                 // P7.8, P8.1: a notification row tapped to be read aloud, or stopped by a
                 // second tap. Speaker notes what it did, never which one or what it said.
                 pipeline.takeReadAloud()?.let { notification -> Speaker.read(notification) }
+                // Dismiss hides the notification here and never touches the phone's; Reply
+                // opens the voice conversation on it. The notes say only which was pressed.
+                when (val cardAction = pipeline.takeNotificationCardAction()) {
+                    is NotificationCardAction.Dismiss -> {
+                        SessionController.note("dashboard notification dismissed")
+                        Speaker.stopReading(cardAction.key)
+                        NotificationFeed.dismiss(cardAction.key)
+                    }
+                    is NotificationCardAction.Reply -> {
+                        SessionController.note("dashboard notification reply pressed")
+                        VoiceAssistant.reply(cardAction.to)
+                    }
+                    null -> Unit
+                }
                 // Voice input: the mic bubble starts a conversation (or ends listening), and
                 // the panel's rows, pins and buttons answer it. VoiceAssistant notes kinds only.
                 if (pipeline.takeVoicePress()) VoiceAssistant.press()
@@ -852,6 +866,11 @@ class ProjectionService : Service() {
                 override fun run() {
                     if (running !== session) return
                     session.pipeline?.speechAvailable(Speaker.canSpeak())
+                    // Kept current with no card open too, so one opens with its buttons in place.
+                    // Reply actions are kept or let go with the settings the same way.
+                    val reply = VoiceAssistant.replyConditions()
+                    NotificationFeed.repliesWanted = reply.replyPart == PartState.ON
+                    session.pipeline?.replyConditions(reply)
                     main.postDelayed(this, SPEECH_CHECK_MS)
                 }
             }

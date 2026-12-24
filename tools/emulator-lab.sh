@@ -14,7 +14,7 @@
 # localhost/openauto-lab-receiver:p4 with tools/lab-receiver.sh build, and the debug APK
 # from tools/android-build.sh. Results go to $OPENAUTO_CACHE/emulator-lab/<UTC time>/.
 #
-#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|voice|traffic|weather|congestion|assistant|none]
+#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|card|voice|traffic|weather|congestion|assistant|none]
 #
 # The congestion script (2026-10-11, report d11eec1e) makes the receiver a head unit that
 # falls behind the video for a while and then catches up: 5 s normal, LAB_CONGESTION_SLOW_MS
@@ -157,7 +157,7 @@
 # The calls script (P7.8, P7.9) needs the lab player (tools/lab-player.sh build): it turns
 # on dashboard notifications and Call controls in the seeded settings, grants the app
 # notification access, and while projecting posts three alerting notifications from the
-# lab player. The receiver taps the first row (the read-aloud stub), the app side then
+# lab player. The receiver taps the first row (read aloud, and its card opens), the app side then
 # removes one on the phone, and the receiver presses the pause twice (paused, then the
 # shade re-read). Then a call rings, and the receiver waits for the green Answer, presses
 # it, and with LAB_CALL_ROUTE=telecom presses Mute, Keypad, the keys 1, 2 and #, Close and
@@ -176,8 +176,9 @@
 #
 # The speech script (P8.1) also needs the lab player. With dashboard notifications on and
 # notification access granted, the lab player posts two notifications, the newer with a
-# text of about 600 characters; the receiver taps the first row three times, 2.5 s apart
-# (read, a second tap that stops it, read again), then waits 30 s. The emulator has no
+# text of about 600 characters; the receiver taps the first row (read, its card open), taps
+# the card (which stops it), presses Back, taps the row again (read again) and presses Back
+# while it is read, 2.5 s apart, then waits 30 s. The emulator has no
 # A2DP output, so the lab intent turns on Speaker's debug-only Bluetooth override
 # (speech_gate=lab). The AOSP image has no text-to-speech engine, so LAB_SPEECH_ENGINE
 # picks one:
@@ -200,6 +201,17 @@
 # handed the 40-character sample, and released (the stand-in service is gone from
 # dumpsys); then the lab Bluetooth override is withdrawn and the phone must say there is
 # no Bluetooth audio. screen-maps-voice-session.png, screen-voice-sample-*.png.
+#
+# The card script needs what the assistant script needs to hear (below), but no OBF data. The
+# lab player posts two notifications, the newer with a long text and an inline reply action.
+# The receiver opens the newer card (renders/card-reply-*.png in both palettes), stops its
+# read with a tap on it, presses Back, opens the older card at once (card-no-reply.png: no
+# Reply) and presses Dismiss. The lab then updates the dismissed one silently, which must
+# show nothing, and alerting, which must bring its row back; the receiver opens it and leaves
+# it to its 30 s timeout. Last it opens the newer card again and presses Reply, and the clips
+# "I will be there in ten minutes" and "Yes, send it" answer the conversation: the lab player
+# must log the reply sent through its action. The report must count each of those and carry
+# no sender, text, app, key or reply. LAB_VIDEO_CONFIG and LAB_MARGINS give the sizes.
 #
 # The voice script (P8.2, needs OBF data and the lab player) is the guidance
 # drive with turn prompts: the same destination, drive and checks as the guidance script,
@@ -438,6 +450,8 @@ if [ "$SCRIPT" = track ] || [ "$SCRIPT" = daynight ] || [ "$SCRIPT" = controls ]
 if [ "$SCRIPT" = calls ]; then DEFAULT_MS=180000; fi
 # P8.1: notifications, three taps and half a minute for the last read to finish.
 if [ "$SCRIPT" = speech ]; then DEFAULT_MS=150000; fi
+# The card: a dozen presses, a 30 s timeout, two updates and a spoken reply.
+if [ "$SCRIPT" = card ]; then DEFAULT_MS=480000; fi
 # The guidance drive is several kilometres long and ends only when the app says it arrived.
 if [ "$SCRIPT" = guidance ] || [ "$SCRIPT" = voice ]; then DEFAULT_MS=600000; fi
 # The voice assistant: six scenes, each a few listens, a recognition and an action.
@@ -665,11 +679,15 @@ CALL_ARGS=
 if [ "$SCRIPT" = calls ]; then
     CALL_ARGS="--call-controls $([ "$CALL_ROUTE" = telecom ] && echo full || echo basic)"
 fi
+# The scripts that hear a voice: the assistant and card scripts run the real recognizer over
+# synthesized clips.
+HEARS=0
+if [ "$SCRIPT" = assistant ] || [ "$SCRIPT" = card ]; then HEARS=1; fi
 # The lab player (tools/lab-player.sh): a launchable player for Resume, and the stand-in
 # dialer and messenger for the calls script. Small; copied in beside the app.
 if [ -f "$CACHE_ROOT/lab-player/lab-player.apk" ]; then
     cp "$CACHE_ROOT/lab-player/lab-player.apk" "$out/lab-player.apk"
-elif [ "$SCRIPT" = calls ] || [ "$SCRIPT" = endroute ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = assistant ] \
+elif [ "$SCRIPT" = calls ] || [ "$SCRIPT" = endroute ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$HEARS" = 1 ] \
     || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } || [ -n "$POI_AHEAD" ]; then
     echo "emulator-lab: the $SCRIPT script needs the lab player; run tools/lab-player.sh first" >&2
     exit 1
@@ -677,15 +695,15 @@ fi
 # P8.1: the speech script's engine; an operator-supplied one comes from the cache only. P10:
 # the weather alert run speaks too.
 SPEAKS=0
-if [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = assistant ] || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } \
+if [ "$SCRIPT" = speech ] || [ "$SCRIPT" = voice ] || [ "$HEARS" = 1 ] || { [ "$SCRIPT" = weather ] && [ "$WEATHER_MODE" = alert ]; } \
     || [ -n "$POI_AHEAD" ]; then SPEAKS=1; fi
-# The assistant script counts what the stand-in engine was handed, so it takes the stand-in
-# unless eSpeak NG is asked for by name.
-if [ "$SCRIPT" = assistant ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}
+# The assistant and card scripts time what the stand-in engine was handed, so they take the
+# stand-in unless eSpeak NG is asked for by name.
+if [ "$HEARS" = 1 ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}
 elif [ -f "$CACHE_ROOT/tts/espeak-ng.apk" ]; then SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-espeak}; else SPEECH_ENGINE=${LAB_SPEECH_ENGINE:-lab}; fi
 case $SPEECH_ENGINE in espeak|lab|none) ;; *) echo "emulator-lab: LAB_SPEECH_ENGINE is espeak, lab or none" >&2; exit 1 ;; esac
-if [ "$SCRIPT" = assistant ] && [ "$SPEECH_ENGINE" = none ]; then
-    echo "emulator-lab: the assistant script needs a speech engine (lab or espeak)" >&2
+if [ "$HEARS" = 1 ] && [ "$SPEECH_ENGINE" = none ]; then
+    echo "emulator-lab: the $SCRIPT script needs a speech engine (lab or espeak)" >&2
     exit 1
 fi
 if [ "$SPEAKS" = 1 ] && [ "$SPEECH_ENGINE" = espeak ]; then
@@ -695,12 +713,12 @@ fi
 # The voice assistant: the speech model and the clips, mounted read-only (lab data, never
 # copied into results) and moved into the app from there. The clips are made here, offline,
 # when any the scenes use is missing.
-if [ "$SCRIPT" = assistant ]; then
+if [ "$HEARS" = 1 ]; then
     model=${LAB_WHISPER_MODEL:-$CACHE_ROOT/whisper/ggml-tiny.en.bin}
     [ -f "$model" ] || { echo "emulator-lab: no speech model at $model (LAB_WHISPER_MODEL)" >&2; exit 1; }
     clips=$CACHE_ROOT/voice-clips
-    # The clips the six scenes queue, in phrases.tsv's ids.
-    needed="nav-walmart-rockdale-town ans-yes-plain nav-walmart-round-rock ans-second unknown-weather cancel text-john ans-yes call-mom-home"
+    # The clips the script queues, in phrases.tsv's ids.
+    if [ "$SCRIPT" = card ]; then needed="dictate-late ans-yes"; else needed="nav-walmart-rockdale-town ans-yes-plain nav-walmart-round-rock ans-second unknown-weather cancel text-john ans-yes call-mom-home"; fi
     for id in $needed; do
         if [ ! -f "$clips/$id.pcm" ]; then
             tools/voice-clips.sh "$clips"
@@ -713,7 +731,7 @@ if [ "$SCRIPT" = assistant ]; then
     set -- "$@" -v "$(realpath "$model"):/lab-data/whisper-model.bin:ro" -v "$(realpath "$clips"):/lab-data/voice-clips:ro"
 fi
 # P7.2, P7.3: display choices in the app's own settings file, installed before launch.
-if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] \
+if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = card ] \
     || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = weather ] || [ "$ALTERNATIVES" = off ]; then
     case ${LAB_MARKER:-blue} in blue|white|yellow|orange|green|red|magenta) ;;
         *) echo "emulator-lab: LAB_MARKER is one of blue white yellow orange green red magenta" >&2; exit 1 ;; esac
@@ -729,7 +747,7 @@ if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = ca
             echo "    <boolean name=\"call_controls\" value=\"true\" />"
         fi
         # P8.1: read aloud is on by default once the tile is; seeded anyway, and Pause media.
-        if [ "$SCRIPT" = speech ]; then
+        if [ "$SCRIPT" = speech ] || [ "$SCRIPT" = card ]; then
             echo "    <boolean name=\"notifications_on_dashboard\" value=\"true\" />"
             echo "    <boolean name=\"read_aloud\" value=\"true\" />"
             echo "    <string name=\"speech_media\">pause</string>"
@@ -790,10 +808,10 @@ podman run -d --pod "$pod" --name "$pod-receiver" --security-opt label=disable \
         mkdir -p /out/frames
         # A picture a second from the app-encoded stream, as projection evidence.
         ffmpeg -v error -i /out/video.h264 -vf fps=1 /out/frames/%03d.png >> /out/ffmpeg.txt 2>&1 || true
-        # P10: the pictures the weather, POI and assistant scripts named, whole, for the
+        # P10: the pictures the weather, POI, assistant and card scripts named, whole, for the
         # renders. The receiver counts decoded pictures from one, ffmpeg from zero; -nostdin
         # keeps ffmpeg from eating the next line this loop reads.
-        grep -E "^receiver_(weather|poi|assistant)=render " /out/receiver.txt | while read -r line; do
+        grep -E "^receiver_(weather|poi|assistant|card)=render " /out/receiver.txt | while read -r line; do
             name=$(echo "$line" | sed "s/^receiver_[a-z]*=render \([^ ]*\) .*/\1/")
             n=$(echo "$line" | sed "s/.* picture=\([0-9]*\).*/\1/")
             mkdir -p /out/renders
@@ -826,7 +844,7 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
   -e CALL_ROUTE="$CALL_ROUTE" -e MODEM="$MODEM" -e SPEECH_ENGINE="$SPEECH_ENGINE" \
   -e TRAFFIC_MODE="$TRAFFIC_MODE" -e OFFER_LAYOUT="$OFFER_LAYOUT" -e TRAFFIC_KEY="$TRAFFIC_KEY" -e ALTERNATIVES="$ALTERNATIVES" \
   -e TRAFFIC_SELECTION="$TRAFFIC_SELECTION" -e TRAFFIC_TANDEM="$TRAFFIC_TANDEM" -e TOMTOM_KEY="$TOMTOM_KEY" \
-  -e WEATHER_MODE="$WEATHER_MODE" -e WEATHER_VOICE="$WEATHER_VOICE" -e SPEAKS="$SPEAKS" \
+  -e WEATHER_MODE="$WEATHER_MODE" -e WEATHER_VOICE="$WEATHER_VOICE" -e SPEAKS="$SPEAKS" -e HEARS="$HEARS" \
   -e CONGESTION_EXPECT="$CONGESTION_EXPECT" -e CONGESTION_RESTART="$CONGESTION_RESTART" \
   $LAB_APK_MOUNT $LAB_NATIVE_MOUNT \
   "$@" -v "$out:/out" "$EMULATOR_IMAGE" sh -eu -c '
@@ -842,6 +860,7 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
         # The assistant receiver waits for this to end its session; without it a failure
         # here would hold the run until the projection limit.
         [ "$SCRIPT" = assistant ] && date +%s%3N > /out/assistant-done
+        [ "$SCRIPT" = card ] && touch /out/card-go-reply /out/card-go-done
         timeout 20 adb logcat -d > /out/logcat.txt 2>&1 || true
         # The saved report says why the app gave up, which logcat does not: this source
         # records its reasons in the report rather than in the system log.
@@ -860,10 +879,10 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
         cargo build -p aap-jni --release --target x86_64-linux-android --offline --locked 2>&1 | tail -n 1
     )
     [ "$native" = /workspace ] || log "native library built from LAB_NATIVE_TREE"
-    # The assistant script: whisper.cpp for x86_64 Android, built from this workspace into
+    # The assistant and card scripts: whisper.cpp for x86_64 Android, built from this workspace into
     # target/whisper/x86_64-linux-android (the build removes its output before it starts, so
     # a failed build leaves no library behind).
-    if [ "$SCRIPT" = assistant ]; then
+    if [ "$HEARS" = 1 ]; then
         tools/whisper-build.sh x86_64-linux-android 2>&1 | tail -n 1
         [ -f target/whisper/x86_64-linux-android/libwhisper_jni.so ] || fail "tools/whisper-build.sh x86_64-linux-android made no library"
     fi
@@ -895,7 +914,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
 " "$work/unsigned.apk" $native/target/x86_64-linux-android/release/libaap_jni.so \
         $([ -f "$vtm_natives" ] && echo "$vtm_natives")
     # The assistant script: the recognizer beside libaap_jni, as lib/x86_64/libwhisper_jni.so.
-    if [ "$SCRIPT" = assistant ]; then
+    if [ "$HEARS" = 1 ]; then
         python3 -c "import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
     apk.write(sys.argv[2], \"lib/x86_64/libwhisper_jni.so\", compress_type=zipfile.ZIP_STORED)
@@ -1010,7 +1029,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         adb shell pm grant $labplayer android.permission.POST_NOTIFICATIONS
         log "lab player installed"
     fi
-    if [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] || { [ "$SCRIPT" = weather ] && { [ "$WEATHER_MODE" = tap ] || [ "$WEATHER_MODE" = alert ]; }; }; then
+    if [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = card ] || { [ "$SCRIPT" = weather ] && { [ "$WEATHER_MODE" = tap ] || [ "$WEATHER_MODE" = alert ]; }; }; then
         # P7.8: what the operator does once in system Settings.
         adb shell cmd notification allow_listener $package/$package.MediaAccessService || fail "notification access"
         # P7.9: what the operator runs once from a computer (CallControl.GRANT_COMMAND).
@@ -1076,7 +1095,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
     fi
     # The assistant script: the speech model as files/lab-speech-model.bin, which a debug
     # build uses when no model has been chosen (SpeechModel.file). Moved, not copied.
-    if [ "$SCRIPT" = assistant ]; then
+    if [ "$HEARS" = 1 ]; then
         uid=$(adb shell stat -c %u /data/data/$package | tr -d "\r")
         adb push /lab-data/whisper-model.bin /data/local/tmp/lab-speech-model.bin > /dev/null 2>&1 || fail "speech model push"
         adb shell "mkdir -p /data/data/$package/files \
@@ -1093,7 +1112,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         breezylog=$!
     fi
     # The assistant script: what the stand-in engine is handed, by length, for the whole attempt.
-    if [ "$SCRIPT" = assistant ]; then
+    if [ "$HEARS" = 1 ]; then
         adb logcat -v time -s OaaLabPlayer:I > /out/lab-player-speech.txt 2>&1 &
         playerlog=$!
     fi
@@ -1144,6 +1163,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         --es lab_sensors "${LAB_SENSORS:-all}" \
         $([ "$SPEAKS" = 1 ] && echo "--ez lab_speech_bluetooth true") \
         $([ "$SCRIPT" = assistant ] && echo "--es lab_voice_parts destinations,text,call,media") \
+        $([ "$SCRIPT" = card ] && echo "--es lab_voice_parts reply") \
         $([ "$SCRIPT" = weather ] && echo "--ez lab_weather $([ "$WEATHER_MODE" = off ] && echo false || echo true) \
             --ez lab_weather_speak true --es lab_weather_level severe") \
         ${LAB_FAVORITES:+--es lab_favorites "\"$LAB_FAVORITES\""} \
@@ -1664,6 +1684,70 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         log "call over"
     fi
 
+    # A clip for the scripts that hear one: files/lab-voice/ as NN-<id>.pcm, which the app
+    # plays first by name, so in the order queued.
+    clipno=0
+    queue() {
+        clipno=$((clipno + 1))
+        clip=$(printf "%02d-%s.pcm" "$clipno" "$1")
+        adb push "/lab-data/voice-clips/$1.pcm" "/data/local/tmp/$clip" > /dev/null 2>&1 || fail "push of clip $1"
+        uid=$(adb shell stat -c %u /data/data/$package | tr -d "\r")
+        adb shell "mkdir -p /data/data/$package/files/lab-voice \
+            && mv /data/local/tmp/$clip /data/data/$package/files/lab-voice/$clip \
+            && chown -R $uid:$uid /data/data/$package/files/lab-voice \
+            && restorecon -R /data/data/$package/files/lab-voice" || fail "queueing clip $1"
+    }
+    # The report with the dashboard figures of this moment, not of the last event.
+    fresh_report() {
+        adb shell am start -n $package/.ConnectionActivity --ez lab_report true > /dev/null 2>&1 || fail "lab intent: report"
+        sleep 3
+        report
+    }
+
+    # The card script, beside the CARD_STEPS of the receiver, as the header describes.
+    if [ "$SCRIPT" = card ]; then
+        post() { # tag, text, then extras
+            tag=$1
+            text=$2
+            shift 2
+            adb shell am broadcast -n $labplayer/.MessageReceiver -a $labplayer.POST --es tag $tag \
+                --es title "\"Sendermarker $tag\"" --es text "\"$text\"" "$@" > /dev/null || fail "post $tag"
+        }
+        wait_for "voice_parts=destinations:off,text:off,call:off,reply:on,media:off" 60 \
+            || fail "Reply to messages by voice is not usable: $(report | grep "^voice_parts=")"
+        # The speech model the projection preloads.
+        sleep 10
+        post lab1 "Bodymarker short"
+        sleep 1
+        post lab2 "$(for n in $(seq 30); do printf "Bodymarker %s " "$n"; done)" --ez reply true
+        log "two notifications posted, the newer with a reply action"
+        wait_for "dashboard notification dismissed" 150 || fail "Dismiss was never pressed"
+        sleep 2
+        post lab1 "Bodymarker silent" --ez silent true
+        sleep 3
+        fresh_report > /out/app-report-silent.txt
+        grep -q "dashboard_notifications=1 " /out/app-report-silent.txt && grep -q "notifications_dismissed_returned=0" /out/app-report-silent.txt \
+            || fail "a silent update brought the dismissed notification back: $(grep "dashboard_notifications=" /out/app-report-silent.txt)"
+        log "a silent update left the dismissed notification hidden"
+        post lab1 "Bodymarker again"
+        sleep 3
+        fresh_report > /out/app-report-returned.txt
+        grep -q "dashboard_notifications=2 " /out/app-report-returned.txt && grep -q "notifications_dismissed_returned=1" /out/app-report-returned.txt \
+            || fail "an alerting update did not bring the dismissed notification back: $(grep "dashboard_notifications=" /out/app-report-returned.txt)"
+        log "an alerting update brought it back"
+        queue dictate-late
+        queue ans-yes
+        touch /out/card-go-reply
+        wait_for "dashboard notification reply pressed" 120 || fail "Reply was never pressed"
+        wait_for "voice: outcome " 120 || fail "the reply had no outcome: $(report | grep "voice" | tail -n 6 | tr "\n" ";")"
+        report | grep -q "voice: outcome replied" || fail "the reply ended as $(report | grep "voice: outcome")"
+        sleep 2
+        grep -Eq "reply to lab2 of [1-9][0-9]* characters" /out/lab-player-speech.txt \
+            || fail "the lab player never got the reply: $(grep "reply" /out/lab-player-speech.txt)"
+        log "the reply went through the notification action"
+        touch /out/card-go-done
+    fi
+
     # The assistant script: six scenes, as the header lists them. Each queues its clips in
     # files/lab-voice/ as NN-<id>.pcm (the app plays the first by name, so in order), writes
     # /out/assistant-go-<n> for the receiver to press, and waits for the outcome the app
@@ -1671,17 +1755,6 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
     # not counted, since the event log keeps only its last 200; the report is saved after
     # each scene (app-report-scene-<n>.txt), so no note escapes the checks at the end.
     if [ "$SCRIPT" = assistant ]; then
-        clipno=0
-        queue() {
-            clipno=$((clipno + 1))
-            clip=$(printf "%02d-%s.pcm" "$clipno" "$1")
-            adb push "/lab-data/voice-clips/$1.pcm" "/data/local/tmp/$clip" > /dev/null 2>&1 || fail "push of clip $1"
-            uid=$(adb shell stat -c %u /data/data/$package | tr -d "\r")
-            adb shell "mkdir -p /data/data/$package/files/lab-voice \
-                && mv /data/local/tmp/$clip /data/data/$package/files/lab-voice/$clip \
-                && chown -R $uid:$uid /data/data/$package/files/lab-voice \
-                && restorecon -R /data/data/$package/files/lab-voice" || fail "queueing clip $1"
-        }
         # The time of the newest event, whether a note containing $2 came after event time $1,
         # and the last outcome noted after it.
         last_ms() { report | sed -n "s/^+\([0-9]*\)ms .*/\1/p" | tail -n 1; }
@@ -1732,10 +1805,8 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         if [ "$SPEECH_ENGINE" = lab ]; then
             case " $scene_spoken" in *" 64 "*) ;; *) fail "scene 2: the stand-in engine was never handed the 64-character pick prompt (handed ${scene_spoken:-nothing})" ;; esac
         fi
-        # How many pins the dashboard drew at once, refreshed into the report by lab_report.
-        adb shell am start -n $package/.ConnectionActivity --ez lab_report true > /dev/null 2>&1 || fail "lab intent: report"
-        sleep 3
-        report > /out/app-report-pins.txt
+        # How many pins the dashboard drew at once.
+        fresh_report > /out/app-report-pins.txt
         pins=$(field dashboard_voice_pins_max /out/app-report-pins.txt)
         [ "$pins" = 5 ] || fail "scene 2: dashboard_voice_pins_max=${pins:-none}, wanted 5"
         log "scene 2: dashboard_voice_pins_max=$pins"
@@ -1788,8 +1859,9 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
     fi
 
     # P8.1: the speech script. An older short notification, then the one the receiver taps,
-    # whose text is far over the 400 characters a read is cut to; then wait for its three
-    # taps to have been noted: read, stopped (or skipped), read again (or skipped).
+    # whose text is far over the 400 characters a read is cut to; then wait for its taps to
+    # have been noted: read, stopped, read again; or, with no engine, two reads skipped (a tap
+    # on the card then has no read to stop).
     if [ "$SCRIPT" = speech ]; then
         # P8.3, first: the phone Speak turn prompts switch off and on again mid-projection.
         # It is the trip panel toggle, so each flip must be saved, reach Speaker and the
@@ -1822,12 +1894,13 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
             --es title "\"Sendermarker 2\"" --es text "\"$long\"" > /dev/null || fail "post 2"
         log "two notifications posted, the newer ${#long} characters long"
         tapped=
+        if [ "$SPEECH_ENGINE" = none ]; then notes=2; else notes=3; fi
         for _ in $(seq 150); do
-            if [ "$(report | grep -c "notification read aloud")" -ge 3 ]; then tapped=1; break; fi
+            if [ "$(report | grep -c "notification read aloud")" -ge $notes ]; then tapped=1; break; fi
             sleep 1
         done
-        [ -n "$tapped" ] || fail "the three taps were not all noted: $(report | grep "notification read aloud" | tr "\n" ";")"
-        log "three taps noted"
+        [ -n "$tapped" ] || fail "the taps were not all noted: $(report | grep "notification read aloud" | tr "\n" ";")"
+        log "$notes notes of the taps"
         # P8.3: Play a sample during the projection, through its engine, once the last read
         # (about 420 characters, some 11 s with the stand-in) is over, so it cuts nothing
         # off; the receiver ends the session 30 s after its last tap.
@@ -2256,7 +2329,7 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
     # card and the keypad, and of the call itself; then that no sender, text, app name,
     # caller, number or keypad digit reached the report.
     if [ "$SCRIPT" = calls ]; then
-        for want in "dashboard_notification_taps=1 " "notifications_read_taps=1 " "dashboard_pause_presses=2 " \
+        for want in "dashboard_notification_taps=1 " "dashboard_notification_cards=1 " "notifications_read_taps=1 " "dashboard_pause_presses=2 " \
             "notification read aloud" "call ringing ($CALL_ROUTE)" "dashboard call answer pressed" \
             "dashboard call hang up pressed" "dashboard_answer_presses=1 " "dashboard_hang_up_presses=1 " \
             "call_answered=1 " "call_hung_up=1 " "call_route=$CALL_ROUTE " "dashboard_notification_rows_max=2 "; do
@@ -2285,17 +2358,18 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         grep -E "^dashboard_(flex|calls)|^notifications_|^call_" /out/app-report.txt | while read -r line; do log "$line"; done
         grep -E "call (ringing|active|ended|none)|dashboard (call|notification)|notification read aloud" /out/app-report.txt | while read -r line; do log "$line"; done
     fi
-    # P8.1: what the three taps did, by the report alone. With an engine: read, stopped by
-    # the second tap, read again; the grant given back as often as it was asked for. With
-    # none: all three counted as no_engine and nothing asked of the audio system. Either
+    # P8.1: what the taps did, by the report alone. With an engine: read, stopped by the tap
+    # on the card, read again; the grant given back as often as it was asked for. With
+    # none: both taps on the row counted as no_engine and nothing asked of the audio system. Either
     # way the lab override was in force and nothing said, whose, or which app is there.
     if [ "$SCRIPT" = speech ]; then
-        for want in "dashboard_notification_taps=3 " "notifications_read_taps=3 " "speech_gate=lab" \
+        for want in "dashboard_notification_taps=2 " "dashboard_notification_cards=2 " \
+            "dashboard_notification_card_backs=2 " "speech_gate=lab" \
             "speech_media=pause " "speech_read_aloud=true " "speech_focus_held=false"; do
             grep -q -- "$want" /out/app-report.txt || fail "app report lacks $want"
         done
         if grep -q "speech_ready=true" /out/app-report.txt; then
-            for want in "notifications_read_aloud=2 " "notifications_read_stopped_by_tap=1 " \
+            for want in "notifications_read_taps=3 " "notifications_read_aloud=2 " "notifications_read_stopped_by_tap=1 " \
                 "notifications_read_full_text=2 " "notifications_read_truncated=2 " "notifications_read_skipped_no_engine=0 " \
                 "notification read aloud stopped"; do
                 grep -q -- "$want" /out/app-report.txt || fail "app report lacks $want"
@@ -2320,7 +2394,7 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
             log "speech: an engine read, was stopped by a tap, and read again"
         else
             [ "$SPEECH_ENGINE" = none ] || fail "the $SPEECH_ENGINE engine never became ready"
-            for want in "notifications_read_aloud=0 " "notifications_read_skipped_no_engine=3 " \
+            for want in "notifications_read_taps=2 " "notifications_read_aloud=0 " "notifications_read_skipped_no_engine=2 " \
                 "speech_focus_requests=0 " "notification read aloud skipped (no_engine)"; do
                 grep -q -- "$want" /out/app-report.txt || fail "app report lacks $want"
             done
@@ -2439,6 +2513,26 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
         fi
         grep -E "^voice_prompts|^speech_|^dashboard_(trip|voice)" /out/app-report.txt | while read -r line; do log "$line"; done
         grep -E "voice (prompt|guidance)|speech engine|lab speech" /out/app-report.txt | while read -r line; do log "$line"; done
+    fi
+    # The card script, by the saved report: each way out of a card once, one dismissed and
+    # come back, the read stopped by the tap on its card, and a reply; and nothing of the
+    # notifications, their app or the reply in any report.
+    if [ "$SCRIPT" = card ]; then
+        for want in "dashboard_notification_taps=4 " "dashboard_notification_cards=4 " "dashboard_notification_card_timeouts=1 " \
+            "dashboard_notification_card_backs=1 " "dashboard_notification_dismissals=1 " "notifications_dismissed_returned=1" \
+            "notifications_read_stopped_by_tap=1 " "voice_conversations=1 "; do
+            grep -q -- "$want" /out/app-report.txt || fail "app report lacks $want"
+        done
+        grep -Eq "dashboard_notification_card_replies=1$" /out/app-report.txt || fail "app report lacks the reply from the card"
+        grep -qx "voice_outcomes=replied:1" /out/app-report.txt || fail "app report has $(grep "^voice_outcomes=" /out/app-report.txt), wanted replied:1"
+        [ "$(field mic_lab_clips /out/app-report.txt)" = "$clipno" ] || fail "not every clip was played"
+        for marker in Sendermarker Bodymarker "Lab Player" lab1 lab2 "be there" "ten minutes" "10 minutes"; do
+            for f in /out/app-report*.txt; do
+                ! grep -qi -- "$marker" "$f" || fail "$(basename "$f") carries $marker"
+            done
+        done
+        ! grep -v "^speech_engine=" /out/app-report.txt | grep -q labplayer || fail "the report carries labplayer"
+        grep -E "^dashboard_notification|^notifications_|^voice_(conversations|commands|outcomes)" /out/app-report.txt | while read -r line; do log "$line"; done
     fi
     # The assistant script, by the saved report: the six outcomes, the retry, every clip
     # played, an utterance started for each of the ten turns that speak (scenes 1 to 4 a
@@ -2771,7 +2865,7 @@ podman rm -f "$pod-receiver" > /dev/null 2>&1 || true
 receiver_status=$(cat "$out/receiver-exit.txt" 2>/dev/null || echo "unknown")
 echo "emulator-lab: receiver exit=$receiver_status app exit=$status"
 echo "emulator-lab: results in $out"
-grep -E "receiver_(video_decoded_frames|checks|check_failed|tap_result|track|guidance|daynight|control|endroute|calls|speech|voice|traffic|weather|congestion|assistant)" "$out/receiver.txt" 2>/dev/null || true
+grep -E "receiver_(video_decoded_frames|checks|check_failed|tap_result|track|guidance|daynight|control|endroute|calls|speech|card|voice|traffic|weather|congestion|assistant)" "$out/receiver.txt" 2>/dev/null || true
 # P6.4: the route line in the picture the head unit decoded, not only in the app's own
 # counters. Route colour (MapEngine.ROUTE_COLOR, 34,199,240) is in no part of the owned
 # theme or the dashboard chrome, so the first frames, before any route, must have almost
@@ -2780,11 +2874,12 @@ if [ "$DESTINATION" = 1 ] && [ "$status" = 0 ]; then
     python3 tools/route-line-pixels.py "$out/frames" || status=1
 fi
 # P8.1: the row stays lit while it is read, in the picture the head unit
-# decoded: 2.5 s after the first tap, past its 800 ms flash, it is still lit when an engine
-# is reading it and dark when there is none; 2.5 s after the second tap, stopped, it is dark.
+# decoded, with Back pressed on its card: 5 s after the last tap on it, past its 800 ms
+# flash, it is still lit when an engine is reading it and dark when there is none; and it
+# was dark after the tap on the card that stopped the first read.
 if [ "$SCRIPT" = speech ] && [ "$status" = 0 ]; then
     ready=$(grep -q "speech_ready=true" "$out/app-report.txt" && echo 1 || echo 0)
-    read_lit=$(sed -n "s/^receiver_speech=lit after-read //p" "$out/receiver.txt")
+    read_lit=$(sed -n "s/^receiver_speech=lit while-read //p" "$out/receiver.txt")
     stop_lit=$(sed -n "s/^receiver_speech=lit after-stop //p" "$out/receiver.txt")
     python3 -c "import sys
 ready, read, stop = sys.argv[1] == \"1\", float(sys.argv[2]), float(sys.argv[3])

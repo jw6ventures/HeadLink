@@ -186,6 +186,10 @@ class MediaAccessService : NotificationListenerService() {
             sender = last?.senderPerson?.name?.toString(),
             messageText = last?.text?.toString(),
             postedMillis = sbn.postTime,
+            onlyAlertOnce = notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+            mutedByGroup = notification.group != null &&
+                notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+                notification.groupAlertBehavior == Notification.GROUP_ALERT_SUMMARY,
         )
     }
 
