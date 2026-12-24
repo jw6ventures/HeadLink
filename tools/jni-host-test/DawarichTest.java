@@ -136,6 +136,8 @@ public final class DawarichTest {
         theQueuesCaps();
         aDamagedFile();
         aFailedWrite();
+        aLeftoverRewrite();
+        aFailedRead();
         sending();
         nothingSentUnlessUsable();
         noAnswer();
@@ -149,6 +151,7 @@ public final class DawarichTest {
         theSource();
         theCarsFix();
         aDrive();
+        aSecondDrive();
         System.out.println("jni-host-test: ok " + passed + " dawarich checks");
     }
 
@@ -302,6 +305,47 @@ public final class DawarichTest {
         DawarichQueue again = new DawarichQueue(file, p.clock::wall);
         again.refresh();
         check(again.getSize() == 2, "and makes good the last");
+    }
+
+    private static void aLeftoverRewrite() {
+        for (boolean clear : new boolean[] {true, false}) {
+            Phone p = new Phone();
+            p.add(1);
+            File leftover = new File(p.file.getPath() + ".new");
+            write(leftover, p.lines());
+            if (clear) p.queue.clear(); else p.restart();
+            p.queue.refresh();
+            check(!leftover.exists() && p.file.exists() != clear, "a rewrite a crash cut short is deleted, clear=" + clear);
+        }
+    }
+
+    private static void aFailedRead() {
+        Phone p = new Phone();
+        p.add(2);
+        String saved = p.lines();
+        // A directory in the file's place cannot be read as one.
+        check(p.file.delete() && p.file.mkdir(), "unreadable");
+        p.restart();
+        p.queue.add(point(START + 5000));
+        p.queue.add(point(START + 6000));
+        check(p.queue.getUnsaved() && p.queue.getSize() == 2 && p.file.isDirectory(), "nothing is written over a queue that was not read");
+        DawarichQueue.Batch sent = p.queue.batch(1);
+        check(p.file.delete(), "readable again");
+        write(p.file, saved);
+        p.queue.refresh();
+        p.queue.remove(sent);
+        List<DawarichPoint> all = List.of(point(START), point(START + 1), point(START + 6000));
+        check(p.queue.batch(10).getPoints().equals(all) && !p.queue.getUnsaved(), "the saved points come back first, less only what was sent");
+        p.restart();
+        check(p.queue.batch(10).getPoints().equals(all), "and all are in the file");
+
+        Phone c = new Phone();
+        check(c.file.mkdirs(), "unreadable from the start");
+        c.add(1);
+        c.queue.clear();
+        check(!c.file.exists() && c.queue.getSize() == 0 && !c.queue.getUnsaved(), "clear deletes a queue that cannot be read");
+        c.add(1);
+        check(c.lines().split("\n").length == 1, "and the next point is saved");
     }
 
     private static void sending() {
@@ -567,6 +611,17 @@ public final class DawarichTest {
         check(report.contains("dawarich_on=true") && report.contains("dawarich_sent=1") && report.contains("dawarich_crashes=0"), report);
         check(!report.contains("30.") && !report.contains("97.5") && !report.contains("example") && !report.contains(KEY)
             && !report.contains("headlink"), "the report holds counts only");
+    }
+
+    private static void aSecondDrive() {
+        Phone p = new Phone();
+        p.sampler.onPhone(fix(30.0, START));
+        DawarichDrive first = new DawarichDrive(p.sampler, p.uploader, p.queue);
+        check(p.record() && first.report(true).contains("dawarich_recorded=1 "), "a drive counts its own points");
+        first.stop();
+        DawarichDrive second = new DawarichDrive(p.sampler, p.uploader, p.queue);
+        check(second.report(true).contains("dawarich_recorded=0 "), "and not an earlier one's of the same session");
+        second.stop();
     }
 
     private static void check(boolean ok, String what) {

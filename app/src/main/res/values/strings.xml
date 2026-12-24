@@ -337,7 +337,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="trust_confirm">HeadLink only connects to cars you have trusted, and it hasn\'t connected to this one before.\n\nTrust and connect remembers the next car this phone is plugged into: HeadLink connects to it now, and starts by itself when you plug in on later drives.\n\nOnly do this for a car you use. If the cable is already in and nothing happens after a few seconds, unplug it and plug it back in.</string>
     <string name="trust_and_connect">Trust and connect</string>
     <string name="location_title">Allow location?</string>
-    <string name="location_prompt">The map and routes follow the vehicle\'s own position when the head unit sends one, and need nothing from the phone for it. With location allowed, the phone\'s position is used when the vehicle has none, and a destination can be routed before you plug in. The position stays on this phone and is never put in a report.</string>
+    <string name="location_prompt">The map and routes follow the vehicle\'s own position when the head unit sends one, and need nothing from the phone for it. With location allowed, the phone\'s position is used when the vehicle has none, and a destination can be routed before you plug in. The position stays on this phone unless you turn on Dawarich in Settings, which sends it to your own server while you drive. It is never put in a report.</string>
     <string name="location_allow">Allow location</string>
     <!-- P10.1: Settings → Weather (docs/dashboard.md, "Weather"). The status line and the notifier
          help are WeatherText's, in code, so the dashboard and host tests share them. -->

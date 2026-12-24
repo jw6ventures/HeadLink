@@ -12,7 +12,9 @@ import java.nio.file.StandardCopyOption
  * Memory is the truth while the app runs and the file follows it. A point is appended as one
  * line; anything that removes one rewrites the file beside itself and renames it over, so a
  * crash leaves the old file or the new, and at worst a last line cut short, which is skipped.
- * A write that fails is made good by the next one ([unsaved]).
+ * A write that fails is made good by the next call ([unsaved]). While the file cannot be read
+ * it is not written either, so what it holds is not lost: points gather in memory, and join
+ * the file's once a read succeeds.
  *
  * **Threading:** any thread. Every call may read or write the file, so none belongs on main;
  * [size], [dropped] and [unsaved] are plain reads.
@@ -26,9 +28,12 @@ class DawarichQueue @JvmOverloads constructor(
     private class Entry(val id: Long, val point: DawarichPoint)
 
     /** Points handed out for one request; [remove] takes back exactly these. */
-    class Batch internal constructor(val points: List<DawarichPoint>, internal val lastId: Long)
+    class Batch internal constructor(val points: List<DawarichPoint>, internal val ids: LongRange)
 
     private val entries = ArrayDeque<Entry>()
+
+    /** What a rewrite is written to before it replaces [file]; a crash can leave it behind. */
+    private val next = File(file.path + ".new")
     private var loaded = false
     private var nextId = 0L
 
@@ -51,7 +56,7 @@ class DawarichQueue @JvmOverloads constructor(
     @Synchronized
     fun refresh() {
         load()
-        if (trim()) rewrite()
+        if (trim() || unsaved) rewrite()
     }
 
     @Synchronized
@@ -67,13 +72,13 @@ class DawarichQueue @JvmOverloads constructor(
         refresh()
         if (entries.isEmpty()) return null
         val taken = entries.take(limit)
-        return Batch(taken.map { it.point }, taken.last().id)
+        return Batch(taken.map { it.point }, taken.first().id..taken.last().id)
     }
 
     /** Takes [batch] out. Points the cap, the age or [clear] took meanwhile are already gone. */
     @Synchronized
     fun remove(batch: Batch) {
-        while (entries.isNotEmpty() && entries.first().id <= batch.lastId) entries.removeFirst()
+        entries.removeAll { it.id in batch.ids }
         rewrite()
     }
 
@@ -99,19 +104,22 @@ class DawarichQueue @JvmOverloads constructor(
 
     private fun load() {
         if (loaded) return
-        loaded = true
-        if (!file.exists()) return
         val text = try {
-            file.readText()
+            if (file.exists()) file.readText() else ""
         } catch (e: IOException) {
             unsaved = true
             return
         }
+        loaded = true
+        next.delete()
         val lines = text.split('\n').filter { it.isNotEmpty() }
-        lines.mapNotNull(::parse).forEach { entries.addLast(Entry(nextId++, it)) }
+        val saved = lines.mapNotNull(::parse)
+        // Before any point recorded while the file could not be read. Those count up from 0, so
+        // below it no id here can be one of a batch already handed out.
+        entries.addAll(0, saved.mapIndexed { at, point -> Entry(at.toLong() - saved.size, point) })
         size = entries.size
         // A line cut short must not have the next one appended to it.
-        if (entries.size < lines.size || (text.isNotEmpty() && !text.endsWith('\n'))) rewrite()
+        if (saved.size < lines.size || (text.isNotEmpty() && !text.endsWith('\n'))) rewrite()
     }
 
     private fun append(point: DawarichPoint) {
@@ -126,10 +134,10 @@ class DawarichQueue @JvmOverloads constructor(
         size = entries.size
         save {
             if (entries.isEmpty()) {
+                Files.deleteIfExists(next.toPath())
                 Files.deleteIfExists(file.toPath())
             } else {
                 file.parentFile?.mkdirs()
-                val next = File(file.path + ".new")
                 next.bufferedWriter().use { out -> entries.forEach { out.write(line(it.point)) } }
                 Files.move(next.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             }
@@ -137,6 +145,7 @@ class DawarichQueue @JvmOverloads constructor(
     }
 
     private inline fun save(write: () -> Unit) {
+        if (!loaded) return
         unsaved = try {
             write()
             false

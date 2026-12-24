@@ -109,6 +109,7 @@ class DawarichDrive(
     private val sending = AtomicBoolean(false)
     private val countsBefore = uploader.counts
     private val droppedBefore = queue.dropped
+    private val recordedBefore = sampler.recorded
 
     @Volatile
     private var active = true
@@ -151,7 +152,7 @@ class DawarichDrive(
     /** `key=value` lines for the session report: counts only, never a place, the server, the device id or the key. */
     fun report(enabled: Boolean): String {
         val counts = uploader.counts - countsBefore
-        return "dawarich_on=$enabled dawarich_recorded=${sampler.recorded} dawarich_sent=${counts.sent} " +
+        return "dawarich_on=$enabled dawarich_recorded=${sampler.recorded - recordedBefore} dawarich_sent=${counts.sent} " +
             "dawarich_failed=${counts.failures} dawarich_rejected=${counts.rejected} " +
             "dawarich_dropped=${queue.dropped - droppedBefore} dawarich_queued=${queue.size} " +
             "dawarich_key_refused=${uploader.status.keyRefused} dawarich_unsaved=${queue.unsaved} dawarich_crashes=${crashes.get()}\n"
