@@ -4,8 +4,10 @@
 // another and through the route file, when the follower gives one, and on the dashboard the
 // badge and the tint, the setting that turns both off, a touch on the badge, what moves with
 // the map (alternatives, voice pins, places) kept from under it and from under each other,
+// the badge gone while an offer is up with the tint going on and nothing kept clear of it,
 // and the badge
-// clear of everything drawn over the map at 1080p, 726x480 and 800x480 both ways round. Text
+// clear of everything drawn over the map at 1080p, 726x480 and 800x480 both ways round, with
+// the US sign's words and number inside its border. Text
 // widths are DashboardLayout.EM_PER_CHARACTER's estimate; the drawing itself is not run here.
 // OsmAndRoutingTest reads the limits off a route over a synthetic map.
 import java.io.File;
@@ -36,12 +38,15 @@ import com.jw6ventures.headlink.Route;
 import com.jw6ventures.headlink.RouteFollower;
 import com.jw6ventures.headlink.RouteLimits;
 import com.jw6ventures.headlink.RoutePreview;
+import com.jw6ventures.headlink.SignLine;
 import com.jw6ventures.headlink.SpeedLimit;
 import com.jw6ventures.headlink.SpeedLimitMargin;
 import com.jw6ventures.headlink.SpeedLimitSettings;
 import com.jw6ventures.headlink.SpeedLimitSign;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TollCheck;
+import com.jw6ventures.headlink.TrafficDisplay;
+import com.jw6ventures.headlink.TrafficOffer;
 import com.jw6ventures.headlink.UpcomingTurn;
 import com.jw6ventures.headlink.VoicePanelAction;
 import com.jw6ventures.headlink.VoicePanelContent;
@@ -72,6 +77,11 @@ public final class SpeedLimitTest {
                 theBadgeIsClearOfEverything(new DashboardLayout(0, 0, 1920, 1080, left, offer));
                 theBadgeIsClearOfEverything(new DashboardLayout(74, 0, 726, 480, left, offer));
                 theBadgeIsClearOfEverything(new DashboardLayout(0, 0, 800, 480, left, offer));
+                for (SpeedUnit unit : SpeedUnit.values()) {
+                    anOfferHidesTheBadge(new DashboardLayout(0, 0, 1920, 1080, left, offer), unit);
+                    anOfferHidesTheBadge(new DashboardLayout(74, 0, 726, 480, left, offer), unit);
+                    anOfferHidesTheBadge(new DashboardLayout(0, 0, 800, 480, left, offer), unit);
+                }
             }
         }
         for (boolean left : new boolean[] {true, false}) {
@@ -379,6 +389,84 @@ public final class SpeedLimitTest {
         }
     }
 
+    /**
+     * While an offer is up there is no badge, the tint goes on without it, and what the map
+     * puts where the badge would be is drawn and pressed right there. The badge is back on
+     * the frame after the offer goes, however it goes.
+     */
+    private static void anOfferHidesTheBadge(DashboardLayout l, SpeedUnit unit) {
+        String at = l.getWidth() + "x" + l.getHeight() + (l.getMapOnLeft() ? "L " : "R ") + l.getOfferLayout().getKey() + " " + unit + ": ";
+        SpeedLimit limit = limit(30, unit);
+        Dashboard d = dashboard(l, unit, new SpeedLimitSettings());
+        d.upcomingTurn(driving(limit));
+        SpeedLimitSign before = at(d, 34, unit).getSpeedLimit();
+        check(before != null, at + "a badge before the offer");
+
+        for (String end : List.of("take", "keep", "withdrawn")) {
+            d.traffic(offered(1));
+            Dashboard.Snapshot s = at(d, 34, unit);
+            check(s.getOffer() != null && s.getSpeedLimit() == null, at + "no badge while the offer is up");
+            check(s.getOverLimit() && !at(d, 33, unit).getOverLimit(), at + "34 in a 30 is still tinted, and 33 is not");
+            if (end.equals("withdrawn")) {
+                d.traffic(new TrafficDisplay(null, 0, null));
+            } else {
+                Box button = l.offerButton(end.equals("take") ? 0 : 1);
+                tap(d, button.getCenterX(), button.getCenterY());
+                check(d.takeOfferAnswer() != null, at + end + " answers the offer");
+            }
+            s = at(d, 34, unit);
+            check(s.getOffer() == null && before.equals(s.getSpeedLimit()) && s.getOverLimit(), at + end + ": the badge is back");
+            d.traffic(new TrafficDisplay(null, 0, null));
+        }
+
+        Dashboard off = dashboard(l, unit, new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_0));
+        off.upcomingTurn(driving(limit));
+        off.traffic(offered(1));
+        Dashboard.Snapshot s = at(off, 90, unit);
+        check(s.getOffer() != null && s.getSpeedLimit() == null && !s.getOverLimit(), at + "off: neither, with an offer up too");
+
+        nothingKeepsClearOfTheHiddenBadge(l, unit, at);
+    }
+
+    /** An alternative, a voice pin and a place's marker where the badge would hang under the divided card. */
+    private static void nothingKeepsClearOfTheHiddenBadge(DashboardLayout l, SpeedUnit unit, String at) {
+        Dashboard d = dashboard(l, unit, new SpeedLimitSettings());
+        d.upcomingTurn(driving(limit(30, unit)));
+        d.traffic(offered(1));
+        at(d, 30, unit);
+        MapCamera camera = d.mapCamera(0);
+        Box hidden = SpeedLimitSign.Companion.of(l, 30, unit, l.poiButtonsTop(true, true)).getBox();
+        int x = hidden.getCenterX(), y = hidden.getCenterY();
+        double[] under = placeAt(camera, l.getMap(), x, y);
+
+        d.alternatives(List.of(new AlternativeMark(7L, under[0], under[1], "+6 min")));
+        check(l.alternativeBubble(x, y).equals(d.nextFrame(0).getAlternativeBubbles().get(0).getBox()), at + "an alternative is at its own place");
+        tap(d, x, y);
+        check(Long.valueOf(7L).equals(d.takeAlternativePick()), at + "and is pressed there");
+        d.alternatives(List.of());
+
+        d.pois(List.of(new ObfPoi(1, under[0], under[1], "Shell", null, "transportation", "fuel", PoiKind.GAS, null, null, "f.obf")));
+        tap(d, x, y);
+        check(d.poiCard() != null, at + "a marker there is pressed");
+        d.closePoiCard();
+        d.pois(List.of());
+
+        d.voicePanel(panel(new VoicePin(LAT, LON, "1")));
+        panFirstPinUnder(d, l, hidden);
+        Box pin = d.nextFrame(100).getVoicePins().get(0).getBox(), natural = l.voicePin(x, y);
+        // The pan put it there to the nearest pixel.
+        check(Math.abs(pin.getX() - natural.getX()) <= 1 && Math.abs(pin.getY() - natural.getY()) <= 1,
+            at + "a voice pin is at its own place: " + pin + ", not " + natural);
+        d.takeVoicePanelAction();
+        tap(d, x, y);
+        check(d.takeVoicePanelAction() != null, at + "and is pressed there");
+    }
+
+    /** What the traffic loop publishes with offer [id] up: a detour starting at the vehicle. */
+    private static TrafficDisplay offered(long id) {
+        return new TrafficDisplay(null, 420, new TrafficOffer(id, limited(), 420, "Queue on I-35E", LAT, LON));
+    }
+
     private static Box grown(Box b, int by) {
         return new Box(b.getX() - by, b.getY() - by, b.getWidth() + 2 * by, b.getHeight() + 2 * by);
     }
@@ -602,12 +690,33 @@ public final class SpeedLimitTest {
         double height = SpeedLimitSign.DIGIT_HEIGHT * sign.getTextSize();
         int inner = sign.getBox().getWidth() - 2 * sign.getBorder();
         if (sign.getUnit() == MPH) {
-            check(width <= inner && height <= sign.getBox().getHeight() - 2 * sign.getBorder(), what + " fits inside the border");
+            theUsSignFits(sign, what);
         } else {
             check(sign.getBox().getWidth() == sign.getBox().getHeight(), what + " is on a disc");
             check(Math.hypot(width, height) <= inner + 0.01, what + " fits inside the ring");
         }
         check(sign.getTextSize() >= 20, what + " is at least 20 px: " + sign.getTextSize());
+    }
+
+    /** SPEED, LIMIT and the number down the plate, all inside the border and clear of each other, the number the largest. */
+    private static void theUsSignFits(SpeedLimitSign sign, String what) {
+        Box box = sign.getBox(), inner = sign.getInner();
+        check(sign.getMargin() > 0 && sign.getBorder() > 0
+            && inner.equals(grown(box, -sign.getMargin() - sign.getBorder())), what + " has a margin outside its border");
+        List<SignLine> lines = sign.getLines();
+        check(List.of("SPEED", "LIMIT", String.valueOf(sign.getLimit())).equals(lines.stream().map(SignLine::getText).toList()),
+            what + " says SPEED, LIMIT and the number: " + lines);
+        double above = inner.getY();
+        for (SignLine line : lines) {
+            double width = DashboardLayout.EM_PER_CHARACTER * line.getTextSize() * line.getText().length();
+            check(width <= inner.getWidth(), what + " fits between the border's sides: " + line);
+            check(line.getBaseline() - SpeedLimitSign.DIGIT_HEIGHT * line.getTextSize() > above, what + " is clear of what is above it: " + line);
+            above = line.getBaseline();
+        }
+        check(above < inner.getBottom(), what + " is clear of the border under it: " + lines);
+        float words = lines.get(0).getTextSize();
+        check(lines.get(1).getTextSize() == words, what + ": one size for both words");
+        check(sign.getTextSize() == lines.get(2).getTextSize() && sign.getTextSize() >= 1.5 * words, what + " is the largest: " + lines);
     }
 
     private static SpeedLimit limit(int value, SpeedUnit unit) { return new SpeedLimit(value, unit); }
