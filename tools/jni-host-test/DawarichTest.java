@@ -169,7 +169,7 @@ public final class DawarichTest {
         aFailedRead();
         aFailedDeletion();
         aDeletionNotStored();
-        anAccountReplacedDuringADrain();
+        changesWhileChoosingPoints();
         whatRemovesAnAccount();
         sending();
         nothingSentUnlessUsable();
@@ -460,22 +460,58 @@ public final class DawarichTest {
         check(q.queue.getDeleting() && q.server.sent.isEmpty(), "one that could not be stored at first is stored by a later try");
     }
 
-    private static void anAccountReplacedDuringADrain() {
-        Phone p = new Phone();
-        p.add(1);
-        DawarichSettings other = settings(true, "https://other.example.com", "another-key", 30);
+    /** [p]'s uploader, with [change] made just after it has read the settings for a request and before it takes the points. */
+    private static DawarichUploader changedWhileChoosing(Phone p, Runnable change) {
         int[] reads = {0};
-        // Asked by due(), then for the request: the account is replaced right after that.
-        DawarichUploader uploader = new DawarichUploader(() -> {
+        return new DawarichUploader(() -> {
             DawarichSettings now = p.settings;
-            if (++reads[0] == 2) {
-                p.deletion.request();
-                p.settings = other;
-            }
+            // The first read is due()'s.
+            if (++reads[0] == 2) change.run();
             return now;
         }, p.queue, new DawarichClient(p.server), p.clock, p.saved, status -> kotlin.Unit.INSTANCE);
-        uploader.drain(() -> true);
-        check(p.server.sent.isEmpty() && !p.file.exists(), "points of an account removed in the middle go nowhere");
+    }
+
+    private static void changesWhileChoosingPoints() {
+        DawarichSettings other = settings(true, "https://other.example.com", "another-key", 30);
+        DawarichPoint later = point(START + 5000);
+
+        Phone removed = new Phone();
+        removed.add(1);
+        changedWhileChoosing(removed, () -> {
+            removed.deletion.request();
+            removed.settings = other;
+        }).drain(() -> true);
+        check(removed.server.sent.isEmpty() && !removed.file.exists(), "points of a removed account go nowhere");
+
+        Phone recorded = new Phone();
+        recorded.add(1);
+        changedWhileChoosing(recorded, () -> {
+            recorded.deletion.request();
+            recorded.settings = other;
+            recorded.queue.add(later);
+        }).drain(() -> true);
+        check(onlyTo(recorded, other, later), "a point recorded for the new account goes to it, once, and not to the old one");
+
+        Phone replaced = new Phone();
+        replaced.add(1);
+        changedWhileChoosing(replaced, () -> {
+            replaced.settings = other;
+            replaced.queue.add(later);
+        }).drain(() -> true);
+        check(onlyTo(replaced, other, point(START), later), "nor when the address is replaced and the waiting points are kept");
+
+        Phone off = new Phone();
+        off.add(2);
+        changedWhileChoosing(off, () -> off.settings = settings(false, URL, KEY, 30)).drain(() -> true);
+        check(off.server.sent.isEmpty() && off.queue.getSize() == 2, "turned off: nothing is sent, and the points are kept");
+    }
+
+    /** Whether [p]'s server was sent [points] in one request with [account], nothing else, and none still waits. */
+    private static boolean onlyTo(Phone p, DawarichSettings account, DawarichPoint... points) {
+        if (p.server.sent.size() != 1 || p.queue.getSize() != 0) return false;
+        Sent s = p.server.sent.get(0);
+        return s.url().equals(account.getServerUrl() + "/api/v1/points")
+            && s.headers().get("Authorization").equals("Bearer " + account.getApiKey()) && s.body().equals(payload(points));
     }
 
     private static void whatRemovesAnAccount() {
