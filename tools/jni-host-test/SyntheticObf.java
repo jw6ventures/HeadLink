@@ -21,7 +21,7 @@
 //
 // And files of other roads alone (network): a toll shortcut beside a slightly longer free
 // detour (tollShortcut), and primary roads whose direction only the car profile's own rules
-// tell (onewayRules).
+// tell (onewayRules), and one road in pieces with different speed limits (limitedRoads).
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -149,6 +149,10 @@ final class SyntheticObf {
 
     /** A file holding [roads] alone, in one root box and data block 0.01 degrees round them. */
     static byte[] network(Road... roads) throws IOException {
+        return network(head(), roads);
+    }
+
+    private static byte[] network(ByteArrayOutputStream head, Road... roads) throws IOException {
         double south = 90, north = -90, west = 180, east = -180;
         for (Road r : roads) {
             for (double[] p : r.points) {
@@ -162,7 +166,7 @@ final class SyntheticObf {
         for (int i = 0; i < roads.length; i++) {
             message(b, 6, road(left, top, roads[i].points, roads[i].types, new int[0][], new int[0][], new int[0][], i + 1));
         }
-        return file(null, section(head(), List.of(new long[] {left, right, top, bottom}), List.of(b.toByteArray())));
+        return file(null, section(head, List.of(new long[] {left, right, top, bottom}), List.of(b.toByteArray())));
     }
 
     /** [n] + 1 points evenly from ([lat0], [lon0]) to ([lat1], [lon1]). */
@@ -203,6 +207,34 @@ final class SyntheticObf {
         return network(
             new Road(line(LAT, LON, LAT, LON + 0.03, 6), PRIMARY, ONEWAY, ONEWAY_MOTORCAR_NO),
             new Road(line(LAT + 0.045, LON, LAT + 0.045, LON + 0.03, 6), PRIMARY, ONEWAY_MOTORCAR));
+    }
+
+    /** The tags of [limitedRoads]' roads, in order west to east; each road is 0.01 degrees long. */
+    static final String[][] LIMITED_ROADS = {
+        {"maxspeed", "65 mph"},
+        {"maxspeed:forward", "50 mph", "maxspeed:backward", "40 mph"},
+        {"maxspeed", "none"},
+        {},
+        {"maxspeed", "100"},
+        {"maxspeed", "100", "maxspeed:motorcar", "80"},
+    };
+
+    /** One straight primary road east from LAT, LON in pieces, each with [LIMITED_ROADS]' tags. */
+    static byte[] limitedRoads() throws IOException {
+        ByteArrayOutputStream head = head();
+        int next = ONEWAY_MOTORCAR_NO + 1;
+        Road[] roads = new Road[LIMITED_ROADS.length];
+        for (int i = 0; i < roads.length; i++) {
+            String[] tags = LIMITED_ROADS[i];
+            int[] types = new int[1 + tags.length / 2];
+            types[0] = PRIMARY;
+            for (int k = 0; k < tags.length; k += 2) {
+                rule(head, tags[k], tags[k + 1]);
+                types[1 + k / 2] = next++;
+            }
+            roads[i] = new Road(line(LAT, LON + 0.01 * i, LAT, LON + 0.01 * (i + 1), 4), types);
+        }
+        return network(head, roads);
     }
 
     private static final List<String> STRINGS = List.of("23A", "Main Street", "I 35 South", "Waco;Temple", "Dallas", "Nowhere",

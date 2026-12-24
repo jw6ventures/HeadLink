@@ -10,6 +10,8 @@ data class Box(val x: Int, val y: Int, val width: Int, val height: Int) {
     val centerY: Int get() = y + height / 2
 
     fun contains(px: Int, py: Int): Boolean = px >= x && px < right && py >= y && py < bottom
+
+    fun overlaps(other: Box): Boolean = x < other.right && other.x < right && y < other.bottom && other.y < bottom
 }
 
 /**
@@ -23,6 +25,9 @@ data class AlternativeMark @JvmOverloads constructor(
     val label: String,
     val route: Route? = null,
 )
+
+/** What moves with the map on one frame, in drawing order. */
+private class MovingBubbles(val alternatives: List<AlternativeBubble>, val voicePins: List<VoicePinView>)
 
 /** An alternative's bubble on this frame: where, what it says, and whether a finger is on it. */
 data class AlternativeBubble(val id: Long, val box: Box, val label: String, val pressed: Boolean)
@@ -969,6 +974,16 @@ class DashboardLayout @JvmOverloads constructor(
         }
 
     /**
+     * Everything that has a fixed place over the map under the cards, with the POI buttons at
+     * [poiTop]: the buttons and bubbles, whether or not a setting shows them all, and both credits.
+     */
+    fun mapControls(poiTop: Int): List<Box> =
+        PoiRules.ORDER.indices.map { poiButton(it, poiTop) } +
+            MAP_ACTIONS.indices.map(::mapBubble) +
+            ZOOM_ACTIONS.indices.map(::zoomBubble) +
+            listOf(voiceBubble, homeAssistantBubble, trafficAttribution, Box(map.x, attributionTop, map.width, map.bottom - attributionTop))
+
+    /**
      * Whether the column fits between [top] and the voice assistant's mic bubble, at the top
      * of the bottom-left stack, with a margin to spare. Under a card at 800x480 and 1080p it
      * does not, and the three sit side by side from the left edge instead, still under the card.
@@ -1190,8 +1205,10 @@ enum class SpeedUnit(val label: String, val perMetrePerSecond: Double) {
      * A null speed still draws its unit: an em dash beside "mph" says the source has
      * not reported one, where a bare dash would look like a drawing that failed.
      */
-    fun format(metresPerSecond: Double?): String =
-        "${metresPerSecond?.let { Math.round(it * perMetrePerSecond) } ?: "—"} $label"
+    fun format(metresPerSecond: Double?): String = "${metresPerSecond?.let(::whole) ?: "—"} $label"
+
+    /** A speed as the whole number [format] draws, which is what the speed limit is compared with. */
+    fun whole(metresPerSecond: Double): Long = Math.round(metresPerSecond * perMetrePerSecond)
 
     /**
      * A distance in the system this speed unit belongs to: feet then miles beside mph,
@@ -1376,6 +1393,8 @@ data class DashboardChoices @JvmOverloads constructor(
     val adaptiveZoom: AdaptiveZoomSettings = AdaptiveZoomSettings.OFF,
     /** The voice assistant's mic bubble, shown while Voice input is on. */
     val voiceInput: Boolean = false,
+    /** The speed limit badge, and when the header's speed is tinted for being over it. */
+    val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
 )
 
 /**
@@ -1595,6 +1614,10 @@ class Dashboard @JvmOverloads constructor(
         val voicePanel: VoicePanelView? = null,
         /** The panel's numbered pins where the map puts them now; one off the pane is left out. */
         val voicePins: List<VoicePinView> = emptyList(),
+        /** The limit of the stretch of route being driven, as a sign over the map pane; or null with none to show. */
+        val speedLimit: SpeedLimitSign? = null,
+        /** [speed] is over [speedLimit] by more than the driver's margin: the header draws it in the warning colour. */
+        val overLimit: Boolean = false,
     ) {
         /** Leaves out everything drawn from the phone's own data, in case a snapshot is ever printed. */
         override fun toString(): String = "Snapshot(frame=$frame flex=${flex.key} keypad=$keypadOpen)"
@@ -1644,6 +1667,7 @@ class Dashboard @JvmOverloads constructor(
     private val markerColour = choices.markerColour
     private val clockFormat = choices.clockFormat
     private val diagnostics = choices.diagnostics
+    private val speedLimitSettings = choices.speedLimit
     private var notificationsPaused = choices.notificationsPaused
 
     /** The palette last handed to [DashboardSaves.resolvedNight], so a save is per change. */
@@ -2063,9 +2087,10 @@ class Dashboard @JvmOverloads constructor(
      * Every marker within [DashboardLayout.poiHitRadius] of a point, nearest first. Markers
      * overlap — a fuel station and its own convenience shop are two places on one spot — and
      * which one VTM draws on top is its own business, so a tap on a pile lists the pile.
+     * None through the speed limit badge, which hides them: that tap is the bare map's.
      */
     private fun hitPoiMarkers(px: Int, py: Int): List<ObfPoi> {
-        if (poiMarkers.isEmpty()) return emptyList()
+        if (poiMarkers.isEmpty() || speedLimitSign()?.box?.contains(px, py) == true) return emptyList()
         val r = layout.poiHitRadius.toLong()
         val hits = ArrayList<Pair<Long, ObfPoi>>()
         for (poi in poiMarkers) {
@@ -2078,8 +2103,8 @@ class Dashboard @JvmOverloads constructor(
         return hits.sortedBy { it.first }.map { it.second }
     }
 
-    /** The row's top edge now: under the turn card or the divided card while either is drawn. */
-    private fun poiTop(): Int = layout.poiButtonsTop(turnCard() != null, shownOffer() != null)
+    /** The top edge now of what hangs from the pane's top: under the turn card or the divided card while either is drawn. */
+    private fun belowCards(): Int = layout.poiButtonsTop(turnCard() != null, shownOffer() != null)
 
     /** The card as drawn this frame, with distances from the vehicle (else the map's centre). */
     private fun poiCardView(nowMillis: Long): PoiCardView? {
@@ -2260,28 +2285,45 @@ class Dashboard @JvmOverloads constructor(
         }
     }
 
-    /** Each alternative's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun alternativeBubbles(): List<AlternativeBubble> = alternatives.mapNotNull { mark ->
-        mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) ->
-            AlternativeBubble(mark.id, layout.alternativeBubble(x, y), mark.label, mark.id == pressedAlternative)
+    /**
+     * The alternatives' bubbles and the voice pins, where the map puts them now: one off the
+     * pane is not drawn and takes no press. Placed together, because one moved out from under
+     * the speed limit badge must not land on another of either kind.
+     */
+    private fun movingBubbles(): MovingBubbles {
+        val marks = alternatives.mapNotNull { mark ->
+            mapControl.marker(layout.map, mark.latitude to mark.longitude)?.let { (x, y) -> mark to layout.alternativeBubble(x, y) }
         }
+        val pins = voiceContent?.pins.orEmpty().withIndex().mapNotNull { pin ->
+            mapControl.marker(layout.map, pin.value.latitude to pin.value.longitude)?.let { (x, y) -> pin to layout.voicePin(x, y) }
+        }
+        val places = clearOfBadge((marks + pins).map { it.second })
+        return MovingBubbles(
+            marks.zip(places).mapNotNull { (drawn, place) ->
+                val mark = drawn.first
+                place?.let { AlternativeBubble(mark.id, it, mark.label, mark.id == pressedAlternative) }
+            },
+            pins.zip(places.drop(marks.size)).mapNotNull { (drawn, place) ->
+                val (index, pin) = drawn.first
+                place?.let { VoicePinView(index, it, pin.label, index == pressedVoicePin) }
+            },
+        )
+    }
+
+    private fun clearOfBadge(bubbles: List<Box>): List<Box?> {
+        val badge = speedLimitSign()?.box ?: return bubbles
+        // The badge hangs under the cards, so what is level with it or lower is clear of them.
+        val area = Box(layout.map.x, badge.y, layout.map.width, layout.map.bottom - badge.y)
+        return BubblePlacement.clearOfBadge(bubbles, badge, layout.mapControls(badge.y), area, layout.margin)
     }
 
     /** The alternative whose bubble is at a point, the last drawn (topmost) first, or null. */
     private fun hitAlternative(px: Int, py: Int): Long? =
-        alternativeBubbles().lastOrNull { it.box.contains(px, py) }?.id
-
-    /** Each voice pin's bubble where the map puts it now; one off the pane is not drawn and takes no press. */
-    private fun voicePins(): List<VoicePinView> =
-        voiceContent?.pins.orEmpty().mapIndexedNotNull { i, pin ->
-            mapControl.marker(layout.map, pin.latitude to pin.longitude)?.let { (x, y) ->
-                VoicePinView(i, layout.voicePin(x, y), pin.label, i == pressedVoicePin)
-            }
-        }
+        movingBubbles().alternatives.lastOrNull { it.box.contains(px, py) }?.id
 
     /** The voice pin at a point, the last drawn (topmost) first, as its index, or -1. */
     private fun hitVoicePin(px: Int, py: Int): Int =
-        voicePins().lastOrNull { it.box.contains(px, py) }?.index ?: -1
+        movingBubbles().voicePins.lastOrNull { it.box.contains(px, py) }?.index ?: -1
 
     /** Whether a point is on the turn card, or on the divided card while an offer is up. */
     private fun onCard(px: Int, py: Int): Boolean =
@@ -2688,7 +2730,7 @@ class Dashboard @JvmOverloads constructor(
                     // P11.5: the Gas, Food and Shop buttons, as the bubbles are: over the map
                     // and everything drawn on it, and never a pan.
                     pressedPoiButton = if (pressedMapBubble == null && pressedZoom == null && !onCard) {
-                        layout.hitPoiButton(px, py, poiTop())
+                        layout.hitPoiButton(px, py, belowCards())
                     } else {
                         null
                     }
@@ -3133,7 +3175,7 @@ class Dashboard @JvmOverloads constructor(
         pressedPoiMarker = null
         pressedPoiCardButton = null
         pressedPoiRow = -1
-        if (wasButton != null && layout.hitPoiButton(px, py, poiTop()) == wasButton) {
+        if (wasButton != null && layout.hitPoiButton(px, py, belowCards()) == wasButton) {
             poiButtonPresses[wasButton.ordinal]++
             val on = poiKinds.add(wasButton)
             if (!on) poiKinds.remove(wasButton)
@@ -3302,6 +3344,8 @@ class Dashboard @JvmOverloads constructor(
         if ((weatherView != null || weatherAlert != null) && weatherState.reading?.let { WeatherText.farKm(it.place, weatherFix) } != null) {
             weatherFar = true
         }
+        val limit = speedLimitSign()
+        val moving = movingBubbles()
         val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
         return Snapshot(
@@ -3330,7 +3374,7 @@ class Dashboard @JvmOverloads constructor(
             mapFollowing = mapControl.following,
             mapRotation = Math.round(mapControl.rotation),
             mapMarker = mapControl.marker(layout.map, followPosition()),
-            alternativeBubbles = alternativeBubbles().also { if (it.isNotEmpty()) alternativeBubbleFrames++ },
+            alternativeBubbles = moving.alternatives.also { if (it.isNotEmpty()) alternativeBubbleFrames++ },
             mapArrow = arrow,
             tileTaps = tileTaps.toList(),
             favorites = favorites,
@@ -3377,13 +3421,21 @@ class Dashboard @JvmOverloads constructor(
             },
             weatherView = weatherView,
             weatherAlert = weatherAlert,
-            poiButtons = PoiButtons(poiKinds(), pressedPoiButton, poiTop()),
+            poiButtons = PoiButtons(poiKinds(), pressedPoiButton, belowCards()),
             poiCard = if (flex == FlexSource.POI) poiCardView(nowMillis) else null,
             homeAssistant = if (homeAssistantOn) HomeAssistantButton(pressedHomeAssistant, homeAssistantState) else null,
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
             voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
-            voicePins = voicePins().also { if (it.size > voicePinsMax) voicePinsMax = it.size },
+            voicePins = moving.voicePins.also { if (it.size > voicePinsMax) voicePinsMax = it.size },
+            speedLimit = limit,
+            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit.limit),
         )
+    }
+
+    /** The badge to show now, in the driver's unit: guidance gives a limit only while the vehicle is on the route. */
+    private fun speedLimitSign(): SpeedLimitSign? {
+        val limit = if (speedLimitSettings.shown) upcomingTurn?.limit else null
+        return limit?.let { SpeedLimitSign.of(layout, it.shownIn(speedUnit), speedUnit, belowCards()) }
     }
 
     /** The position the map should follow, or null when nothing has a fix. */

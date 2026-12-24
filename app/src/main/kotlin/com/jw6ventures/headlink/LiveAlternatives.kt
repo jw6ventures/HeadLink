@@ -164,6 +164,7 @@ class LiveAlternative(
                 doubleArrayOf(alternative.latitudes[middle], alternative.longitudes[middle]),
                 alternative.nogoCount, alternative.closuresOpened, alternative.exitSigns,
                 alternative.paceClasses, alternative.timeScale, alternative.endClosures,
+                speedLimits = alternative.speedLimits,
             )
         }
 

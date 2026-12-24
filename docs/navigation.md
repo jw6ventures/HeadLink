@@ -396,9 +396,9 @@ own files came later and complements shares.
 so the driver stays in the sharing app. The manifest adds no permission for it.
 
 **The destination and route are saved** (`NavigationStore`, `files/navigation/current.bin`,
-the preview's route format, written at version 7; saved routes and preview choices read
-versions 2 to 7): the destination, its label and source, a chosen via
-point, and the route itself, plus whether traffic shaped it, its road names and exit
+the preview's route format, written at version 8; saved routes and preview choices read
+versions 2 to 8, and an earlier build cannot read a version 8 file): the destination, its
+label and source, a chosen via point, and the route itself, plus whether traffic shaped it, its road names and exit
 signs as computed. It is written off the main
 thread when the route changes, deleted when the route is cleared or ends, and read when the
 main process starts. The route is kept whole, not as something to recompute, because a
@@ -600,6 +600,38 @@ route every 20 m past each maneuver and taking the road a majority of samples la
 
 **Verified:** host tests on a real route and map (with `StreetNames`, before 0.12), and the lab. On the truck a road name
 appears on the cluster; which field it comes from is unknown.
+
+## Speed limits
+
+**What.** Each stretch of a route carries the signed speed limit of its road. The dashboard
+shows the one being driven and tints the speed when it is exceeded
+([dashboard.md](dashboard.md#map-pane)). Nothing is spoken or sent to the cluster.
+
+**Where it comes from.** `OsmAndSpeedLimit` reads the road's own OSM tags from OsmAnd's
+routing data while `OsmAndRouter` builds the route, so nothing is looked up while driving.
+
+- **Which tag.** `maxspeed:motorcar` before `maxspeed`, and of either, the `:forward` or
+  `:backward` one for the way the route drives the road before the one for both ways.
+- **As signed.** The number and its unit are kept, not OsmAnd's metres per second. OsmAnd
+  takes a mile as 1.6 km, so in its figures 75 mph and 120 km/h are the same, and 90 mph is
+  the same as its marker for `maxspeed=none`.
+
+`Route.speedLimits` holds them (`RouteLimits`), kept through scaling, `remainder` and the
+saved route file. `RouteFollower` puts the current one in `NextStep.limit`, only while on the
+route. A route saved by an earlier build has none until the next re-route or new
+destination. The report says `routing_limited_stretches=<with a limit>/<stretches>`, never a
+limit.
+
+**What it does not cover.**
+
+- Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
+  road's class.
+- Conditional limits (school hours, wet roads), variable limits and truck limits.
+- Driving with no route, or off it.
+- A sign changed since the map was made: the limit is the map's, as of its date.
+
+**Verified:** host tests (`SpeedLimitTest`, `OsmAndRoutingTest` over a synthetic file). How
+many real roads carry a limit has not been measured.
 
 ## Exit signs
 
@@ -981,8 +1013,8 @@ startup work in `:preview`. The processes share files only: the main process wri
 `files/preview/choice.bin`; `Routing.adopt` takes the choice only if the token still names
 the route on show, so a choice made stale by a re-route is refused. Both files are
 versioned, written to `.part` and renamed, and bounds-checked on read: a preview request
-must be version 7 (seven option flags, then the top speed, time adjustment and toll
-saving), and a choice reads versions 2 to 7.
+must be version 8 (seven option flags, then the top speed, time adjustment and toll
+saving), and a choice reads versions 2 to 8.
 
 **Corridor alternatives** (`AlternativeFinder` in `RoutePreview.kt`). The alternatives are
 meant to be different ways, not variations on the best route's highway. The finder lays a

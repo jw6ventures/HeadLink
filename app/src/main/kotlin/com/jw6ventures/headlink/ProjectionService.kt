@@ -687,6 +687,7 @@ class ProjectionService : Service() {
                 clockFormat = saved.clockFormat,
                 homeAssistant = dashboardScene && HomeAssistantPrefs.load(this).usable,
                 adaptiveZoom = saved.adaptiveZoom,
+                speedLimit = saved.speedLimit,
                 voiceInput = dashboardScene && VoiceInputPrefs.enabled(this),
             ),
             dashboardSaves(),

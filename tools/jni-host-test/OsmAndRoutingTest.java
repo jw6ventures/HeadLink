@@ -25,7 +25,8 @@
 // the free way round even where the car profile's own avoid_toll would keep it, a trip
 // starting on the toll road has no toll-free route, and the toll-free search failing in any
 // way keeps the toll road; and the road ahead goes only where the car profile lets a car
-// drive (oneway:motorcar over oneway).
+// drive (oneway:motorcar over oneway); and each piece of a road gives its own speed limit, for
+// the way it is driven.
 //
 // With a directory of real OsmAnd maps as the argument (OBF_DIR), run under the phone's
 // 256 MB heap (jni-host-test.sh passes -Xmx256m), it also routes over them, each section
@@ -63,6 +64,8 @@ import com.jw6ventures.headlink.RouteOptions;
 import com.jw6ventures.headlink.RouteRequest;
 import com.jw6ventures.headlink.RoutingException;
 import com.jw6ventures.headlink.SearchHandle;
+import com.jw6ventures.headlink.SpeedLimit;
+import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.SpokenText;
 import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficCost;
@@ -129,6 +132,7 @@ public final class OsmAndRoutingTest {
         aPlaceNoRoadButATrackIsNearIsRefused();
         aTollRoadSavingTooLittleIsLeft();
         theRoadAheadGoesOnlyWhereACarMay();
+        theLimitsAreTheRoadsOwnForTheWayDriven();
         String dir = args.length > 0 ? args[0] : "";
         if (dir.isEmpty()) {
             System.out.println("jni-host-test: ok " + passed + " OsmAnd routing checks (real-file checks skipped: no OBF_DIR given)");
@@ -1064,6 +1068,39 @@ public final class OsmAndRoutingTest {
 
     private static RouteOptions tolls(boolean avoid, int saving) {
         return new RouteOptions(false, avoid, false, false, false, 121, 0, true, true, saving);
+    }
+
+    /** One road in pieces, driven each way: the limit of the piece, for that way, as it is signed. */
+    private static void theLimitsAreTheRoadsOwnForTheWayDriven() throws Exception {
+        Path file = Files.createTempFile("osmand-limits", ".obf");
+        try {
+            Files.write(file, SyntheticObf.limitedRoads());
+            OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(file.toFile())));
+            try {
+                double west = LON + 0.001, east = LON + 0.01 * SyntheticObf.LIMITED_ROADS.length - 0.001;
+                SpeedLimit mph65 = new SpeedLimit(65, SpeedUnit.MPH), kmh100 = new SpeedLimit(100, SpeedUnit.KMH),
+                    kmh80 = new SpeedLimit(80, SpeedUnit.KMH);
+                Route out = route(router, new RouteRequest(LAT, west, LAT, east));
+                limitsAlong(out, "east", mph65, new SpeedLimit(50, SpeedUnit.MPH), null, null, kmh100, kmh80);
+                check(out.getSpeedLimits().getLimits().length == 5 && out.getSpeedLimits().getKnown() == 4,
+                    "none and untagged are one stretch without a limit: " + out.getSpeedLimits().getLimits().length);
+                Route back = route(router, new RouteRequest(LAT, east, LAT, west));
+                limitsAlong(back, "west", mph65, new SpeedLimit(40, SpeedUnit.MPH), null, null, kmh100, kmh80);
+            } finally {
+                router.close();
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /** The limit at the middle of each piece of [SyntheticObf.limitedRoads], west to east, by the follower. */
+    private static void limitsAlong(Route route, String way, SpeedLimit... expected) {
+        for (int i = 0; i < expected.length; i++) {
+            NextStep step = new RouteFollower(route, 1).update(LAT, LON + 0.01 * i + 0.005, 0).getStep();
+            check(java.util.Objects.equals(expected[i], step.getLimit()),
+                way + " on piece " + i + ": " + step.getLimit() + ", expected " + expected[i]);
+        }
     }
 
     /**

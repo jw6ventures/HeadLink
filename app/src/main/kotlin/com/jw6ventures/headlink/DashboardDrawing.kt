@@ -91,6 +91,7 @@ object DashboardDrawing {
         // operator's choice, and the snapshot carries it so this stays a drawing.
         val speed = snapshot.speedUnit.format(snapshot.speed)
         paint.textSize = big
+        paint.color = if (snapshot.overLimit) palette.warning else palette.text
         canvas.drawText(speed, cursor, baseline, paint)
         cursor += paint.measureText(speed) + layout.margin * 2
 
@@ -1506,6 +1507,8 @@ object DashboardDrawing {
         }
         // The voice assistant's mic bubble, outside the `ok` branch for the same reason.
         snapshot.voiceButton?.let { drawVoiceBubble(canvas, paint, layout.voiceBubble, it, palette) }
+        // The speed limit, outside the `ok` branch as well: it comes from the route.
+        snapshot.speedLimit?.let { SpeedLimitDrawing.draw(canvas, paint, it) }
         // Outside the map's `ok` branch: guidance does not need a map, and a driver
         // following a route with no map data still needs to know the next turn.
         val offer = snapshot.offer

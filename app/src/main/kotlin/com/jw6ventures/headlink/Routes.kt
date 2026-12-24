@@ -207,6 +207,8 @@ class Route @JvmOverloads constructor(
      * route. Never saved.
      */
     val tollCheck: TollCheck? = null,
+    /** The speed limit of each stretch, read from its road's own tags ([OsmAndSpeedLimit]). */
+    val speedLimits: RouteLimits = RouteLimits.NONE,
 ) {
     val points: Int get() = latitudes.size
 
@@ -230,6 +232,7 @@ class Route @JvmOverloads constructor(
             latitudes, longitudes, distanceM, (seconds * factor).roundToInt(), maneuverIndices, exitNumbers, commands,
             FloatArray(pointSeconds.size) { (pointSeconds[it] * factor).toFloat() }, roadStarts, roadNames, topSpeedKmh, via,
             nogoCount, closuresOpened, exitSigns, paceClasses, timeScale * factor, endClosures, searchCost * factor, tollCheck,
+            speedLimits,
         )
     }
 
@@ -241,7 +244,7 @@ class Route @JvmOverloads constructor(
     fun withNogos(count: Int, opened: Boolean, endClosures: List<Nogo> = emptyList()): Route = Route(
         latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
         pointSeconds, roadStarts, roadNames, topSpeedKmh, via, count, opened, exitSigns, paceClasses, timeScale, endClosures, searchCost,
-        tollCheck,
+        tollCheck, speedLimits,
     )
 
     /**
@@ -251,7 +254,7 @@ class Route @JvmOverloads constructor(
     fun withoutVia(): Route = if (via == null) this else Route(
         latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
         pointSeconds, roadStarts, roadNames, topSpeedKmh, null, nogoCount, closuresOpened, exitSigns, paceClasses, timeScale, endClosures,
-        searchCost, tollCheck,
+        searchCost, tollCheck, speedLimits,
     )
 
     /**
@@ -263,7 +266,7 @@ class Route @JvmOverloads constructor(
     fun withTollCheck(check: TollCheck, costFactor: Double = 1.0): Route = Route(
         latitudes, longitudes, distanceM, seconds, maneuverIndices, exitNumbers, commands,
         pointSeconds, roadStarts, roadNames, topSpeedKmh, via, nogoCount, closuresOpened, exitSigns, paceClasses, timeScale, endClosures,
-        searchCost * costFactor, check,
+        searchCost * costFactor, check, speedLimits,
     )
 
     /**
@@ -292,7 +295,7 @@ class Route @JvmOverloads constructor(
             topSpeedKmh, via, nogoCount, closuresOpened,
             if (exitSigns.size == maneuverIndices.size) Array(keep.size) { exitSigns[keep[it]] } else emptyArray(),
             if (paceClasses.size == points) paceClasses.copyOfRange(start, points) else ByteArray(0),
-            timeScale, endClosures,
+            timeScale, endClosures, speedLimits = speedLimits.from(start),
         )
     }
 

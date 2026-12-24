@@ -502,6 +502,8 @@ object Routing {
             )
             // How many stretches the map named, never which names: a road name says where.
             appendLine("routing_named_roads=${route.roadNames.count { it != null }}/${route.roadStarts.size}")
+            // How many stretches had a speed limit, never what it was.
+            appendLine("routing_limited_stretches=${route.speedLimits.known}/${route.speedLimits.limits.size}")
         } else {
             appendLine("routing_error=${result.error}")
         }

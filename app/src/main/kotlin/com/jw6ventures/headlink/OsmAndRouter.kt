@@ -1091,8 +1091,8 @@ class OsmAndRouter(
         /**
          * [segments] as a [Route]: the geometry point by point, each point's time spread
          * along its segment by distance, a maneuver wherever OsmAnd put a turn after the
-         * first segment, the road each stretch drives, and the exit sign at a junction that
-         * has one. [hierarchyCost] is the highway hierarchy's whole cost of a route it found,
+         * first segment, the road each stretch drives, the speed limits, and the exit sign
+         * at a junction that has one. [hierarchyCost] is the highway hierarchy's whole cost of a route it found,
          * else null: the segments' own costs are summed.
          */
         @JvmStatic
@@ -1106,6 +1106,8 @@ class OsmAndRouter(
             val signs = ArrayList<ExitSign?>()
             val roadStarts = ArrayList<Int>()
             val roadNames = ArrayList<String?>()
+            val limitStarts = ArrayList<Int>()
+            val limits = ArrayList<SpeedLimit?>()
             // Per point, for the learned pace: the class of the road from it on, and whether
             // another road joins there (OsmAnd's attached roads).
             val classes = ArrayList<Int>()
@@ -1172,6 +1174,12 @@ class OsmAndRouter(
                     roadStarts += at
                     roadNames += roadName(road)
                 }
+                // A limit changes where the road does, turn or no turn, so its stretches are its own.
+                val limit = OsmAndSpeedLimit.of(road, segment.isForwardDirection)
+                if (s == 0 || limit != limits.last()) {
+                    limitStarts += at
+                    limits += limit
+                }
                 if (command != null) {
                     indices += at
                     exits += if (turn!!.isRoundAbout) turn.exitOut else 0
@@ -1204,6 +1212,7 @@ class OsmAndRouter(
                 if (signs.any { it != null }) signs.toTypedArray() else emptyArray(),
                 paceClasses,
                 searchCost = if (weighed > 0.0) weighed else total,
+                speedLimits = RouteLimits(limitStarts.toIntArray(), limits.toTypedArray()),
             ).withTimeScale(options.timeFactor)
         }
 

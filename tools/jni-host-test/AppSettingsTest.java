@@ -29,6 +29,8 @@ import com.jw6ventures.headlink.PromptTiming;
 import com.jw6ventures.headlink.SavedSettings;
 import com.jw6ventures.headlink.SessionSettings;
 import com.jw6ventures.headlink.SpeechMedia;
+import com.jw6ventures.headlink.SpeedLimitMargin;
+import com.jw6ventures.headlink.SpeedLimitSettings;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.Stage;
 import com.jw6ventures.headlink.VoiceSettings;
@@ -113,6 +115,8 @@ public final class AppSettingsTest {
         check(d.getNotificationExclusions().isEmpty(), "nothing excluded");
         check(!d.getNotificationsPaused(), "not paused");
         check(!d.getCallControls(), "call controls off");
+        check(d.getSpeedLimit().equals(new SpeedLimitSettings(true, SpeedLimitMargin.PERCENT_10)), "speed limit shown, 10% margin");
+        check("10%".equals(d.toStored().get("over_limit_margin")), "the margin stored by name");
         // P8.1 (docs/audio-and-speech.md, "Settings").
         check(d.getReadAloud(), "read aloud when tapped: on");
         check(d.getSpeechMedia() == SpeechMedia.PAUSE, "while speaking: pause media");
@@ -315,7 +319,8 @@ public final class AppSettingsTest {
                 "marker_colour", "magenta", "clock_format", "12", "day_night", "night", "notifications_on_dashboard", true,
                 "notification_exclusions", excluded, "notifications_paused", true, "call_controls", true,
                 "read_aloud", false, "speech_media", "duck", "wireless_keep_awake", false,
-                "wireless_auto_start", false, "route_capture", true);
+                "wireless_auto_start", false, "route_capture", true,
+                "speed_limit_shown", false, "over_limit_margin", "5");
         SavedSettings d = new SavedSettings();
         // Every field moved off its default, so a key that failed to read would show.
         check(!changed.getProfile().equals(d.getProfile()) && changed.getKeyframeSeconds() == 60
@@ -325,10 +330,11 @@ public final class AppSettingsTest {
                 && !changed.getAutoStart() && changed.getCallControls() && !changed.getMapOnLeft()
                 && !changed.getReadAloud() && changed.getSpeechMedia() == SpeechMedia.DUCK
                 && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart()
-                && changed.getRouteCapture(),
+                && changed.getRouteCapture()
+                && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5)),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 68, "68 fields stored, one key each: " + form.size());
+        check(form.size() == 70, "70 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }
@@ -350,7 +356,8 @@ public final class AppSettingsTest {
         SavedSettings odd = stored(
                 "profile", "legacy-9", "stop_after", "moon", "keyframe_seconds", 7, "encoder_fps", 45,
                 "video_preference", "4000x3000", "sensors", "some", "speed_unit", "knots",
-                "marker_colour", "plaid", "clock_format", "13", "day_night", "dusk", "speech_media", "shout");
+                "marker_colour", "plaid", "clock_format", "13", "day_night", "dusk", "speech_media", "shout",
+                "over_limit_margin", "20%");
         check(odd.equals(d), "unknown choices read as the defaults: " + odd);
         SavedSettings wrongTypes = stored("profile", 3, "audio", "yes", "keyframe_seconds", "60",
                 "notification_exclusions", "com.example.a");

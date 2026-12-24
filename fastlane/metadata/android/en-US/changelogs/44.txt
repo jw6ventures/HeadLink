@@ -1,0 +1,1 @@
+Speed limit: while following a route, the map shows the speed limit of the road you are on, where OsmAnd's map has one, and your speed changes colour when you are over it. Choose the margin (0, 5 or 10 over, or 5%, 10% or 15%) or turn it off in Settings, Dashboard. Limits come from the map and can be out of date. Not yet tried in a car.
