@@ -448,7 +448,7 @@ itself and not from when it last sounded, so a message that arrives while the ph
 Do Not Disturb brings it back too. A messenger may leave a conversation's alert to its
 group's summary (`GROUP_ALERT_SUMMARY`; Telegram does once two chats are waiting). That one
 comes back when the summary is posted, alerting, within 5 s of the update, whichever came
-first (`DismissedNotifications.kt`). An alert from before the dismissal does not count. Its
+first (`GroupAlerts.kt`). An alert from before the dismissal does not count. Its
 siblings, posted again to alert only once, stay hidden, and so does an update with no
 alerting summary, which is how AndroidX marks a silent one.
 
@@ -458,9 +458,11 @@ it again silently within that pause, as Telegram does when another chat gets a m
 chat stays hidden.
 
 The dismissed list is keys only, in memory, and is forgotten when the session ends or
-notifications are turned off; one removed on the phone is dropped from it. *Notifications on
-the dashboard* is checked every second of the projection: turned off on the phone, it closes
-the card and empties the list at once.
+notifications are turned off; one removed on the phone is dropped from it. What matches an
+update to its group's summary (key, group and post time) is held apart from it, in memory,
+and goes after 5 s, checked every second. *Notifications on the dashboard* is checked every
+second of the projection: turned off on the phone, it closes the card and empties the list
+at once.
 
 The report counts cards opened (`dashboard_notification_cards`), closed by the timeout and by
 Back, dismissals, replies started from a card, and dismissed notifications that came back

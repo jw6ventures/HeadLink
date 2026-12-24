@@ -875,6 +875,7 @@ class ProjectionService : Service() {
                     // repliesWanted, so turning both on reads the shade once.
                     NotificationFeed.enabled =
                         AppSettings.load(this@ProjectionService).notificationsOnDashboard
+                    NotificationFeed.expireGroupAlerts(System.currentTimeMillis())
                     session.pipeline?.replyConditions(reply)
                     main.postDelayed(this, SPEECH_CHECK_MS)
                 }

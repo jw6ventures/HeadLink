@@ -13,8 +13,8 @@ import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.DashNotification;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardLayout;
-import com.jw6ventures.headlink.DismissedNotifications;
 import com.jw6ventures.headlink.FlexSource;
+import com.jw6ventures.headlink.GroupAlerts;
 import com.jw6ventures.headlink.NotificationFacts;
 import com.jw6ventures.headlink.NotificationFeed;
 import com.jw6ventures.headlink.NotificationRules;
@@ -360,7 +360,7 @@ public final class NotificationFeedTest {
     }
 
     private static void itsGroupsSummaryAlertsForAConversation() {
-        long apart = DismissedNotifications.TOGETHER_MS + 1;
+        long apart = GroupAlerts.TOGETHER_MS + 1;
         twoChatsDismissed(100);
         FEED.posted(child("a", 100_000, false));
         check(keys().isEmpty(), "a silent child, no summary with it, stays hidden");
@@ -421,26 +421,42 @@ public final class NotificationFeedTest {
         FEED.setEnabled(false);
     }
 
-    /** One chat stays dismissed through a long drive of other people's messages. */
     private static void groupAlertsAreNotKept() {
-        DismissedNotifications dismissed = new DismissedNotifications();
-        dismissed.add("a");
-        long at = 0;
+        // One chat stays dismissed through a long drive of other people's messages.
+        twoChatsDismissed(100);
+        long at = 1_000_000;
         int most = 0;
         for (int i = 0; i < 1_000; i++) {
-            at += DismissedNotifications.TOGETHER_MS + 1;
-            dismissed.alerted(inGroup(facts("other-" + i, "com.chat", at), false, true, "g" + i));
-            dismissed.alerted(summary("g" + i, at, false));
-            most = Math.max(most, dismissed.getEvidenceHeld());
+            at += GroupAlerts.TOGETHER_MS + 1;
+            FEED.posted(inGroup(facts("other-" + i, "com.chat", at), false, true, "g" + i));
+            FEED.posted(summary("g" + i, at, false));
+            most = Math.max(most, FEED.getGroupAlertsHeld());
         }
         check(most == 1, "only the last summary's alert is held, and no shown chat's update: " + most);
-        dismissed.alerted(child("a", at + 1, false));
-        check(dismissed.getEvidenceHeld() == 2, "a dismissed one's own update is");
-        check(dismissed.alerted(summary("g", at + 2, false)).equals(java.util.Set.of("a")), "and its summary still finds it");
-        dismissed.remove("a");
-        check(dismissed.getEvidenceHeld() == 0, "gone from the phone or back on the list, nothing is left");
-        dismissed.alerted(summary("g", at + 3, false));
-        check(dismissed.getEvidenceHeld() == 0, "nor kept while nothing is dismissed");
+
+        // Then a dismissed one's update that no summary alerts for, and nothing after it.
+        twoChatsDismissed(100);
+        FEED.posted(child("a", at, false));
+        FEED.expireGroupAlerts(at + GroupAlerts.TOGETHER_MS);
+        check(FEED.getGroupAlertsHeld() == 1, "a dismissed chat's update waits for its summary");
+        FEED.expireGroupAlerts(at + GroupAlerts.TOGETHER_MS + 1);
+        check(FEED.getGroupAlertsHeld() == 0, "and is let go of with nothing more posted");
+        check(keys().isEmpty(), "the chat stays dismissed");
+        at += 60_000;
+        FEED.posted(summary("g", at, false));
+        check(keys().isEmpty(), "a later alert is not for it");
+        FEED.expireGroupAlerts(at + GroupAlerts.TOGETHER_MS + 1);
+        check(FEED.getGroupAlertsHeld() == 0, "a summary's alert goes in time too");
+        at += 60_000;
+        FEED.posted(summary("g", at, false));
+        FEED.posted(child("a", at + 10, false));
+        check(keys().equals(List.of("a")), "a fresh pair brings it back: " + keys());
+
+        FEED.posted(child("b", at + 20, true));
+        FEED.setPaused(true);
+        check(FEED.getGroupAlertsHeld() == 0, "a pause keeps nothing but what was dismissed");
+        FEED.setPaused(false);
+        FEED.setEnabled(false);
     }
 
     private static void aSummarysAlertDuringAPauseCounts() {
