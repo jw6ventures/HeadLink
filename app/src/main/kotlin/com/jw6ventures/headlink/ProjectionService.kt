@@ -88,6 +88,10 @@ class ProjectionService : Service() {
         var audio: AudioSource? = null
         /** Phone battery, network and position fallback for the dashboard (P5.5). */
         var phone: PhoneStatus? = null
+        /** Dawarich's view of the session's fixes, or null on a lab attempt, whose position is made up. */
+        var dawarichFixes: DawarichSampler? = null
+        /** Dawarich recording and sending, for the length of the projection. */
+        var dawarich: DawarichDrive? = null
         /** The idle media pane's player apps (P7.5), beside [phone] and for as long. */
         var players: MediaPlayers? = null
         /** The flex tile's feeds (P7.8, P7.9), registered with [phone] and removed with it. */
@@ -219,6 +223,7 @@ class ProjectionService : Service() {
             return stopIfIdle()
         }
         val session = Running(attempt, accessory)
+        if (lab == null) session.dawarichFixes = Dawarich.sampler(this)
         running = session
         if (!detachRegistered) {
             registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED), RECEIVER_NOT_EXPORTED)
@@ -612,6 +617,7 @@ class ProjectionService : Service() {
             NativeBridge.EVENT_VEHICLE -> {
                 val reading = VehicleReading.parse(fields)
                 session.vehicle = reading
+                session.dawarichFixes?.onCar(reading)
                 session.pipeline?.vehicle(reading)
                 Navigation.onVehicleFix(this)
                 // P6.5: every vehicle fix moves guidance along the route, if there is one.
@@ -778,11 +784,14 @@ class ProjectionService : Service() {
         // A destination set before projecting was waiting for exactly this fix, and a
         // parked vehicle sends no second one to wake it.
         Navigation.onVehicleFix(this)
+        // Dawarich: the fixes seen so far and to come, recorded and sent only from here to
+        // stopProjection, and only while its card has it on.
+        session.dawarich = session.dawarichFixes?.let { Dawarich.drive(this, it) }?.also(DawarichDrive::start)
         // The phone's own contribution to the header. Started with the encoder rather
         // than with the session because nothing draws it until there is a scene, and
         // stopped in stopProjection for the same reason.
         if (dashboardScene) {
-            val phone = PhoneStatus(applicationContext) { snapshot ->
+            val phone = PhoneStatus(applicationContext, onFix = { session.dawarichFixes?.onPhone(Dawarich.fix(it)) }) { snapshot ->
                 session.pipeline?.phone(snapshot)
                 // The phone guides only while the vehicle has no fix of its own, the same
                 // order the dashboard follows for the map.
@@ -949,6 +958,8 @@ class ProjectionService : Service() {
         val backends = backendsReport(session)
         session.phone?.release()
         session.phone = null
+        session.dawarich?.stop()
+        session.dawarich = null
         session.players?.let { players -> control.execute { players.release() } }
         session.players = null
         // Between drives the listener reads nothing.
@@ -995,6 +1006,7 @@ class ProjectionService : Service() {
         append(CallControl.report())
         // P11.5a: search ahead, counts and times only.
         session.ahead?.let { append(it.report()) }
+        session.dawarich?.let { append(it.report(DawarichPrefs.load(this@ProjectionService).enabled)) }
         // P10: counts only; the report taken as it stopped, once it has.
         append(session.weatherReport ?: Weather.report())
     }
@@ -1158,6 +1170,7 @@ class ProjectionService : Service() {
                 val media = session.media
                 val players = session.players
                 session.phone?.release()
+                session.dawarich?.stop()
                 VoiceAssistant.stop()
                 CarMic.gone(handle)
                 NotificationFeed.repliesWanted = false

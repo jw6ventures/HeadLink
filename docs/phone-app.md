@@ -287,7 +287,8 @@ and the emulator lab.
 
 ### Live traffic
 
-Off by default. It is the app's only network use (APP10 as amended, spec.md §5.2). The
+Off by default. It was the app's first network use (APP10 as amended, spec.md §5.2); the Home
+Assistant button and Dawarich are the others. The
 settings live in their own `traffic` preferences file (`TrafficSettings.kt`,
 `TrafficPrefs`), because the keys are secret.
 
@@ -335,9 +336,9 @@ barely audible while turn prompts were fine, which is why both now use
 
 Each change saves at once, but most of these choices are read when a projection starts
 (`ProjectionService.startProjection`, `Speaker.bind`), so they take effect at the next
-connection. That includes Read aloud and While speaking. Four things reach a running
+connection. That includes Read aloud and While speaking. Five things reach a running
 projection at once: Hidden apps, the Weather card (`Weather.settings`), the Home Assistant
-button's switch, and Day/night
+button's switch, everything on the Dawarich card, and Day/night
 when changed from the dashboard's own ☀/☾. The Maps tab's Route preferences and Voice
 guidance also apply at once. Controls that configure the session itself (media, audio,
 cluster) are enabled only while idle with Stop after = projection.
@@ -414,8 +415,8 @@ player and Telecom. Neither the Pixel nor the truck is recorded.
 
 A caption explains how to tick HeadLink under Breezy's own "update notifier" module so new
 weather arrives straight away. That is Breezy's notifier. HeadLink has no update checker of
-its own: it makes no network connection except for live traffic and the Home Assistant
-button. See
+its own: it makes no network connection except for live traffic, the Home Assistant
+button and Dawarich. See
 [dashboard.md](dashboard.md) and [data.md](data.md). **Verified:** host tests and the lab
 stand-in. Breezy's real field names have not been checked on the Pixel.
 
@@ -430,6 +431,24 @@ match for a mistyped service. *Show the Home Assistant button* can be on only wh
 address, token and service are saved, and reaches a running projection at once. See
 [data.md](data.md#home-assistant-button) and [dashboard.md](dashboard.md#header).
 **Verified:** host tests (`HomeAssistantTest`). Not yet tried against a real server.
+
+**Dawarich** (`DawarichCard`, its own `dawarich` preferences file)
+
+Sends the drive's position to the operator's own Dawarich server. Server address (https
+only), API key (masked, never shown again, sealed as Home Assistant's token is), device id
+and interval. **Save** checks every field and saves them together; **Check** is one GET that
+only a valid key is answered; *Send my drives to Dawarich* can be on only while the address
+and key are saved, and turns on through a dialog that says what is sent and where. Saving a
+different address while it is on asks again. Below are the last send, the points waiting and
+the last problem, and **Clear waiting points**.
+
+`DawarichSampler` records one point an interval to `DawarichQueue` (`files/dawarich/queue`),
+and `DawarichUploader` empties it; `DawarichDrive` runs each on a thread of its own from
+`startProjection` to `stopProjection`. A lab attempt records nothing. What each answer does is
+in [data.md](data.md#dawarich). **Verified:** host tests (`DawarichTest`), and `DawarichClient`
+against a real Dawarich 1.26.1 in containers (24 Dec 2026): a good and a wrong key for Check and
+for an upload, the fields and device id as stored, and the same points sent twice kept once.
+Not yet used on a phone or in a car.
 
 The OsmAnd maps card moved to the Maps tab in 0.12; see [OsmAnd maps](#osmand-maps).
 
@@ -556,7 +575,7 @@ Further cards:
   - `last_resolved_night`: the palette the last projection ended in.
   - `wireless_device`: the car's Bluetooth address.
 - **Separate files:** `traffic` (holds the key), `home_assistant` (holds the sealed
-  token), `poi`, `favorites`, `map` (map
+  token), `dawarich` (holds the sealed key), `poi`, `favorites`, `map` (map
   orientation) and `played_players`.
 - **Lab intents never touch saved settings.** In debug builds `handleLabIntent` builds its
   attempt from intent extras, so a lab run can't leave the truck with lab settings. The

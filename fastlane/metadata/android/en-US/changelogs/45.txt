@@ -1,0 +1,1 @@
+Dawarich: HeadLink can send your drives to your own Dawarich location history server while it projects to the car. Off until you set it up in Settings, Dawarich, with your server's https address and API key. Choose how often, from 5 seconds to 10 minutes. Points that can't be sent wait on the phone for up to 7 days and go later. Not yet tried in a car.

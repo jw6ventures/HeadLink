@@ -6,8 +6,9 @@ HeadLink is an independent, open-source Android app that talks to an Android Aut
 unit directly, wired or wireless, and puts its own dashboard on the car's screen: an
 offline map with turn-by-turn directions, your media, notifications and calls. It needs no
 Google Play services and no account, and it works on de-Googled phones. The only internet
-connections it ever makes are for optional live traffic (HERE, TomTom or both) and an optional Home
-Assistant button, both off by default.
+connections it ever makes are for optional live traffic (HERE, TomTom or both), an optional Home
+Assistant button and optional sending of your drives to your own Dawarich server, all off by
+default.
 
 ![The HeadLink dashboard on a car screen: a map with a highlighted route and a turn card, media controls, the arrival time, and notifications](docs/images/p9/p9-traffic-route-800-day.png)
 
@@ -37,8 +38,9 @@ Assistant button, both off by default.
   controls** (answer, decline, hang up).
 - **Day and night** themes that follow the car's own day/night signal, or a fixed choice.
 - **Optional extras, off by default:** live traffic using your own free HERE or TomTom key (or both),
-  weather from the Breezy Weather app, and a Home Assistant button that calls one service
-  on your own server (open the garage, trigger an automation).
+  weather from the Breezy Weather app, a Home Assistant button that calls one service
+  on your own server (open the garage, trigger an automation), and sending your drives to
+  your own [Dawarich](https://dawarich.app) location history server.
 
 Phone audio (music, calls, spoken directions) stays on **Bluetooth**, the way it already
 works in your car. HeadLink does not send audio over USB unless you turn that on.
@@ -93,8 +95,8 @@ and places:
    **Choose folder** and pick that folder.
 
 To add or update a map, do it in OsmAnd. [Setting up maps and the optional
-extras](docs/data.md) has the details, including how to turn on weather, traffic and the
-Home Assistant button.
+extras](docs/data.md) has the details, including how to turn on weather, traffic, the
+Home Assistant button and Dawarich.
 
 ### 3. Import your source identity (if your head unit needs one)
 
@@ -138,14 +140,16 @@ To set a destination, share a place to HeadLink from OsmAnd or a maps app, searc
 ## Privacy
 
 - No ads, no analytics, no account, no crash reporting service.
-- Nothing connects to the internet unless you turn on live traffic or the Home Assistant
-  button. Traffic talks only to HERE or TomTom (the one you choose, or both), only while a route is being followed, using your own
+- Nothing connects to the internet unless you turn on live traffic, the Home Assistant
+  button or Dawarich. Traffic talks only to HERE or TomTom (the one you choose, or both), only while a route is being followed, using your own
   key. The Home Assistant button talks only to the server you saved, only when you tap it
-  or use Check.
+  or use Check. Dawarich sends your position, only to the server you saved and only while
+  projecting to the car.
 - Weather is read from the Breezy Weather app on the same phone; HeadLink itself makes no
   connection for it.
-- Favorites, destinations and your location stay on the phone. Diagnostic reports stay on
-  the phone too, unless you export them, and leave out your position and your traffic keys.
+- Favorites and destinations stay on the phone, and so does your location unless you turn
+  on Dawarich. Diagnostic reports stay on
+  the phone too, unless you export them, and leave out your position and your keys.
 
 The full [privacy policy](PRIVACY.md) lists everything the app stores, reads and sends.
 

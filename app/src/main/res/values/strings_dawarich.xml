@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings → Dawarich: the drive's position, sent to the operator's own Dawarich server.
+     A file of its own, as Home Assistant's strings are. -->
+<resources>
+    <string name="dawarich_title">Dawarich</string>
+    <string name="dawarich_caption">Sends where you drive to your own Dawarich server while HeadLink is projecting to the car. Off, nothing is recorded and nothing connects.</string>
+    <string name="dawarich_switch">Send my drives to Dawarich</string>
+    <string name="dawarich_switch_help">While HeadLink projects to a car, it records one point every interval and sends it to the server below: the car\'s position when the car reports one, otherwise the phone\'s if you have allowed location. Points that cannot be sent wait on the phone, up to 10,000 of them and for up to 7 days, and go with a later point or on a later drive. It can be turned on once the address and a key are saved. Turning it off keeps the waiting points until you clear them.</string>
+    <string name="dawarich_url_label">Server address</string>
+    <string name="dawarich_url_hint">https://dawarich.example.com</string>
+    <string name="dawarich_url_help">The address you open Dawarich at from outside your home, since the phone is usually on mobile data in the car. It must be https, so your position and key are encrypted on the way. Empty it and tap Save to remove it, which also deletes the waiting points.</string>
+    <string name="dawarich_key_label">API key</string>
+    <string name="dawarich_key_hint">Paste the key</string>
+    <string name="dawarich_key_help">From your account page in Dawarich. It is stored encrypted in this app\'s private storage, never backed up and never shown again once saved, and is sent only to the server address above. Anyone with it can read your location history.</string>
+    <string name="dawarich_key_remove">Remove key</string>
+    <string name="dawarich_key_saved">A key is saved.</string>
+    <string name="dawarich_key_none">No key saved.</string>
+    <string name="dawarich_key_invalid">That is not a key: it has spaces in it, or is too long.</string>
+    <string name="dawarich_device_label">Device id</string>
+    <string name="dawarich_device_hint">headlink</string>
+    <string name="dawarich_device_help">The name Dawarich files these points under, so you can tell them from another tracker\'s. If another app on this phone already reports to the same server, each drive will be there twice.</string>
+    <string name="dawarich_device_invalid">The device id must be 1 to 64 characters.</string>
+    <string name="dawarich_interval_label">Seconds between points</string>
+    <string name="dawarich_interval_hint">30</string>
+    <string name="dawarich_interval_help">From 5 to 600 seconds (10 minutes). At motorway speed, 30 seconds is a point about every 800 metres. A change applies at once, even during a drive.</string>
+    <string name="dawarich_interval_invalid">The interval must be a whole number of seconds.</string>
+    <string name="dawarich_save">Save</string>
+    <string name="dawarich_saved">Saved.</string>
+    <string name="dawarich_removed">Removed. Sending is off and the waiting points are deleted.</string>
+    <string name="dawarich_url_invalid">The server address must be an https:// address, with no user name, query or # in it.</string>
+    <string name="dawarich_check">Check</string>
+    <string name="dawarich_check_help">Asks your server whether it answers and accepts the saved key. It only reads: no point is sent.</string>
+    <string name="dawarich_checking">Checking…</string>
+    <string name="dawarich_check_result">Check: %1$s</string>
+    <string name="dawarich_check_crashed">Check stopped: %1$s</string>
+    <string name="dawarich_never_sent">Nothing sent yet.</string>
+    <string name="dawarich_last_sent">Last sent: %1$s.</string>
+    <plurals name="dawarich_waiting">
+        <item quantity="one">%1$d point waiting on this phone.</item>
+        <item quantity="other">%1$d points waiting on this phone.</item>
+    </plurals>
+    <string name="dawarich_last_error">Last problem, %1$s: %2$s</string>
+    <string name="dawarich_unsaved">The waiting points could not be saved to this phone\'s storage, and will be lost if HeadLink closes.</string>
+    <string name="dawarich_clear">Clear waiting points</string>
+    <string name="dawarich_clear_help">Deletes the points waiting on this phone. Points already sent stay on your server.</string>
+    <string name="dawarich_disclosure_title">Send your drives to Dawarich?</string>
+    <string name="dawarich_disclosure">While HeadLink projects to a car, it will send your position, with its time and, where known, the speed, bearing, accuracy and altitude, to:\n\n%1$s\n\nOne point every %2$s, with your API key and the device id “%3$s”. The server also sees your IP address.\n\nPoints that cannot be sent wait on this phone for up to 7 days. Any waiting now go to this server too.</string>
+    <plurals name="dawarich_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+    <string name="dawarich_turn_on">Turn on</string>
+</resources>
