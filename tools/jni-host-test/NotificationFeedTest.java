@@ -13,8 +13,8 @@ import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.DashNotification;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardLayout;
+import com.jw6ventures.headlink.DismissedNotifications;
 import com.jw6ventures.headlink.FlexSource;
-import com.jw6ventures.headlink.GroupAlerts;
 import com.jw6ventures.headlink.NotificationFacts;
 import com.jw6ventures.headlink.NotificationFeed;
 import com.jw6ventures.headlink.NotificationRules;
@@ -41,6 +41,8 @@ public final class NotificationFeedTest {
         dismissedIsForgotten();
         anAlertDuringAPauseBringsItBack();
         itsGroupsSummaryAlertsForAConversation();
+        aSummarysAlertFromBeforeTheDismissalDoesNotCount();
+        groupAlertsAreNotKept();
         aSummarysAlertDuringAPauseCounts();
         turningNotificationsOffClosesTheCard();
         theReportHoldsNoContent();
@@ -358,7 +360,7 @@ public final class NotificationFeedTest {
     }
 
     private static void itsGroupsSummaryAlertsForAConversation() {
-        long apart = GroupAlerts.TOGETHER_MS + 1;
+        long apart = DismissedNotifications.TOGETHER_MS + 1;
         twoChatsDismissed(100);
         FEED.posted(child("a", 100_000, false));
         check(keys().isEmpty(), "a silent child, no summary with it, stays hidden");
@@ -400,6 +402,45 @@ public final class NotificationFeedTest {
         FEED.posted(summary("g", 500_010, false));
         check(keys().isEmpty(), "an update from before it was dismissed does not bring it back: " + keys());
         FEED.setEnabled(false);
+    }
+
+    private static void aSummarysAlertFromBeforeTheDismissalDoesNotCount() {
+        twoChatsDismissed(100);
+        FEED.posted(summary("g", 200_000, false));
+        FEED.posted(child("a", 200_020, false));
+        check(keys().equals(List.of("a")), "the summary's alert brings a back");
+        FEED.dismiss("a");
+        FEED.posted(child("a", 202_000, false));
+        check(keys().isEmpty(), "dismissed again, a silent update does not return on that same alert: " + keys());
+        check(FEED.report().contains("notifications_dismissed_returned=1\n"), "nor is it counted");
+        FEED.posted(child("b", 202_010, false));
+        check(keys().equals(List.of("b")), "b, dismissed before that alert, still returns on it: " + keys());
+        FEED.posted(summary("g", 203_000, false));
+        FEED.posted(child("a", 203_010, false));
+        check(keys().equals(List.of("a", "b")), "and a returns on the next one: " + keys());
+        FEED.setEnabled(false);
+    }
+
+    /** One chat stays dismissed through a long drive of other people's messages. */
+    private static void groupAlertsAreNotKept() {
+        DismissedNotifications dismissed = new DismissedNotifications();
+        dismissed.add("a");
+        long at = 0;
+        int most = 0;
+        for (int i = 0; i < 1_000; i++) {
+            at += DismissedNotifications.TOGETHER_MS + 1;
+            dismissed.alerted(inGroup(facts("other-" + i, "com.chat", at), false, true, "g" + i));
+            dismissed.alerted(summary("g" + i, at, false));
+            most = Math.max(most, dismissed.getEvidenceHeld());
+        }
+        check(most == 1, "only the last summary's alert is held, and no shown chat's update: " + most);
+        dismissed.alerted(child("a", at + 1, false));
+        check(dismissed.getEvidenceHeld() == 2, "a dismissed one's own update is");
+        check(dismissed.alerted(summary("g", at + 2, false)).equals(java.util.Set.of("a")), "and its summary still finds it");
+        dismissed.remove("a");
+        check(dismissed.getEvidenceHeld() == 0, "gone from the phone or back on the list, nothing is left");
+        dismissed.alerted(summary("g", at + 3, false));
+        check(dismissed.getEvidenceHeld() == 0, "nor kept while nothing is dismissed");
     }
 
     private static void aSummarysAlertDuringAPauseCounts() {

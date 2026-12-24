@@ -448,8 +448,9 @@ itself and not from when it last sounded, so a message that arrives while the ph
 Do Not Disturb brings it back too. A messenger may leave a conversation's alert to its
 group's summary (`GROUP_ALERT_SUMMARY`; Telegram does once two chats are waiting). That one
 comes back when the summary is posted, alerting, within 5 s of the update, whichever came
-first (`GroupAlerts.kt`). Its siblings, posted again to alert only once, stay hidden, and so
-does an update with no alerting summary, which is how AndroidX marks a silent one.
+first (`DismissedNotifications.kt`). An alert from before the dismissal does not count. Its
+siblings, posted again to alert only once, stay hidden, and so does an update with no
+alerting summary, which is how AndroidX marks a silent one.
 
 During a pause nothing is read, so the re-read after it applies the same rule to each
 notification's last post alone. If a messenger alerted for a dismissed chat and then posted

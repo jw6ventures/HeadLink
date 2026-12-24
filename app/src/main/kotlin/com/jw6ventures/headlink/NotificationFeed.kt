@@ -134,7 +134,7 @@ object NotificationRules {
 
     /**
      * Whether an update described by [facts] makes the phone alert again by itself; one that
-     * its group's summary alerts for is [GroupAlerts]' to tell. These are the platform's own
+     * its group's summary alerts for is [DismissedNotifications]' to tell. These are the platform's own
      * conditions, read from the notification rather than from when it last sounded, so a
      * message that arrives while the phone is silenced counts too.
      */
@@ -226,12 +226,9 @@ object NotificationFeed {
     private val replies = HashMap<String, Offered>()
     private var replyRevisions = 0L
 
-    /** Keys of the notifications dismissed on the dashboard, and nothing else about them. */
-    private val dismissed = HashSet<String>()
+    /** The notifications dismissed on the dashboard, by key, and nothing of what they say. */
+    private val dismissed = DismissedNotifications()
     private var dismissedReturned = 0L
-
-    /** Kept only while something is dismissed: what a group's summary alerted for. */
-    private val groupAlerts = GroupAlerts()
 
     /** When the pause began, wall clock, until the first re-read after it; null otherwise. */
     private var pausedSince: Long? = null
@@ -342,7 +339,6 @@ object NotificationFeed {
             rows.removeAll { it.key == key }.also {
                 if (it) {
                     dismissed.add(key)
-                    groupAlerts.forget(key)
                     replies.remove(key)
                 }
             }
@@ -393,11 +389,8 @@ object NotificationFeed {
             }
             // An update that no longer passes (it became ongoing, say) takes its row away.
             val hadRow = rows.removeAll { it.key == facts.key }
-            if (verdict == NotificationVerdict.SHOWN && NotificationRules.alertsAgain(facts)) comeBack(facts.key)
-            if (dismissed.isEmpty()) {
-                groupAlerts.clear()
-            } else if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.GROUP_SUMMARY) {
-                returned = groupAlerts.posted(facts).filter(::comeBack)
+            if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.GROUP_SUMMARY) {
+                returned = dismissed.alerted(facts).filter(::comeBack)
             }
             val shown = verdict == NotificationVerdict.SHOWN && facts.key !in dismissed
             val row = if (shown) NotificationRules.row(facts) else null
@@ -437,7 +430,7 @@ object NotificationFeed {
             dismissed.retainAll(all.mapTo(HashSet()) { it.key })
             val since = pausedSince
             pausedSince = null
-            val alerted = if (since == null) emptySet() else alertedSince(since, all)
+            val alerted = if (since == null) emptySet() else dismissed.alertedAmong(all.filter { it.postedMillis >= since })
             for (facts in all) {
                 val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
                 verdicts[verdict.ordinal]++
@@ -470,7 +463,6 @@ object NotificationFeed {
             replies.clear()
             posters.clear()
             dismissed.clear()
-            groupAlerts.clear()
             dismissedReturned = 0
             pausedSince = null
             verdicts.fill(0)
@@ -502,14 +494,6 @@ object NotificationFeed {
     /** An alerting update: [key] is no longer dismissed. Returns whether it was. Called under [lock]. */
     private fun comeBack(key: String): Boolean = dismissed.remove(key).also { if (it) dismissedReturned++ }
 
-    /** The keys of those in [all] posted since [since] that alerted, themselves or by their summary. */
-    private fun alertedSince(since: Long, all: List<NotificationFacts>): Set<String> {
-        val recent = all.filter { it.postedMillis >= since }
-        val groups = GroupAlerts()
-        return recent.flatMapTo(HashSet()) { groups.posted(it) } +
-            recent.filter(NotificationRules::alertsAgain).map { it.key }
-    }
-
     /** Drops what is held; a pause keeps the apps seen and what was dismissed. */
     private fun forget(paused: Boolean) {
         val had = synchronized(lock) {
@@ -519,7 +503,6 @@ object NotificationFeed {
             if (!paused) {
                 posters.clear()
                 dismissed.clear()
-                groupAlerts.clear()
             }
             any
         }
