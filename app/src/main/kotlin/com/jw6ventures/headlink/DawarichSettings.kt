@@ -41,6 +41,10 @@ data class DawarichSettings(
     /** Whether [other] would send to the same server with the same key. */
     fun sameAccount(other: DawarichSettings): Boolean = serverUrl == other.serverUrl && apiKey == other.apiKey
 
+    /** Whether [before] had an address or a key that this no longer has, which also deletes the waiting points. */
+    fun removesAccountOf(before: DawarichSettings): Boolean =
+        (before.serverUrl.isNotEmpty() && serverUrl.isEmpty()) || (before.apiKey.isNotEmpty() && apiKey.isEmpty())
+
     /** Every field under its stored key. Never renamed once shipped. */
     fun toStored(): Map<String, Any> {
         val s = repaired()

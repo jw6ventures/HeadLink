@@ -315,7 +315,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Live traffic (HERE) | Lab, Pixel (partly) | Test button works with a real key; no drive |
 | Live traffic (TomTom, both) | Host, Lab | `TomTomTrafficTest` passes (295 checks); the lab runs against the stand-in passed, 25 Nov 2026 (see `LAB_TRAFFIC_SELECTION`); no real key or drive yet |
 | Weather (Breezy) | Lab | stand-in only; the Pixel capture of real Breezy data (debug extra `lab_weather_capture`) has never been done, so field names are unconfirmed |
-| Dawarich | Host, Emulator (card) | `DawarichTest`; the client against a real Dawarich 1.26.1 over plain http in containers; the card, the disclosure, the sealed key and the queue across a restart in the emulator (24 Dec 2026). Sending over https and a drive not yet tried |
+| Dawarich | Host, Emulator (card) | `DawarichTest`; the client against a real Dawarich 1.26.1 over plain http in containers; the card, the disclosure, the sealed key and the queue across a restart, and a removal whose deletion fails, across a restart and a new key, in the emulator (24 Dec 2026). Sending over https and a drive not yet tried |
 | Phone app tabs, diagnostics export | Pixel | in daily use |
 
 ## Gates

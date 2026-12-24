@@ -26,7 +26,8 @@
     <string name="dawarich_interval_invalid">The interval must be a whole number of seconds.</string>
     <string name="dawarich_save">Save</string>
     <string name="dawarich_saved">Saved.</string>
-    <string name="dawarich_removed">Removed. Sending is off and the waiting points are deleted.</string>
+    <string name="dawarich_removed">Removed. Sending is off, and the points that were waiting will not be sent.</string>
+    <string name="dawarich_removal_unwritten">Sending is off, but this phone\'s storage refused the change, so it may be undone when HeadLink restarts. Tap Clear waiting points to try again.</string>
     <string name="dawarich_url_invalid">The server address must be an https:// address, with no user name, query or # in it.</string>
     <string name="dawarich_check">Check</string>
     <string name="dawarich_check_help">Asks your server whether it answers and accepts the saved key. It only reads: no point is sent.</string>
@@ -41,6 +42,7 @@
     </plurals>
     <string name="dawarich_last_error">Last problem, %1$s: %2$s</string>
     <string name="dawarich_unsaved">The waiting points could not be saved to this phone\'s storage, and will be lost if HeadLink closes.</string>
+    <string name="dawarich_deleting">The points that were waiting are not deleted from this phone yet. They will not be sent, and no new point is kept until they are gone. HeadLink keeps trying; tap Clear waiting points to try now.</string>
     <string name="dawarich_clear">Clear waiting points</string>
     <string name="dawarich_clear_help">Deletes the points waiting on this phone. Points already sent stay on your server.</string>
     <string name="dawarich_disclosure_title">Send your drives to Dawarich?</string>

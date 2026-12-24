@@ -34,7 +34,7 @@ object Dawarich {
     private fun shared(context: Context): Shared = shared ?: synchronized(this) {
         shared ?: run {
             val app = context.applicationContext
-            val queue = DawarichQueue(File(app.filesDir, "dawarich/queue"), clock::wall)
+            val queue = DawarichQueue(File(app.filesDir, "dawarich/queue"), clock::wall, DawarichPrefs.deletion(app))
             val uploader = DawarichUploader(
                 settings = { DawarichPrefs.load(app) },
                 queue = queue,
@@ -66,6 +66,10 @@ object Dawarich {
     /** Whether the waiting points could not be written to the phone's storage. */
     fun unsaved(context: Context): Boolean = shared(context).queue.unsaved
 
+    /** Whether the waiting points are to be deleted and are not yet; none is sent meanwhile. */
+    fun deleting(context: Context): Boolean = shared(context).queue.deleting
+
+    /** Reads the queue's file, or finishes deleting it. */
     fun refresh(context: Context) = onQueue(context) { it.refresh() }
 
     fun clear(context: Context) = onQueue(context) { it.clear() }

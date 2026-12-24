@@ -1,6 +1,6 @@
 // Dawarich on a desktop JVM: the settings' cleaning, repair and stored form with the key hidden;
 // the request's exact format; the queue's order, caps and file across restarts, a cut-short line
-// and a failed write; what each answer does to the queue, and the pause after a failure; nothing
+// and a failed write, a read or a deletion that fails at first; what each answer does to the queue, and the pause after a failure; nothing
 // sent while off, not set up or refused; Check as one GET; which fix is recorded and when; a
 // drive on its own threads against a server that does not answer; and a report of counts only.
 // The clock is the test's own. The preferences file, the Keystore, Android's Location and the
@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import com.jw6ventures.headlink.DawarichCheck;
 import com.jw6ventures.headlink.DawarichClient;
 import com.jw6ventures.headlink.DawarichClock;
+import com.jw6ventures.headlink.DawarichDeletion;
 import com.jw6ventures.headlink.DawarichDrive;
 import com.jw6ventures.headlink.DawarichFix;
 import com.jw6ventures.headlink.DawarichPoint;
@@ -71,10 +72,37 @@ public final class DawarichTest {
         }
     }
 
+    /** The preferences file's part: what is stored outlives a restart, what could not be does not. */
+    private static final class Deletion implements DawarichDeletion {
+        boolean stored;
+        boolean full;
+        boolean pending;
+
+        @Override
+        public boolean getPending() {
+            return pending;
+        }
+
+        @Override
+        public boolean request() {
+            pending = true;
+            if (!full) stored = true;
+            return !full;
+        }
+
+        @Override
+        public void finished() {
+            if (full) return;
+            stored = false;
+            pending = false;
+        }
+    }
+
     /** One phone: a queue file, settings, a server and the uploader and sampler over them. */
     private static final class Phone {
         final Clock clock = new Clock();
         final Server server = new Server();
+        final Deletion deletion = new Deletion();
         final File file;
         DawarichSettings settings = on();
         DawarichStatus saved = new DawarichStatus();
@@ -92,7 +120,8 @@ public final class DawarichTest {
         }
 
         void restart() {
-            queue = new DawarichQueue(file, clock::wall);
+            deletion.pending = deletion.stored;
+            queue = new DawarichQueue(file, clock::wall, deletion);
             uploader = new DawarichUploader(() -> settings, queue, new DawarichClient(server), clock, saved, status -> {
                 saved = status;
                 return kotlin.Unit.INSTANCE;
@@ -138,6 +167,10 @@ public final class DawarichTest {
         aFailedWrite();
         aLeftoverRewrite();
         aFailedRead();
+        aFailedDeletion();
+        aDeletionNotStored();
+        anAccountReplacedDuringADrain();
+        whatRemovesAnAccount();
         sending();
         nothingSentUnlessUsable();
         noAnswer();
@@ -245,7 +278,7 @@ public final class DawarichTest {
 
     private static void theQueuesCaps() {
         Phone p = new Phone();
-        p.queue = new DawarichQueue(p.file, p.clock::wall, 3, 7 * DAY);
+        p.queue = new DawarichQueue(p.file, p.clock::wall, p.deletion, 3, 7 * DAY);
         p.add(5);
         check(p.queue.getSize() == 3 && p.queue.getDropped() == 2, "never over the cap");
         check(p.queue.batch(1).getPoints().equals(List.of(point(START + 2))), "the oldest are dropped first");
@@ -296,13 +329,13 @@ public final class DawarichTest {
         // A file where the directory should be: nothing can be written.
         write(new File(p.file.getParentFile().getParentFile(), "blocked/x"), "");
         File file = new File(p.file.getParentFile().getParentFile(), "blocked/x/queue");
-        DawarichQueue queue = new DawarichQueue(file, p.clock::wall);
+        DawarichQueue queue = new DawarichQueue(file, p.clock::wall, p.deletion);
         queue.add(point(START));
         check(queue.getUnsaved() && queue.getSize() == 1, "a failed write is said, and the point kept in memory");
         check(new File(file.getParent()).delete(), "unblocked");
         queue.add(point(START + 1));
         check(!queue.getUnsaved(), "the next write succeeds");
-        DawarichQueue again = new DawarichQueue(file, p.clock::wall);
+        DawarichQueue again = new DawarichQueue(file, p.clock::wall, p.deletion);
         again.refresh();
         check(again.getSize() == 2, "and makes good the last");
     }
@@ -329,15 +362,16 @@ public final class DawarichTest {
         p.queue.add(point(START + 5000));
         p.queue.add(point(START + 6000));
         check(p.queue.getUnsaved() && p.queue.getSize() == 2 && p.file.isDirectory(), "nothing is written over a queue that was not read");
-        DawarichQueue.Batch sent = p.queue.batch(1);
+        p.drain();
+        check(p.server.sent.isEmpty() && p.queue.batch(1) == null, "and nothing newer is sent before it");
         check(p.file.delete(), "readable again");
         write(p.file, saved);
-        p.queue.refresh();
-        p.queue.remove(sent);
-        List<DawarichPoint> all = List.of(point(START), point(START + 1), point(START + 6000));
-        check(p.queue.batch(10).getPoints().equals(all) && !p.queue.getUnsaved(), "the saved points come back first, less only what was sent");
+        List<DawarichPoint> all = List.of(point(START), point(START + 1), point(START + 5000), point(START + 6000));
+        check(p.queue.batch(10).getPoints().equals(all) && !p.queue.getUnsaved(), "the saved points come back first");
         p.restart();
         check(p.queue.batch(10).getPoints().equals(all), "and all are in the file");
+        p.drain();
+        check(p.server.sent.size() == 1 && p.server.sent.get(0).body().equals(payload(all.toArray(new DawarichPoint[0]))), "all four go, oldest first");
 
         Phone c = new Phone();
         check(c.file.mkdirs(), "unreadable from the start");
@@ -346,6 +380,109 @@ public final class DawarichTest {
         check(!c.file.exists() && c.queue.getSize() == 0 && !c.queue.getUnsaved(), "clear deletes a queue that cannot be read");
         c.add(1);
         check(c.lines().split("\n").length == 1, "and the next point is saved");
+    }
+
+    /** A directory with something in it cannot be deleted as a file: the rewrite's, so the queue's own stays readable. */
+    private static File undeletable(Phone p) {
+        File inside = new File(p.file.getPath() + ".new", "inside");
+        write(inside, "");
+        return inside;
+    }
+
+    private static void aFailedDeletion() {
+        Phone p = new Phone();
+        p.add(3);
+        File inside = undeletable(p);
+        // As the preferences do when the account is removed, before the queue is touched.
+        p.deletion.request();
+        p.settings = settings(false, URL, "", 30);
+        p.queue.refresh();
+        check(p.file.exists() && p.queue.getDeleting() && p.queue.getSize() == 0, "a deletion that fails is still to be done");
+
+        p.restart();
+        p.settings = settings(true, "https://other.example.com", "another-key", 30);
+        p.uploader.accountSaved();
+        p.queue.refresh();
+        p.drain();
+        check(p.queue.getDeleting() && p.server.sent.isEmpty(), "after a restart too, and no old point goes to the new account");
+        p.sampler.onPhone(fix(31.0, START + 9000));
+        p.record();
+        p.drain();
+        check(p.queue.getSize() == 0 && p.queue.getDropped() == 1 && p.server.sent.isEmpty(), "a point that would be deleted too is not taken, and is counted");
+
+        check(inside.delete(), "deletable again");
+        p.queue.refresh();
+        check(!p.queue.getDeleting() && !p.deletion.stored, "the next call finishes it");
+        check(!p.file.exists() && !inside.getParentFile().exists(), "both files are gone");
+        p.queue.add(point(START + 10_000));
+        p.drain();
+        check(p.server.sent.size() == 1 && p.server.sent.get(0).body().equals(payload(point(START + 10_000))), "only the new account's point is sent to it");
+        p.queue.add(point(START + 11_000));
+        p.restart();
+        p.queue.refresh();
+        check(p.queue.getSize() == 1, "and a later restart deletes nothing more");
+
+        Phone c = new Phone();
+        c.add(2);
+        File stuck = undeletable(c);
+        c.queue.clear();
+        c.restart();
+        c.drain();
+        check(c.queue.getDeleting() && c.server.sent.isEmpty(), "Clear is remembered the same way");
+        check(stuck.delete(), "deletable again");
+        c.queue.clear();
+        check(!c.queue.getDeleting() && !c.file.exists(), "and can be tapped again");
+    }
+
+    private static void aDeletionNotStored() {
+        Phone p = new Phone();
+        p.add(2);
+        p.queue.clear();
+        p.add(1);
+        p.deletion.stored = true;
+        p.deletion.full = true;
+        p.restart();
+        p.queue.add(point(START + 1000));
+        check(!p.file.exists() && p.queue.getDeleting() && p.queue.getSize() == 0, "deleted, but no point is taken while a restart would delete it");
+        p.deletion.full = false;
+        p.queue.add(point(START + 2000));
+        check(!p.queue.getDeleting() && p.lines().split("\n").length == 1, "until that is stored");
+
+        Phone q = new Phone();
+        q.add(1);
+        undeletable(q);
+        q.deletion.full = true;
+        q.queue.clear();
+        q.deletion.full = false;
+        q.queue.refresh();
+        q.restart();
+        q.drain();
+        check(q.queue.getDeleting() && q.server.sent.isEmpty(), "one that could not be stored at first is stored by a later try");
+    }
+
+    private static void anAccountReplacedDuringADrain() {
+        Phone p = new Phone();
+        p.add(1);
+        DawarichSettings other = settings(true, "https://other.example.com", "another-key", 30);
+        int[] reads = {0};
+        // Asked by due(), then for the request: the account is replaced right after that.
+        DawarichUploader uploader = new DawarichUploader(() -> {
+            DawarichSettings now = p.settings;
+            if (++reads[0] == 2) {
+                p.deletion.request();
+                p.settings = other;
+            }
+            return now;
+        }, p.queue, new DawarichClient(p.server), p.clock, p.saved, status -> kotlin.Unit.INSTANCE);
+        uploader.drain(() -> true);
+        check(p.server.sent.isEmpty() && !p.file.exists(), "points of an account removed in the middle go nowhere");
+    }
+
+    private static void whatRemovesAnAccount() {
+        check(settings(false, "", KEY, 30).removesAccountOf(on()) && settings(false, URL, "", 30).removesAccountOf(on()), "no address or no key");
+        check(!settings(false, URL, KEY, 60).removesAccountOf(on()) && !settings(true, "https://other.example.com", "another", 30).removesAccountOf(on()),
+            "turning off or changing them is no removal");
+        check(!on().removesAccountOf(new DawarichSettings()), "nor is the first save");
     }
 
     private static void sending() {
@@ -409,8 +546,8 @@ public final class DawarichTest {
     private static void theVerdicts() {
         DawarichClient.Companion c = DawarichClient.Companion;
         for (int s : new int[] {200, 201, 204}) check(c.verdict(s) == DawarichVerdict.SENT, s + " is sent");
-        for (int s : new int[] {301, 302, 408, 429, 500, 502, 503}) check(c.verdict(s) == DawarichVerdict.RETRY, s + " is tried again");
-        for (int s : new int[] {400, 402, 403, 404, 413, 422}) check(c.verdict(s) == DawarichVerdict.REJECTED, s + " drops the batch");
+        for (int s : new int[] {301, 302, 500, 502, 503}) check(c.verdict(s) == DawarichVerdict.RETRY, s + " is tried again");
+        for (int s : new int[] {400, 402, 403, 404, 408, 413, 422, 429}) check(c.verdict(s) == DawarichVerdict.REJECTED, s + " drops the batch");
         check(c.verdict(401) == DawarichVerdict.KEY_REFUSED, "401 is the key");
     }
 
@@ -445,6 +582,13 @@ public final class DawarichTest {
         p.wait(15);
         p.drain();
         check(p.queue.getSize() == 0 && p.uploader.getCounts().getSent() == 50, "what was behind it goes");
+        for (int status : new int[] {408, 429}) {
+            Phone q = new Phone();
+            q.add(101);
+            q.server.status = status;
+            q.drain();
+            check(q.server.sent.size() == 1 && q.queue.getSize() == 1 && q.uploader.getCounts().getRejected() == 100, status + " does the same");
+        }
     }
 
     private static void changesDuringARequest() {
@@ -497,8 +641,14 @@ public final class DawarichTest {
         Sent sent = s.sent.get(0);
         check(s.sent.size() == 1 && sent.method().equals("GET") && sent.body() == null && sent.url().equals(URL + "/api/v1/users/me"), "one GET");
         check(sent.headers().get("Authorization").equals("Bearer " + KEY), "with the key in its header");
-        s.body = "<html>Sign in</html>";
-        check(!client.check(on()).getOk(), "a page that is not Dawarich");
+        for (String other : List.of("<html>Sign in</html>", "", "{}", "[]", "{\"user\":null}", "{\"user\":false}", "{\"user\":true}", "{\"user\":{}}",
+                "{\"user\":[]}", "{\"user\":\"someone@example.com\"}", "{\"user\":{\"email\":null}}", "{\"user\":{\"email\":1}}",
+                "{\"user\":{\"email\":\"\"}}", "{\"email\":\"someone@example.com\"}", "{\"user\":{\"email\":\"someone@example.com\"")) {
+            s.body = other;
+            check(!client.check(on()).getOk(), "not a Dawarich account: " + other);
+        }
+        s.body = "{\"user\":{\"id\":1,\"email\":\"demo@dawarich.app\",\"theme\":\"dark\",\"settings\":{\"maps\":{}}}}";
+        check(client.check(on()).getOk(), "one as Dawarich 1.26.1 answers");
         s.status = 401;
         String refused = client.check(on()).getMessage();
         check(refused.contains("server answers") && refused.contains("refused the key") && !refused.contains(KEY), "the key is what failed");

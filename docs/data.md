@@ -133,12 +133,14 @@ many are waiting and the last problem:
 | The server's answer | What HeadLink does |
 | --- | --- |
 | Accepted (2xx) | The points are deleted from the phone |
-| None, 5xx, 408, 429 or a redirect | Keeps the points and tries again after 15 seconds, then longer each time, up to 5 minutes. Redirects are never followed |
+| None, 5xx or a redirect | Keeps the points and tries again after 15 seconds, then longer each time, up to 5 minutes. Redirects are never followed |
 | 401 | Keeps the points and sends nothing until you save the address or key again. Dawarich also answers 401 for an inactive account |
 | Any other 4xx | Drops that request's points (100 at most), so they can't block the rest, and pauses as above |
 
 **Clear waiting points** deletes them, and so does removing the key or the address (empty it
-and tap **Save**). Turning the switch off keeps them. The key is stored encrypted with a key
+and tap **Save**). If the phone's storage refuses the deletion, HeadLink remembers it across
+restarts and keeps trying: the card says so, the points are not sent to any server, and no new
+one is kept until it is done. Turning the switch off keeps them. The key is stored encrypted with a key
 held in the Android Keystore and is left out of backups and diagnostic reports. Plain http
 and self-signed certificates are not supported. If another app on the phone already reports
 to the same server, each drive will be there twice, under the two device ids.

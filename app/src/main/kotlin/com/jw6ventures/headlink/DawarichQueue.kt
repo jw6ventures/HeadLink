@@ -14,14 +14,19 @@ import java.nio.file.StandardCopyOption
  * crash leaves the old file or the new, and at worst a last line cut short, which is skipped.
  * A write that fails is made good by the next call ([unsaved]). While the file cannot be read
  * it is not written either, so what it holds is not lost: points gather in memory, and join
- * the file's once a read succeeds.
+ * the file's once a read succeeds. None is handed out before that, since the file's are older.
+ *
+ * [clear] is remembered in [deletion] until the files are gone. Until then every call tries
+ * again, and the queue holds nothing, hands out nothing and takes no new point: one written
+ * now would be deleted with the rest.
  *
  * **Threading:** any thread. Every call may read or write the file, so none belongs on main;
- * [size], [dropped] and [unsaved] are plain reads.
+ * [size], [dropped], [unsaved] and [deleting] are plain reads.
  */
 class DawarichQueue @JvmOverloads constructor(
     private val file: File,
     private val nowMillis: () -> Long,
+    private val deletion: DawarichDeletion,
     private val maxPoints: Int = MAX_POINTS,
     private val maxAgeMillis: Long = MAX_AGE_MILLIS,
 ) {
@@ -42,7 +47,7 @@ class DawarichQueue @JvmOverloads constructor(
     var size = 0
         private set
 
-    /** Points dropped for the cap or their age since the app started. */
+    /** Points dropped since the app started: for the cap, their age, or a deletion still to finish. */
     @Volatile
     var dropped = 0L
         private set
@@ -52,25 +57,33 @@ class DawarichQueue @JvmOverloads constructor(
     var unsaved = false
         private set
 
-    /** Reads the file if it has not been, and drops what is too old. */
+    /** Whether [clear] was asked for and could not be finished yet. */
+    val deleting: Boolean get() = deletion.pending
+
+    /** Finishes a deletion, reads the file if it has not been, and drops what is too old. */
     @Synchronized
     fun refresh() {
+        if (!finishDeletion()) return
         load()
         if (trim() || unsaved) rewrite()
     }
 
     @Synchronized
     fun add(point: DawarichPoint) {
+        if (!finishDeletion()) {
+            dropped++
+            return
+        }
         load()
         entries.addLast(Entry(nextId++, point))
         if (trim() || unsaved) rewrite() else append(point)
     }
 
-    /** The oldest points, at most [limit], or null when none wait. They stay until [remove]. */
+    /** The oldest points, at most [limit], or null when none wait or the file is still to be read. They stay until [remove]. */
     @Synchronized
     fun batch(limit: Int): Batch? {
         refresh()
-        if (entries.isEmpty()) return null
+        if (!loaded || entries.isEmpty()) return null
         val taken = entries.take(limit)
         return Batch(taken.map { it.point }, taken.first().id..taken.last().id)
     }
@@ -78,15 +91,40 @@ class DawarichQueue @JvmOverloads constructor(
     /** Takes [batch] out. Points the cap, the age or [clear] took meanwhile are already gone. */
     @Synchronized
     fun remove(batch: Batch) {
+        if (!finishDeletion()) return
         entries.removeAll { it.id in batch.ids }
         rewrite()
     }
 
+    /** Deletes every point, now or, if storage refuses, as soon as it can be done. */
     @Synchronized
     fun clear() {
-        loaded = true
+        deletion.request()
+        finishDeletion()
+    }
+
+    /** Carries out a deletion asked for in this run or an earlier one; false while it cannot be finished. */
+    private fun finishDeletion(): Boolean {
+        if (!deletion.pending) return true
         entries.clear()
-        rewrite()
+        size = 0
+        unsaved = false
+        try {
+            deleteFiles()
+        } catch (e: IOException) {
+            // Again, in case it could not be stored when it was first asked for.
+            deletion.request()
+            return false
+        }
+        // Nothing is left to read.
+        loaded = true
+        deletion.finished()
+        return !deletion.pending
+    }
+
+    private fun deleteFiles() {
+        Files.deleteIfExists(next.toPath())
+        Files.deleteIfExists(file.toPath())
     }
 
     /** Drops the oldest over the cap and everything too old; whether anything went. */
@@ -115,7 +153,7 @@ class DawarichQueue @JvmOverloads constructor(
         val lines = text.split('\n').filter { it.isNotEmpty() }
         val saved = lines.mapNotNull(::parse)
         // Before any point recorded while the file could not be read. Those count up from 0, so
-        // below it no id here can be one of a batch already handed out.
+        // these take the ids below it.
         entries.addAll(0, saved.mapIndexed { at, point -> Entry(at.toLong() - saved.size, point) })
         size = entries.size
         // A line cut short must not have the next one appended to it.
@@ -134,8 +172,7 @@ class DawarichQueue @JvmOverloads constructor(
         size = entries.size
         save {
             if (entries.isEmpty()) {
-                Files.deleteIfExists(next.toPath())
-                Files.deleteIfExists(file.toPath())
+                deleteFiles()
             } else {
                 file.parentFile?.mkdirs()
                 next.bufferedWriter().use { out -> entries.forEach { out.write(line(it.point)) } }
@@ -185,4 +222,19 @@ class DawarichQueue @JvmOverloads constructor(
             )
         }
     }
+}
+
+/**
+ * Whether the waiting points are to be deleted, kept where a restart cannot lose it. Android's
+ * is in [DawarichPrefs], so that removing an account and asking for this are stored as one.
+ */
+interface DawarichDeletion {
+    /** From [request] until [finished] has been stored. */
+    val pending: Boolean
+
+    /** Whether it was stored; if not, it holds until a restart. Asking again tries again. */
+    fun request(): Boolean
+
+    /** The files are gone. [pending] stays true if that could not be stored. */
+    fun finished()
 }

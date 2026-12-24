@@ -266,9 +266,10 @@
 #   726x480 and 800x480, and a press handed out once.
 # * DawarichTest: the drive's position to Dawarich - the settings' cleaning, repair and stored
 #   form, the request's format, the queue's order, caps and file across restarts and a damaged
-#   or failed write, each answer's effect (sent, tried again after a growing pause, key
-#   refused, batch dropped), nothing sent while off, Check as one GET, the interval, the car's
-#   fix before the phone's, a drive's threads against a silent server, and counts-only report.
+#   or failed write, read or deletion, each answer's effect (sent, tried again after a growing
+#   pause, key refused, batch dropped), nothing sent while off, Check as one GET, the interval,
+#   the car's fix before the phone's, a drive's threads against a silent server, and
+#   counts-only report.
 # * ObfTest: P11.2-P11.3's OBF reader - the wire walker (varints, zigzag, OsmAnd's wire type 6
 #   with 4- and 8-byte big-endian lengths, unknown fields of every wire type), tile arithmetic,
 #   the Gas/Food/Shop rules, and a synthetic .obf built from the vendored OBF.proto: contents,

@@ -155,7 +155,8 @@ class DawarichDrive(
         return "dawarich_on=$enabled dawarich_recorded=${sampler.recorded - recordedBefore} dawarich_sent=${counts.sent} " +
             "dawarich_failed=${counts.failures} dawarich_rejected=${counts.rejected} " +
             "dawarich_dropped=${queue.dropped - droppedBefore} dawarich_queued=${queue.size} " +
-            "dawarich_key_refused=${uploader.status.keyRefused} dawarich_unsaved=${queue.unsaved} dawarich_crashes=${crashes.get()}\n"
+            "dawarich_key_refused=${uploader.status.keyRefused} dawarich_unsaved=${queue.unsaved} " +
+            "dawarich_deleting=${queue.deleting} dawarich_crashes=${crashes.get()}\n"
     }
 
     companion object {

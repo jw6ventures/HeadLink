@@ -119,7 +119,8 @@ class DawarichCard(
         keyText.setText(if (saved.apiKey.isEmpty()) R.string.dawarich_key_none else R.string.dawarich_key_saved)
         removeKeyButton.isEnabled = saved.apiKey.isNotEmpty()
         checkButton.isEnabled = saved.configured && !checking
-        clearButton.isEnabled = Dawarich.waiting(activity) > 0
+        // Also with none known to wait, when the file could not be read or deleted.
+        clearButton.isEnabled = Dawarich.waiting(activity) > 0 || Dawarich.unsaved(activity) || Dawarich.deleting(activity)
         statusText.text = statusLines()
     }
 
@@ -136,6 +137,7 @@ class DawarichCard(
             status.lastError.takeIf { it.isNotEmpty() }
                 ?.let { activity.getString(R.string.dawarich_last_error, time(status.lastErrorMillis), it) },
             if (Dawarich.unsaved(activity)) activity.getString(R.string.dawarich_unsaved) else null,
+            if (Dawarich.deleting(activity)) activity.getString(R.string.dawarich_deleting) else null,
         ).joinToString("\n")
     }
 
@@ -154,7 +156,7 @@ class DawarichCard(
         if (!shown.configured) return
         confirm(shown, R.string.dawarich_turn_on) {
             // Only what the dialog showed may be turned on.
-            val stored = DawarichPrefs.update(activity) { it.copy(enabled = it.serverUrl == shown.serverUrl) }
+            val stored = DawarichPrefs.update(activity) { it.copy(enabled = it.serverUrl == shown.serverUrl) }.settings
             SessionController.note("dawarich ${if (stored.enabled) "on" else "off"}")
             render()
         }
@@ -205,28 +207,32 @@ class DawarichCard(
     }
 
     private fun store(next: DawarichSettings) {
-        val stored = DawarichPrefs.update(activity) { next }
-        Dawarich.accountSaved(activity)
-        val removed = stored.serverUrl.isEmpty()
-        if (removed) Dawarich.clear(activity)
-        keyInput.text.clear()
-        showSaved(stored)
-        saveText.setText(if (removed) R.string.dawarich_removed else R.string.dawarich_saved)
-        checkText.text = null
+        val updated = DawarichPrefs.update(activity) { next }
+        val removed = updated.settings.serverUrl.isEmpty()
+        accountStored(if (removed) removedText(updated) else R.string.dawarich_saved)
+        showSaved(updated.settings)
         SessionController.note("dawarich settings saved${if (removed) ", address removed; off" else ""}")
         render()
     }
 
     /** Removes the saved key, which also turns this off and deletes the waiting points. */
     private fun removeKey() {
-        DawarichPrefs.update(activity) { it.copy(apiKey = "", enabled = false) }
-        Dawarich.accountSaved(activity)
-        Dawarich.clear(activity)
-        keyInput.text.clear()
-        saveText.setText(R.string.dawarich_removed)
-        checkText.text = null
+        val updated = DawarichPrefs.update(activity) { it.copy(apiKey = "", enabled = false) }
+        accountStored(removedText(updated))
         SessionController.note("dawarich key removed; off")
         render()
+    }
+
+    private fun removedText(updated: DawarichPrefs.Updated): Int =
+        if (updated.written) R.string.dawarich_removed else R.string.dawarich_removal_unwritten
+
+    /** What follows any change of the address or key. A removal's deletion is already asked for; the refresh does it. */
+    private fun accountStored(message: Int) {
+        Dawarich.accountSaved(activity)
+        Dawarich.refresh(activity)
+        keyInput.text.clear()
+        saveText.setText(message)
+        checkText.text = null
     }
 
     /** Check, off the main thread. */

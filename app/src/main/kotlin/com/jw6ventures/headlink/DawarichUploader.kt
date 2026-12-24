@@ -52,10 +52,12 @@ class DawarichUploader(
     /** Sends batches while [active], until the queue is empty or an answer says to wait. Blocks on the network. */
     fun drain(active: () -> Boolean) = synchronized(draining) {
         while (active() && due()) {
-            val batch = queue.batch(BATCH_SIZE) ?: break
+            // Read before the points: if the account is replaced in between, the points were its
+            // own, or are already deleted. The other way round, they could go to the new one.
             val used = settings()
             // Changed since due(): the loop asks again.
             if (!used.usable) continue
+            val batch = queue.batch(BATCH_SIZE) ?: break
             finish(batch, used, send(used, batch))
         }
     }

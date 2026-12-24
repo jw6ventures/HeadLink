@@ -54,7 +54,8 @@ turned off for all of it, so none of it is copied to a cloud backup or a new pho
   where known. At most 10,000 points are kept, and points older than 7 days are deleted the
   next time HeadLink opens the list. Each is deleted once your server has accepted it.
   **Clear waiting points** on the Dawarich card deletes them all, as does removing the
-  server address or the key. Turning Dawarich off keeps them. They are not encrypted beyond
+  server address or the key. If the phone's storage refuses, HeadLink says so on the card,
+  never sends them, and tries again until they are gone. Turning Dawarich off keeps them. They are not encrypted beyond
   Android's own storage encryption.
 
 Uninstalling HeadLink deletes all of it.

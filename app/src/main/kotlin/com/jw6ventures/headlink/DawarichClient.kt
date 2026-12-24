@@ -96,13 +96,12 @@ class DawarichClient(private val http: ServerHttp) {
             "Dawarich refused the key, or the account may not add points. Waiting points are kept; save the key again to retry."
 
         /**
-         * 408 and 429 ask for the same request later, so they are not the refusal the other
-         * 4xx are. A redirect is not followed, and is retried since the address may be mended.
+         * Every 4xx but 401 drops the batch, 408 and 429 too, so that none can block the queue.
+         * A redirect is not followed, and is retried since the address may be mended.
          */
         fun verdict(status: Int): DawarichVerdict = when (status) {
             in 200..299 -> DawarichVerdict.SENT
             401 -> DawarichVerdict.KEY_REFUSED
-            408, 429 -> DawarichVerdict.RETRY
             in 400..499 -> DawarichVerdict.REJECTED
             else -> DawarichVerdict.RETRY
         }
@@ -134,17 +133,29 @@ class DawarichClient(private val http: ServerHttp) {
         private fun answered(status: Int): String =
             if (status in 300..399) "The server redirected to another address ($status)" else "Dawarich answered $status"
 
-        /** Whether [body] is the `{"user": {...}}` that Dawarich describes an account with. */
+        /** Whether [body] is the `{"user": {"email": "...", ...}}` that Dawarich describes an account with. */
         private fun isAccount(body: String): Boolean = try {
             var found = false
             val json = JsonStream(body.reader(), "Dawarich's JSON")
             json.forEachField { name ->
-                if (name == "user") found = true
-                json.skipValue()
+                if (name == "user") found = hasEmail(json) else json.skipValue()
             }
             found
         } catch (e: IOException) {
             false
+        }
+
+        /** Whether the next value is an object with an e-mail address, which every account has; skipped either way. */
+        private fun hasEmail(json: JsonStream): Boolean {
+            var found = false
+            json.forEachField { name ->
+                if (name == "email" && json.peek() == JsonStream.Token.STRING) {
+                    found = json.nextString().contains('@')
+                } else {
+                    json.skipValue()
+                }
+            }
+            return found
         }
     }
 }

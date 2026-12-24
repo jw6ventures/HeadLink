@@ -440,7 +440,9 @@ and interval. **Save** checks every field and saves them together; **Check** is 
 only a valid key is answered; *Send my drives to Dawarich* can be on only while the address
 and key are saved, and turns on through a dialog that says what is sent and where. Saving a
 different address while it is on asks again. Below are the last send, the points waiting and
-the last problem, and **Clear waiting points**.
+the last problem, and **Clear waiting points**. Removing the address or key stores, in the
+same write, that the waiting points are to be deleted (`dawarich_delete_waiting`); until the
+files are gone the queue is neither read nor sent, also after a restart.
 
 `DawarichSampler` records one point an interval to `DawarichQueue` (`files/dawarich/queue`),
 and `DawarichUploader` empties it; `DawarichDrive` runs each on a thread of its own from
