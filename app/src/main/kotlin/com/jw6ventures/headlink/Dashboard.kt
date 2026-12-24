@@ -1614,9 +1614,9 @@ class Dashboard @JvmOverloads constructor(
         val voicePanel: VoicePanelView? = null,
         /** The panel's numbered pins where the map puts them now; one off the pane is left out. */
         val voicePins: List<VoicePinView> = emptyList(),
-        /** The limit of the stretch of route being driven, as a sign over the map pane; or null with none to show. */
+        /** The limit of the stretch of route being driven, as a sign over the map pane; or null with none to show, or while an offer is up. */
         val speedLimit: SpeedLimitSign? = null,
-        /** [speed] is over [speedLimit] by more than the driver's margin: the header draws it in the warning colour. */
+        /** [speed] is over the limit by more than the driver's margin, whether or not [speedLimit] shows it: the header draws it in the warning colour. */
         val overLimit: Boolean = false,
     ) {
         /** Leaves out everything drawn from the phone's own data, in case a snapshot is ever printed. */
@@ -3344,7 +3344,7 @@ class Dashboard @JvmOverloads constructor(
         if ((weatherView != null || weatherAlert != null) && weatherState.reading?.let { WeatherText.farKm(it.place, weatherFix) } != null) {
             weatherFar = true
         }
-        val limit = speedLimitSign()
+        val limit = speedLimit()
         val moving = movingBubbles()
         val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
@@ -3427,16 +3427,17 @@ class Dashboard @JvmOverloads constructor(
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
             voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
             voicePins = moving.voicePins.also { if (it.size > voicePinsMax) voicePinsMax = it.size },
-            speedLimit = limit,
-            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit.limit),
+            speedLimit = speedLimitSign(),
+            overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit),
         )
     }
 
-    /** The badge to show now, in the driver's unit: guidance gives a limit only while the vehicle is on the route. */
-    private fun speedLimitSign(): SpeedLimitSign? {
-        val limit = if (speedLimitSettings.shown) upcomingTurn?.limit else null
-        return limit?.let { SpeedLimitSign.of(layout, it.shownIn(speedUnit), speedUnit, belowCards()) }
-    }
+    /** The limit now, in the driver's unit: guidance gives one only while the vehicle is on the route. */
+    private fun speedLimit(): Int? = if (speedLimitSettings.shown) upcomingTurn?.limit?.shownIn(speedUnit) else null
+
+    /** The badge to show now: none while an offer is up (James, 24 December 2026), though the header's tint goes on. */
+    private fun speedLimitSign(): SpeedLimitSign? =
+        if (shownOffer() != null) null else speedLimit()?.let { SpeedLimitSign.of(layout, it, speedUnit, belowCards()) }
 
     /** The position the map should follow, or null when nothing has a fix. */
     @Synchronized

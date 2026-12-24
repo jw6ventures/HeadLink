@@ -147,8 +147,9 @@
 #   direction driven, none, values that are no limit), the number in the driver's unit, every
 #   margin at its boundary, the limits kept by every route made from another and by the route
 #   file, given by the follower only on the route, and the dashboard's badge and tint; the
-#   badge clear of the cards, buttons, bubbles and credits, with its number inside it, at
-#   1080p, 726x480 and 800x480 both sides. Its drawing and its legibility need a screen.
+#   badge clear of the cards, buttons, bubbles and credits, with its words and number inside
+#   it, at 1080p, 726x480 and 800x480 both sides; and no badge while an offer is up, the tint
+#   going on and nothing kept clear of where the badge was. Its drawing and its legibility need a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
 #   order, the flex tile's notification filter and feed, and the call state mapping. The

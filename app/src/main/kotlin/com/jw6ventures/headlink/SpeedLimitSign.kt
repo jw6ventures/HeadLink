@@ -2,42 +2,84 @@ package com.jw6ventures.headlink
 
 import kotlin.math.hypot
 
+/** One line of a sign's black text, centred across it: its size and its baseline in frame coordinates. */
+data class SignLine(val text: String, val textSize: Float, val baseline: Float)
+
 /**
  * The speed limit badge on one frame: the number on it, whose [unit] gives it its shape, and
  * where it goes. Plain JVM, so the host tests check that it fits.
  */
 data class SpeedLimitSign(val limit: Int, val unit: SpeedUnit, val box: Box) {
-    /** The black border of the rectangle, or the red ring of the disc. */
+    /** The black border of the US sign, or the red ring of the disc. */
     val border: Int
         get() = when (unit) {
-            SpeedUnit.MPH -> maxOf(2, box.width / 14)
+            SpeedUnit.MPH -> maxOf(2, box.width / 28)
             SpeedUnit.KMH -> maxOf(3, box.width / 8)
         }
 
-    /**
-     * The number's text size: as large as fits inside the border, by the generous
-     * [DashboardLayout.EM_PER_CHARACTER] width, and in the disc by the diagonal of the digits,
-     * whose corners reach the ring first.
-     */
-    val textSize: Float
-        get() {
-            val ems = DashboardLayout.EM_PER_CHARACTER * limit.toString().length
-            val fitted = when (unit) {
-                SpeedUnit.MPH -> (box.width - 4 * border) / ems
-                SpeedUnit.KMH -> (box.width - 2 * border) / hypot(ems, DIGIT_HEIGHT)
-            }
-            return minOf(fitted, box.height * 0.55f)
+    /** The plate's white margin outside the border, as on the US sign. The disc's ring is its edge. */
+    val margin: Int
+        get() = when (unit) {
+            SpeedUnit.MPH -> border
+            SpeedUnit.KMH -> 0
         }
 
+    /** What the border or the ring leaves for the text. */
+    val inner: Box
+        get() {
+            val inset = margin + border
+            return Box(box.x + inset, box.y + inset, box.width - 2 * inset, box.height - 2 * inset)
+        }
+
+    /** What the sign says, from the top: SPEED, LIMIT and the number in mph, the number alone in km/h. */
+    val lines: List<SignLine>
+        get() = when (unit) {
+            SpeedUnit.MPH -> usLines()
+            SpeedUnit.KMH -> listOf(discLine())
+        }
+
+    /** The number's text size. */
+    val textSize: Float get() = lines.last().textSize
+
+    /**
+     * The words fill the width between the border's sides, and the number what is left under
+     * them, or the width when its digits reach that first. The same gap goes above, between
+     * and below the lines. Widths are by the generous [DashboardLayout.EM_PER_CHARACTER].
+     */
+    private fun usLines(): List<SignLine> {
+        val width = inner.width - 2f * border
+        val gap = inner.height / 14f
+        val wordSize = width / ems(WORDS.first())
+        val wordHeight = DIGIT_HEIGHT * wordSize
+        val words = WORDS.mapIndexed { i, word -> SignLine(word, wordSize, inner.y + (i + 1) * (gap + wordHeight)) }
+
+        val roomTop = words.last().baseline + gap
+        val room = inner.bottom - gap - roomTop
+        val number = limit.toString()
+        val numberSize = minOf(width / ems(number), room / DIGIT_HEIGHT)
+        return words + SignLine(number, numberSize, roomTop + (room + DIGIT_HEIGHT * numberSize) / 2)
+    }
+
+    /** As large as fits inside the ring by the diagonal of the digits, whose corners reach it first. */
+    private fun discLine(): SignLine {
+        val number = limit.toString()
+        val size = minOf(inner.width / hypot(ems(number), DIGIT_HEIGHT), box.height * 0.55f)
+        return SignLine(number, size, box.y + (box.height + DIGIT_HEIGHT * size) / 2f)
+    }
+
+    private fun ems(text: String): Float = DashboardLayout.EM_PER_CHARACTER * text.length
+
     companion object {
-        /** A digit's height, in ems. */
+        /** The height of a digit, and of a capital, in ems. */
         const val DIGIT_HEIGHT = 0.72f
+
+        /** The US sign's words, a line each and the same length, so one size fills the width with both. */
+        private val WORDS = listOf("SPEED", "LIMIT")
 
         /**
          * The badge in the map pane's top-right corner with its top edge at [top], which is
          * under the turn card while one is drawn. Half as tall again as a map bubble: larger
-         * than a control, because it is read and not pressed, and still clear of the zoom
-         * bubbles under the divided card at 726x480.
+         * than a control, because it is read and not pressed.
          */
         fun of(layout: DashboardLayout, limit: Int, unit: SpeedUnit, top: Int): SpeedLimitSign {
             val height = layout.bubbleSize * 3 / 2

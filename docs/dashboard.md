@@ -179,13 +179,14 @@ middle of the header stays empty; the turn moved to the turn card.
   phone's route line.
 - **Speed.** Setting *Speed unit*, mph (default) or km/h. A missing speed is drawn as
   `— mph`, so it reads as "no reading" rather than a failed drawing.
-- **Over the limit.** While the map pane shows a speed limit, the speed and its unit turn the
-  palette's `warning` colour when the speed is over it by more than the setting *Over-limit
-  margin* (`SpeedLimitMargin`): 0, 5 or 10 in the speed unit, or 5%, 10% (default) or 15% of
-  the limit. The whole numbers on screen are compared: at 10%, 71 in a 65 is not tinted and
-  72 is. There is no smoothing, so the colour can switch back and forth right at the
-  threshold. With no limit on show or no speed reading there is no tint, and nothing in the
-  header ever moves or changes size for it.
+- **Over the limit.** While the road being driven on the route has a known speed limit and
+  *Show speed limit* is on, the speed and its unit turn the palette's `warning` colour when
+  the speed is over it by more than the setting *Over-limit margin* (`SpeedLimitMargin`): 0,
+  5 or 10 in the speed unit, or 5%, 10% (default) or 15% of the limit. The whole numbers on
+  screen are compared: at 10%, 71 in a 65 is not tinted and 72 is. There is no smoothing, so the colour can switch back and forth right at the
+  threshold. With no limit or no speed reading there is no tint, and nothing in the header
+  ever moves or changes size for it. The tint does not need the badge on the map: it goes on
+  while a faster-route offer hides the badge.
 - **Speed and bearing sources.** Each is taken independently:
   - **Speed:** the head unit's `car_speed`, else its `gps_speed`, each only at a validated
     scale; otherwise the phone's.
@@ -603,13 +604,18 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     following at the old zoom.
 - **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). While the vehicle is on a route, a
   badge in the pane's top-right corner shows the limit of the road being driven, under the
-  turn card or the divided card.
-  - **Shape** follows the *Speed unit*: a white rectangle with a black border in mph, a white
-    disc with a red ring in km/h. A sign keeps its own colours by day and by night.
+  turn card.
+  - **Shape** follows the *Speed unit*: in mph the US sign, a white plate with a thin black
+    border a margin inside its edge and SPEED, LIMIT and the number under each other in
+    black; in km/h a white disc with a red ring, holding the number alone. A sign keeps its
+    own colours by day and by night.
   - **Number:** as signed when the sign is in the driver's unit, else converted and rounded
     to the nearest whole one.
-  - **Size:** one and a half map bubbles tall, which at 726x480 still clears the zoom bubbles
-    under the taller, stacked offer card.
+  - **Size:** one and a half map bubbles tall, 55x66 px in mph at 726x480. The words are about
+    10 px tall there: they give the sign its look, and the number is what is read.
+  - **During a faster-route offer** there is no badge, in either unit and either offer layout.
+    Bubbles, pins and touches are then as if it had never been there, and it is back on the
+    frame after the offer goes. The header's tint goes on meanwhile.
   - **Not a control:** a touch on it is a touch on the map, and never on a place's marker
     hidden under it.
   - **Moving bubbles keep clear:** a "+N min" bubble or a voice pin that the map would put
