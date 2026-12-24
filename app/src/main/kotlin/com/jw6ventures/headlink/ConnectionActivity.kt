@@ -251,6 +251,7 @@ class ConnectionActivity : Activity() {
     private lateinit var osmAndMapsCard: OsmAndMapsCard
     private lateinit var speechModelRows: SpeechModelRows
     private lateinit var homeAssistantCard: HomeAssistantCard
+    private lateinit var dawarichCard: DawarichCard
     private lateinit var voiceInputCard: VoiceInputCard
     private lateinit var routeButton: Button
     private lateinit var clearRouteButton: Button
@@ -1655,6 +1656,7 @@ class ConnectionActivity : Activity() {
         renderWeather()
         osmAndMapsCard.render(AppSettings.load(this).speedUnit)
         homeAssistantCard.render()
+        dawarichCard.render()
         voiceInputCard.render()
         renderTabs()
     }
@@ -2933,6 +2935,7 @@ class ConnectionActivity : Activity() {
         osmAndMapsCard = OsmAndMapsCard(this, ui) { chooseMapsFolder() }
         speechModelRows = SpeechModelRows(this, ui) { chooseSpeechModel() }
         homeAssistantCard = HomeAssistantCard(this, ui)
+        dawarichCard = DawarichCard(this, ui)
         voiceInputCard = VoiceInputCard(
             this, ui,
             model = speechModelRows,
@@ -3220,6 +3223,8 @@ class ConnectionActivity : Activity() {
             ),
             // Settings → Home Assistant: the dashboard's one Home Assistant button.
             homeAssistantCard.view,
+            // Settings → Dawarich: the drive's position, sent to the operator's own server.
+            dawarichCard.view,
             // Voice input (spec §2.1 as amended 11 November 2026): the switch and the car microphone test.
             voiceInputCard.view,
             // P8.1: applies to notification reading and, from P8.2, turn prompts.

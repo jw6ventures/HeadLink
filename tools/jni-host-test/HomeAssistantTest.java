@@ -22,14 +22,14 @@ import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DayNightMode;
 import com.jw6ventures.headlink.HomeAssistantButton;
 import com.jw6ventures.headlink.HomeAssistantClient;
-import com.jw6ventures.headlink.HomeAssistantHttp;
-import com.jw6ventures.headlink.HomeAssistantReply;
 import com.jw6ventures.headlink.HomeAssistantResult;
 import com.jw6ventures.headlink.HomeAssistantSettings;
 import com.jw6ventures.headlink.HomeAssistantState;
 import com.jw6ventures.headlink.MapOrientation;
 import com.jw6ventures.headlink.MarkerColour;
 import com.jw6ventures.headlink.PhoneSnapshot;
+import com.jw6ventures.headlink.ServerHttp;
+import com.jw6ventures.headlink.ServerReply;
 import com.jw6ventures.headlink.SpeedUnit;
 
 public final class HomeAssistantTest {
@@ -56,10 +56,10 @@ public final class HomeAssistantTest {
 
     /** A stand-in server: records every request and answers from [answer]. */
     private interface Answer {
-        HomeAssistantReply answer(String method, String url);
+        ServerReply answer(String method, String url);
     }
 
-    private static final class Recorder implements HomeAssistantHttp {
+    private static final class Recorder implements ServerHttp {
         final List<Sent> sent = new ArrayList<>();
         final Answer answer;
 
@@ -68,7 +68,7 @@ public final class HomeAssistantTest {
         }
 
         @Override
-        public HomeAssistantReply send(String method, String url, Map<String, String> headers, byte[] body) {
+        public ServerReply send(String method, String url, Map<String, String> headers, byte[] body) {
             sent.add(new Sent(method, url, new HashMap<>(headers), body));
             return answer.answer(method, url);
         }
@@ -144,7 +144,7 @@ public final class HomeAssistantTest {
     }
 
     private static void nothingSentUnlessSetUp() {
-        Recorder r = new Recorder((m, u) -> new HomeAssistantReply(200, "[]"));
+        Recorder r = new Recorder((m, u) -> new ServerReply(200, "[]"));
         HomeAssistantSettings off = settings(false, "https://ha.example.com", TOKEN, "cover.open_cover", "cover.garage_door");
         HomeAssistantResult result = new HomeAssistantClient(() -> off, r).press();
         check(!result.getOk() && r.sent.isEmpty(), "off: a press sends nothing");
@@ -154,7 +154,7 @@ public final class HomeAssistantTest {
     }
 
     private static void aPress() {
-        Recorder r = new Recorder((m, u) -> new HomeAssistantReply(200, "[]"));
+        Recorder r = new Recorder((m, u) -> new ServerReply(200, "[]"));
         HomeAssistantResult result = new HomeAssistantClient(HomeAssistantTest::garage, r).press();
         check(result.getOk() && result.getMessage().equals("Called cover.open_cover on cover.garage_door"), "a press works: " + result.getMessage());
         check(r.sent.size() == 1, "exactly one request");
@@ -182,14 +182,14 @@ public final class HomeAssistantTest {
     }
 
     private static HomeAssistantResult press(int status, String body) {
-        return new HomeAssistantClient(HomeAssistantTest::garage, (m, u, h, b) -> new HomeAssistantReply(status, body)).press();
+        return new HomeAssistantClient(HomeAssistantTest::garage, (m, u, h, b) -> new ServerReply(status, body)).press();
     }
 
     private static Recorder server(int states) {
         return new Recorder((m, u) -> {
-            if (u.endsWith("/api/")) return new HomeAssistantReply(200, "{\"message\":\"API running.\"}");
-            if (u.endsWith("/api/services")) return new HomeAssistantReply(200, SERVICES);
-            return new HomeAssistantReply(states, "{}");
+            if (u.endsWith("/api/")) return new ServerReply(200, "{\"message\":\"API running.\"}");
+            if (u.endsWith("/api/services")) return new ServerReply(200, SERVICES);
+            return new ServerReply(states, "{}");
         });
     }
 
@@ -217,7 +217,7 @@ public final class HomeAssistantTest {
             "an unknown service, with the nearest: " + missing.getMessage());
         HomeAssistantResult gone = new HomeAssistantClient(HomeAssistantTest::garage, server(404)).check();
         check(!gone.getOk() && gone.getMessage().equals("Home Assistant has no entity cover.garage_door"), "an unknown target");
-        HomeAssistantResult refused = new HomeAssistantClient(HomeAssistantTest::garage, (m, u, h, b) -> new HomeAssistantReply(401, "")).check();
+        HomeAssistantResult refused = new HomeAssistantClient(HomeAssistantTest::garage, (m, u, h, b) -> new ServerReply(401, "")).check();
         check(!refused.getOk() && refused.getMessage().contains("refused the token"), "a refused token");
     }
 
