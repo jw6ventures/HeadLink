@@ -40,8 +40,10 @@ data class NotificationFacts @JvmOverloads constructor(
     val postedMillis: Long,
     /** `FLAG_ONLY_ALERT_ONCE`: an update to it makes no sound, vibration or heads-up. */
     val onlyAlertOnce: Boolean = false,
-    /** A group's child whose alert is left to the summary (`GROUP_ALERT_SUMMARY`): it never alerts itself. */
+    /** The other side of its group alerts for it (`getGroupAlertBehavior()`): it never sounds itself. */
     val mutedByGroup: Boolean = false,
+    /** Identifies its group among every app's, or null in none. Compared, never drawn or reported. */
+    val group: String? = null,
 )
 
 /** Why a notification is or is not on the tile; each is counted in the report. */
@@ -131,12 +133,17 @@ object NotificationRules {
     }
 
     /**
-     * Whether an update described by [facts] makes the phone alert again. These are the
-     * platform's own conditions, read from the notification rather than from when it last
-     * sounded, so a message that arrives while the phone is silenced counts too.
+     * Whether an update described by [facts] makes the phone alert again by itself; one that
+     * its group's summary alerts for is [GroupAlerts]' to tell. These are the platform's own
+     * conditions, read from the notification rather than from when it last sounded, so a
+     * message that arrives while the phone is silenced counts too.
      */
     fun alertsAgain(facts: NotificationFacts): Boolean =
         facts.importance >= IMPORTANCE_DEFAULT && !facts.onlyAlertOnce && !facts.mutedByGroup
+
+    /** Whether an update would alert but for leaving that to its group's summary. */
+    fun leavesAlertToSummary(facts: NotificationFacts): Boolean =
+        facts.importance >= IMPORTANCE_DEFAULT && !facts.onlyAlertOnce && facts.mutedByGroup && !facts.groupSummary
 
     /**
      * The row for [facts], or null when there is nothing to draw.
@@ -206,6 +213,9 @@ object NotificationFeed {
     fun interface Source {
         /** Asynchronous. Answers through [replaceAll] on the listener's thread. */
         fun requestActive()
+
+        /** Asynchronous. Reads the one notification with [key] again, as if just posted. */
+        fun requestOne(key: String) = requestActive()
     }
 
     private val lock = Any()
@@ -219,6 +229,9 @@ object NotificationFeed {
     /** Keys of the notifications dismissed on the dashboard, and nothing else about them. */
     private val dismissed = HashSet<String>()
     private var dismissedReturned = 0L
+
+    /** Kept only while something is dismissed: what a group's summary alerted for. */
+    private val groupAlerts = GroupAlerts()
 
     /** When the pause began, wall clock, until the first re-read after it; null otherwise. */
     private var pausedSince: Long? = null
@@ -240,7 +253,6 @@ object NotificationFeed {
     var enabled: Boolean = false
         set(value) {
             val was = active
-            if (value && !field) synchronized(lock) { dismissedReturned = 0 }
             field = value
             if (!value) forget(paused = false)
             changed(was)
@@ -330,6 +342,7 @@ object NotificationFeed {
             rows.removeAll { it.key == key }.also {
                 if (it) {
                     dismissed.add(key)
+                    groupAlerts.forget(key)
                     replies.remove(key)
                 }
             }
@@ -372,6 +385,7 @@ object NotificationFeed {
         if (!active) return null
         val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
         val change: Boolean
+        var returned = emptyList<String>()
         synchronized(lock) {
             verdicts[verdict.ordinal]++
             if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.EXCLUDED) {
@@ -380,12 +394,19 @@ object NotificationFeed {
             // An update that no longer passes (it became ongoing, say) takes its row away.
             val hadRow = rows.removeAll { it.key == facts.key }
             if (verdict == NotificationVerdict.SHOWN && NotificationRules.alertsAgain(facts)) comeBack(facts.key)
+            if (dismissed.isEmpty()) {
+                groupAlerts.clear()
+            } else if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.GROUP_SUMMARY) {
+                returned = groupAlerts.posted(facts).filter(::comeBack)
+            }
             val shown = verdict == NotificationVerdict.SHOWN && facts.key !in dismissed
             val row = if (shown) NotificationRules.row(facts) else null
             if (row != null) insert(row)
             change = hadRow || row != null
         }
         if (change) notifyListeners()
+        // A summary posted after its conversation: only the key was kept, so its row is read anew.
+        returned.filter { it != facts.key }.forEach { source?.requestOne(it) }
         return verdict
     }
 
@@ -405,7 +426,8 @@ object NotificationFeed {
      *
      * A dismissed one stays hidden, since being read again is not an alert, unless it was
      * posted again, alerting, during the pause this re-read ends: nothing was read then, so
-     * this is the first sight of that update.
+     * this is the first sight of that update. Only each one's last post can be seen, so an
+     * alert that a silent post followed during the pause is missed.
      */
     fun replaceAll(all: List<NotificationFacts>) {
         if (!active) return
@@ -415,6 +437,7 @@ object NotificationFeed {
             dismissed.retainAll(all.mapTo(HashSet()) { it.key })
             val since = pausedSince
             pausedSince = null
+            val alerted = if (since == null) emptySet() else alertedSince(since, all)
             for (facts in all) {
                 val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
                 verdicts[verdict.ordinal]++
@@ -422,7 +445,7 @@ object NotificationFeed {
                     posters.add(facts.packageName)
                 }
                 if (verdict != NotificationVerdict.SHOWN) continue
-                if (since != null && facts.postedMillis >= since && NotificationRules.alertsAgain(facts)) comeBack(facts.key)
+                if (facts.key in alerted) comeBack(facts.key)
                 if (facts.key !in dismissed) NotificationRules.row(facts)?.let(::insert)
             }
         }
@@ -437,6 +460,9 @@ object NotificationFeed {
         source.requestActive()
     }
 
+    /** A projection starts: the count of dismissed ones that came back is this session's. */
+    fun beginSession() = synchronized(lock) { dismissedReturned = 0 }
+
     /** Drops everything: rows, posters and counters. For tests and a fresh session. */
     fun clear() {
         synchronized(lock) {
@@ -444,6 +470,7 @@ object NotificationFeed {
             replies.clear()
             posters.clear()
             dismissed.clear()
+            groupAlerts.clear()
             dismissedReturned = 0
             pausedSince = null
             verdicts.fill(0)
@@ -472,9 +499,15 @@ object NotificationFeed {
         while (rows.size > MAX) rows.removeAt(rows.size - 1)
     }
 
-    /** An alerting update: [key] is no longer dismissed. Called under [lock]. */
-    private fun comeBack(key: String) {
-        if (dismissed.remove(key)) dismissedReturned++
+    /** An alerting update: [key] is no longer dismissed. Returns whether it was. Called under [lock]. */
+    private fun comeBack(key: String): Boolean = dismissed.remove(key).also { if (it) dismissedReturned++ }
+
+    /** The keys of those in [all] posted since [since] that alerted, themselves or by their summary. */
+    private fun alertedSince(since: Long, all: List<NotificationFacts>): Set<String> {
+        val recent = all.filter { it.postedMillis >= since }
+        val groups = GroupAlerts()
+        return recent.flatMapTo(HashSet()) { groups.posted(it) } +
+            recent.filter(NotificationRules::alertsAgain).map { it.key }
     }
 
     /** Drops what is held; a pause keeps the apps seen and what was dismissed. */
@@ -486,6 +519,7 @@ object NotificationFeed {
             if (!paused) {
                 posters.clear()
                 dismissed.clear()
+                groupAlerts.clear()
             }
             any
         }

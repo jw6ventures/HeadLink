@@ -618,17 +618,28 @@ object DashboardDrawing {
                 canvas.drawText(line.substring(dimmed.length), x, y, paint)
             }
         }
+        // One size for all, the longest label's, nearly the button's full width: sized one by
+        // one, "Dismiss" was too small to read at a glance on an 800x480 screen.
+        val button = layout.callRowButton(0, card.actions.size)
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textSize = minOf(button.width, button.height) * 0.26f
+        val widest = card.actions.maxOf { paint.measureText(cardLabel(it)) }
+        val labelSize = paint.textSize * minOf(1f, button.width * 0.94f / widest)
+        paint.typeface = typeface
         card.actions.forEachIndexed { index, action ->
-            val (label, fill, ink) = when (action) {
-                FlexRules.CARD_REPLY -> Triple("Reply", palette.accent, palette.onAction)
-                FlexRules.CARD_DISMISS -> Triple("Dismiss", palette.button, palette.text)
-                else -> Triple("Back", palette.button, palette.text)
-            }
+            val reply = action == FlexRules.CARD_REPLY
             drawCallButton(
-                canvas, paint, layout, layout.callRowButton(index, card.actions.size), label, fill, ink,
-                card.pressed == action, palette,
+                canvas, paint, layout, layout.callRowButton(index, card.actions.size), cardLabel(action),
+                if (reply) palette.accent else palette.button, if (reply) palette.onAction else palette.text,
+                card.pressed == action, palette, labelSize = labelSize,
             )
         }
+    }
+
+    private fun cardLabel(action: String): String = when (action) {
+        FlexRules.CARD_REPLY -> "Reply"
+        FlexRules.CARD_DISMISS -> "Dismiss"
+        else -> "Back"
     }
 
     /**
@@ -698,6 +709,8 @@ object DashboardDrawing {
         pressed: Boolean,
         palette: DashboardPalette,
         textScale: Float = 0.26f,
+        /** The label's size, already known to fit; null to size it to this button alone. */
+        labelSize: Float? = null,
     ) {
         paint.style = Paint.Style.FILL
         paint.color = fill
@@ -715,8 +728,8 @@ object DashboardDrawing {
         val typeface = paint.typeface
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = ink
-        paint.textSize = minOf(box.height, box.width) * textScale
-        val room = box.width - layout.margin.toFloat()
+        paint.textSize = labelSize ?: (minOf(box.height, box.width) * textScale)
+        val room = box.width - if (labelSize == null) layout.margin.toFloat() else 0f
         val width = paint.measureText(label)
         if (width > room) paint.textSize = paint.textSize * room / width * 0.95f
         paint.textAlign = Paint.Align.CENTER

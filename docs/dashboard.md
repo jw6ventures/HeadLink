@@ -442,15 +442,24 @@ not how long it stays.
 
 **A dismissed notification** stays hidden for the session, through a pause and any re-read
 of the shade, and "reply" by voice does not find it. It comes back as a new row when an
-update makes the phone alert again: default importance or higher, without
-`FLAG_ONLY_ALERT_ONCE`, and not a group child that leaves its alert to the summary
-(`GROUP_ALERT_SUMMARY`). `NotificationRules.alertsAgain` reads that from the notification
+update makes the phone alert again: default importance or higher, and without
+`FLAG_ONLY_ALERT_ONCE`. `NotificationRules.alertsAgain` reads that from the notification
 itself and not from when it last sounded, so a message that arrives while the phone is on
-Do Not Disturb brings it back too. A messenger that alerts only through its group's summary
-does not bring its dismissed conversation back. The dismissed list is keys only, in memory,
-and is forgotten when the session ends or notifications are turned off; one removed on the
-phone is dropped from it. *Notifications on the dashboard* itself is read when a projection
-starts, so turning it off on the phone during a drive takes effect at the next one.
+Do Not Disturb brings it back too. A messenger may leave a conversation's alert to its
+group's summary (`GROUP_ALERT_SUMMARY`; Telegram does once two chats are waiting). That one
+comes back when the summary is posted, alerting, within 5 s of the update, whichever came
+first (`GroupAlerts.kt`). Its siblings, posted again to alert only once, stay hidden, and so
+does an update with no alerting summary, which is how AndroidX marks a silent one.
+
+During a pause nothing is read, so the re-read after it applies the same rule to each
+notification's last post alone. If a messenger alerted for a dismissed chat and then posted
+it again silently within that pause, as Telegram does when another chat gets a message, that
+chat stays hidden.
+
+The dismissed list is keys only, in memory, and is forgotten when the session ends or
+notifications are turned off; one removed on the phone is dropped from it. *Notifications on
+the dashboard* is checked every second of the projection: turned off on the phone, it closes
+the card and empties the list at once.
 
 The report counts cards opened (`dashboard_notification_cards`), closed by the timeout and by
 Back, dismissals, replies started from a card, and dismissed notifications that came back

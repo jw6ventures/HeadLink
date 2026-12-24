@@ -17,7 +17,8 @@ import android.util.Log;
  * alerts; CANCEL with "tag" takes it away again, which is how the lab removes one "on the
  * phone". With the boolean "silent" an update alerts nobody (setOnlyAlertOnce), and with
  * "reply" the notification carries a messenger's inline reply action, whose use is logged by
- * length alone. `cmd notification post` would do the first, but on this image its notifications
+ * length alone. With "group" it is a conversation of that group whose alert is left to the
+ * group's summary, as Telegram posts one, and with "summary" too it is that summary. `cmd notification post` would do the first, but on this image its notifications
  * never reached the shade.
  */
 public final class MessageReceiver extends BroadcastReceiver {
@@ -41,6 +42,12 @@ public final class MessageReceiver extends BroadcastReceiver {
                     .setContentText(intent.getStringExtra("text"))
                     .setCategory(Notification.CATEGORY_MESSAGE)
                     .setOnlyAlertOnce(intent.getBooleanExtra("silent", false));
+            String group = intent.getStringExtra("group");
+            if (group != null) {
+                message.setGroup(group)
+                        .setGroupSummary(intent.getBooleanExtra("summary", false))
+                        .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+            }
             if (intent.getBooleanExtra("reply", false)) message.addAction(replyAction(context, tag));
             manager.notify(tag, 1, message.build());
             Log.i(PlayerService.TAG, "message posted");

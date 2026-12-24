@@ -2744,6 +2744,16 @@ int main(int argc, char** argv)
         {"timeout", noPress, false, 0.05, 1.0, 45000, 1000, nullptr, nullptr},
         {"open-for-reply", pane.secondNotificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 2000, nullptr, "/out/card-go-reply"},
         {"reply", pane.callRow[2], false, 0.05, 1.0, TAP_DEADLINE_MS, 1500, "card-reply-voice", nullptr},
+        // Two conversations of one group, both dismissed. The lab updates one with no summary,
+        // which must show nothing, then with an alerting one: only then a row again.
+        {"open-grouped", pane.notificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, nullptr, "/out/card-go-grouped"},
+        {"dismiss-grouped", pane.cardOfTwo[1], false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, nullptr, nullptr},
+        {"open-grouped-second", pane.notificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, nullptr, nullptr},
+        {"dismiss-grouped-second", pane.cardOfTwo[1], false, 0.05, 1.0, TAP_DEADLINE_MS, 1000, nullptr, nullptr},
+        {"grouped-returned", noPress, false, 0.03, 1.0, 90000, 1000, "card-grouped-returned", nullptr},
+        // Notifications turned off on the phone with a card open: gone, well before its timeout.
+        {"open-to-turn-off", pane.notificationRow, false, 0.05, 1.0, TAP_DEADLINE_MS, 2000, nullptr, "/out/card-go-off"},
+        {"turned-off", noPress, false, 0.05, 1.0, 25000, 1000, "card-turned-off", nullptr},
         {"done", noPress, false, 0.0, 1.0, 0, 0, nullptr, "/out/card-go-done"},
     };
     const qint64 CARD_GO_MS = 300000;

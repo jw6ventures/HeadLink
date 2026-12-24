@@ -9,7 +9,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import kotlin.Unit;
+import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.DashNotification;
+import com.jw6ventures.headlink.Dashboard;
+import com.jw6ventures.headlink.DashboardLayout;
+import com.jw6ventures.headlink.FlexSource;
+import com.jw6ventures.headlink.GroupAlerts;
 import com.jw6ventures.headlink.NotificationFacts;
 import com.jw6ventures.headlink.NotificationFeed;
 import com.jw6ventures.headlink.NotificationRules;
@@ -35,6 +40,9 @@ public final class NotificationFeedTest {
         dismissedStaysHiddenUntilItAlerts();
         dismissedIsForgotten();
         anAlertDuringAPauseBringsItBack();
+        itsGroupsSummaryAlertsForAConversation();
+        aSummarysAlertDuringAPauseCounts();
+        turningNotificationsOffClosesTheCard();
         theReportHoldsNoContent();
         System.out.println("jni-host-test: ok " + passed + " notification feed checks");
     }
@@ -229,7 +237,7 @@ public final class NotificationFeedTest {
         check(RULES.alertsAgain(with(base, 3, false, false, "msg", null, false)), "from default importance up");
         check(!RULES.alertsAgain(with(base, 2, false, false, "msg", null, false)), "not one the phone shows silently");
         check(!RULES.alertsAgain(muted(base, true, false)), "nor one posted to alert only once");
-        check(!RULES.alertsAgain(muted(base, false, true)), "nor a group's child whose summary alerts for it");
+        check(!RULES.alertsAgain(muted(base, false, true)), "nor, by itself, a group's child whose summary alerts for it");
     }
 
     private static void dismissedStaysHiddenUntilItAlerts() {
@@ -321,6 +329,123 @@ public final class NotificationFeedTest {
         FEED.dismiss("b");
         FEED.replaceAll(shade);
         check(keys().isEmpty(), "only the pause's own re-read looks at when it was posted");
+        FEED.setEnabled(false);
+    }
+
+    /** A conversation in a group whose summary alerts for it, as Telegram posts one with two chats waiting. */
+    private static NotificationFacts child(String key, long posted, boolean onlyAlertOnce) {
+        return inGroup(facts(key, "com.chat", posted), onlyAlertOnce, true, "g");
+    }
+
+    private static NotificationFacts summary(String group, long posted, boolean onlyAlertOnce) {
+        NotificationFacts f = with(facts("summary-" + group, "com.chat", posted), 4, false, true, "msg", null, false);
+        return inGroup(f, onlyAlertOnce, false, group);
+    }
+
+    private static NotificationFacts inGroup(NotificationFacts f, boolean onlyAlertOnce, boolean mutedByGroup, String group) {
+        return new NotificationFacts(f.getKey(), f.getPackageName(), f.getAppLabel(), f.getImportance(), f.getOngoing(),
+                f.getGroupSummary(), f.getCategory(), f.getTemplate(), f.getHasMediaSession(), f.getTitle(), f.getText(),
+                f.getSender(), f.getMessageText(), f.getPostedMillis(), onlyAlertOnce, mutedByGroup, group);
+    }
+
+    /** Two conversations of one group, both dismissed. */
+    private static void twoChatsDismissed(long posted) {
+        FEED.clear();
+        FEED.setEnabled(true);
+        for (String key : new String[] {"a", "b"}) FEED.posted(child(key, posted, false));
+        for (String key : new String[] {"a", "b"}) FEED.dismiss(key);
+        check(keys().isEmpty(), "both dismissed");
+    }
+
+    private static void itsGroupsSummaryAlertsForAConversation() {
+        long apart = GroupAlerts.TOGETHER_MS + 1;
+        twoChatsDismissed(100);
+        FEED.posted(child("a", 100_000, false));
+        check(keys().isEmpty(), "a silent child, no summary with it, stays hidden");
+        FEED.posted(summary("other", 100_001, false));
+        check(keys().isEmpty(), "so it does when another group's summary alerts");
+        FEED.posted(summary("g", 100_002, true));
+        check(keys().isEmpty(), "or its own is posted again without alerting");
+        FEED.posted(inGroup(summary("g", 100_003, false), false, true, "g"));
+        check(keys().isEmpty(), "or its own leaves the alert to its children");
+        FEED.posted(summary("g", 100_000 + apart, false));
+        check(keys().isEmpty(), "or alerts for something later");
+
+        // A message to a: the summary alerts, then every chat is posted again, b's only to alert once.
+        FEED.posted(summary("g", 200_000, false));
+        FEED.posted(child("b", 200_010, true));
+        FEED.posted(child("a", 200_020, false));
+        check(keys().equals(List.of("a")), "the chat the summary alerted for comes back, and its sibling does not: " + keys());
+        check(FEED.report().contains("notifications_dismissed_returned=1\n"), "counted once");
+
+        // The other order: the row is read again by its key, all that was kept of it.
+        List<String> asked = new ArrayList<>();
+        FEED.setSource(new NotificationFeed.Source() {
+            @Override public void requestActive() { asked.add("all"); }
+            @Override public void requestOne(String key) { asked.add(key); }
+        });
+        FEED.posted(child("b", 300_000, false));
+        check(keys().equals(List.of("a")) && asked.isEmpty(), "posted before its summary, it waits for it");
+        FEED.posted(summary("g", 300_010, false));
+        check(asked.equals(List.of("b")), "the summary's alert asks for that one alone: " + asked);
+        FEED.posted(child("b", 300_000, false));
+        check(keys().equals(List.of("b", "a")), "and it is back");
+        FEED.setSource(null);
+
+        // Posted, then dismissed at once: the summary's next alert is not for what was dismissed.
+        FEED.posted(summary("g", 400_000, false));
+        FEED.dismiss("a");
+        FEED.posted(child("b", 500_000, false));
+        FEED.dismiss("b");
+        FEED.posted(summary("g", 500_010, false));
+        check(keys().isEmpty(), "an update from before it was dismissed does not bring it back: " + keys());
+        FEED.setEnabled(false);
+    }
+
+    private static void aSummarysAlertDuringAPauseCounts() {
+        long before = System.currentTimeMillis() - 60_000;
+        long after = System.currentTimeMillis() + 60_000;
+        twoChatsDismissed(before);
+        FEED.setPaused(true);
+        FEED.setPaused(false);
+        FEED.replaceAll(List.of(child("a", after + 20, false), child("b", after + 10, true), summary("g", after, false)));
+        check(keys().equals(List.of("a")), "in whatever order the shade lists them: " + keys());
+
+        twoChatsDismissed(before);
+        FEED.setPaused(true);
+        FEED.setPaused(false);
+        FEED.replaceAll(List.of(child("a", after, false), summary("g", before, false)));
+        check(keys().isEmpty(), "a summary from before the pause alerted for nothing in it");
+        FEED.setEnabled(false);
+    }
+
+    private static void turningNotificationsOffClosesTheCard() {
+        FEED.clear();
+        DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
+        Dashboard d = new Dashboard(l, "t", java.time.ZoneId.of("UTC"));
+        kotlin.jvm.functions.Function1<List<DashNotification>, Unit> listener = rows -> {
+            d.notifications(rows);
+            return Unit.INSTANCE;
+        };
+        FEED.addListener(listener);
+        FEED.setEnabled(true);
+        FEED.posted(facts("a", "com.chat", 100));
+        FEED.posted(facts("b", "com.chat", 200));
+        FEED.dismiss("b");
+        d.nextFrame(1_000);
+        Box list = l.getNotificationsList();
+        int y = list.getY() + l.getNotificationRowHeight() / 2;
+        d.touch("down", list.getCenterX(), y, 1_000);
+        d.touch("up", list.getCenterX(), y, 1_000);
+        FEED.setEnabled(true);
+        check(d.nextFrame(1_100).getFlex() == FlexSource.NOTIFICATION_CARD, "checked again and still on, the card stays");
+        FEED.setEnabled(false);
+        check(d.nextFrame(1_200).getFlex() == FlexSource.EMPTY, "turned off, the card and the list go");
+        FEED.setEnabled(true);
+        FEED.replaceAll(List.of(facts("a", "com.chat", 100), facts("b", "com.chat", 200)));
+        check(d.nextFrame(1_300).getFlex() == FlexSource.NOTIFICATIONS && keys().equals(List.of("b", "a")),
+                "on again: the list, with nothing dismissed any more");
+        FEED.removeListener(listener);
         FEED.setEnabled(false);
     }
 

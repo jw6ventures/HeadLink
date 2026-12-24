@@ -852,6 +852,7 @@ class ProjectionService : Service() {
             NotificationFeed.paused = saved.notificationsPaused
             // Voice replies: the listener keeps a notification's reply action only while
             // the part is usable, and only for the projection.
+            NotificationFeed.beginSession()
             NotificationFeed.repliesWanted = VoiceAssistant.parts(this).reply == PartState.ON
             NotificationFeed.enabled = saved.notificationsOnDashboard
             // P8.1: the speech engine, bound for the length of the projection
@@ -870,6 +871,10 @@ class ProjectionService : Service() {
                     // Reply actions are kept or let go with the settings the same way.
                     val reply = VoiceAssistant.replyConditions()
                     NotificationFeed.repliesWanted = reply.replyPart == PartState.ON
+                    // Turned off on the phone mid-drive, nothing more is read or shown. After
+                    // repliesWanted, so turning both on reads the shade once.
+                    NotificationFeed.enabled =
+                        AppSettings.load(this@ProjectionService).notificationsOnDashboard
                     session.pipeline?.replyConditions(reply)
                     main.postDelayed(this, SPEECH_CHECK_MS)
                 }
