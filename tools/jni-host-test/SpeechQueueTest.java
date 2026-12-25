@@ -28,6 +28,7 @@ public final class SpeechQueueTest {
         theGateComesFirst();
         aSecondTapStops();
         theNewestTapWins();
+        dismissingStopsItsOwnReadOnly();
         guidanceInterruptsAndIsNeverQueuedBehind();
         noPromptDuringACall();
         oneGrantForUtterancesCloseTogether();
@@ -168,6 +169,21 @@ public final class SpeechQueueTest {
         SpeechAction.Speak third = speak(queue.read("a", 3000, OK), "a third tap reads it again");
         queue.began(third, 3000);
         check("a".equals(queue.getReading()), "from the start");
+    }
+
+    private static void dismissingStopsItsOwnReadOnly() {
+        SpeechQueue queue = new SpeechQueue();
+        check(!queue.stopReading("a", 0), "nothing being read, nothing to stop");
+        SpeechAction.Speak a = speak(queue.read("a", 0, OK), "a");
+        queue.began(a, 0);
+        check(!queue.stopReading("b", 100) && "a".equals(queue.getReading()), "another notification's read goes on");
+        check(queue.stopReading("a", 200) && queue.getReading() == null, "its own stops, and the row goes out");
+        check(has(queue, "notifications_read_stopped=1") && has(queue, "notifications_read_stopped_by_tap=0")
+                && has(queue, "notifications_read_taps=1"), "stopped, and not as a tap on it: " + queue.report());
+        check(!queue.finished(a.getId(), SpeechEnd.STOPPED, 300), "the engine's onStop after it is not counted again");
+        SpeechAction.Speak prompt = speak(queue.guide("prepare", 1000, OK), "a turn prompt");
+        queue.began(prompt, 1000);
+        check(!queue.stopReading("a", 1100) && queue.getSpeaking() != null, "a prompt is never stopped by a dismissal");
     }
 
     private static void theNewestTapWins() {

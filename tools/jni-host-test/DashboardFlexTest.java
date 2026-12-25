@@ -26,6 +26,12 @@ import com.jw6ventures.headlink.Favorite;
 import com.jw6ventures.headlink.FlexRules;
 import com.jw6ventures.headlink.FlexSource;
 import com.jw6ventures.headlink.MapOrientation;
+import com.jw6ventures.headlink.NotificationCard;
+import com.jw6ventures.headlink.NotificationCardAction;
+import com.jw6ventures.headlink.NotificationCardView;
+import com.jw6ventures.headlink.PartState;
+import com.jw6ventures.headlink.Repliable;
+import com.jw6ventures.headlink.ReplyConditions;
 import com.jw6ventures.headlink.MarkerColour;
 import com.jw6ventures.headlink.MediaSessions;
 import com.jw6ventures.headlink.Player;
@@ -44,11 +50,22 @@ public final class DashboardFlexTest {
             theNotificationListSitsInTheFlexTile(layout);
             theCallButtonsFillTheTile(layout);
             theKeypadCoversTheOtherHalf(layout);
+            theNotificationCardFitsTheTile(layout);
+            theNotificationCardsButtonsWork(layout);
         }
         theTileShowsACallThenNotificationsThenNothing();
         theTouchListKeepsTheFavouritesRules();
         notificationRowsScrollAndReadAloud();
         aRowGoesWhenItGoesFromThePhone();
+        aTapOpensTheCardAndBackReturnsAtOnce();
+        aTapOnTheCardStopsItsRead();
+        theCardClosesThirtySecondsAfterItsReadOrTap();
+        theCardClosesWithItsNotificationThePauseAndACall();
+        anUpdateRefreshesTheCardAndKeepsItOpen();
+        replyIsDrawnOnlyWhileItWouldWork();
+        replyHandsOverTheOfferTheCardShows();
+        dismissTakesTheRowAndNamesItToTheService();
+        theCardIsCountedAndNeverQuoted();
         theRingingCardAnswersAndDeclines();
         theInCallRowMutesAndHangsUp();
         theNotificationRouteHasNoMuteOrKeypad();
@@ -266,6 +283,8 @@ public final class DashboardFlexTest {
         Dashboard.Snapshot s = d.nextFrame(NOON + 100);
         check(five.get(1).getKey().equals(s.getFlashNotification()) && s.getPressedNotification() == -1, "the row flashes");
         check(d.nextFrame(NOON + Dashboard.READ_FLASH_MS + 1).getFlashNotification() == null, "for a moment");
+        // The tap opened the row's card over the list; the rest is about the list.
+        press(d, l.callRowButton(0, 2), NOON);
 
         d.touch("down", x, second);
         d.touch("up", x, second - row);
@@ -319,6 +338,260 @@ public final class DashboardFlexTest {
         check(d.takeReadAloud() == null, "so its lift reads nothing: the row under it is another one now");
         d.notifications(new ArrayList<>());
         check(d.nextFrame(NOON).getFlex() == FlexSource.EMPTY, "the last gone, the tile is quiet");
+    }
+
+    // --- the notification card -------------------------------------------------------
+
+    private static final ReplyConditions REPLY_WORKS = new ReplyConditions(true, true, PartState.ON);
+
+    private static void theNotificationCardFitsTheTile(DashboardLayout l) {
+        String at = size(l) + ": ";
+        Box text = l.getNotificationCardText();
+        check(inside(text, l.getFlexTile()), at + "the words sit inside the tile");
+        // The drawing's sizes: a title of a quarter row, then lines of 0.18 rows, 1.2 apart.
+        double title = l.getNotificationRowHeight() * 0.25;
+        double line = l.getNotificationRowHeight() * 0.18 * 1.2;
+        check(text.getHeight() >= title + 2 * line, at + "room for who and two lines of text: " + text.getHeight());
+        for (int count = 2; count <= 3; count++) {
+            for (int i = 0; i < count; i++) {
+                Box b = l.callRowButton(i, count);
+                check(inside(b, l.getFlexTile()) && !overlaps(b, text), at + "button " + i + " of " + count + " is in the tile, clear of the words");
+                if (i > 0) check(b.getX() > l.callRowButton(i - 1, count).getRight(), at + "with a gap between two");
+            }
+        }
+    }
+
+    private static void theNotificationCardsButtonsWork(DashboardLayout l) {
+        String at = size(l) + ": ";
+        List<String> actions = FlexRules.INSTANCE.cardActions(true);
+        check(actions.equals(List.of("back", "dismiss", "reply")), "Back, Dismiss, then Reply");
+        for (int i = 0; i < 3; i++) {
+            Dashboard d = withCard(l, null);
+            Box b = l.callRowButton(i, 3);
+            d.touch("down", b.getCenterX(), b.getCenterY(), NOON);
+            check(actions.get(i).equals(d.nextFrame(NOON).getNotificationCard().getPressed()), at + actions.get(i) + " lights where it is drawn");
+            Box other = l.callRowButton((i + 1) % 3, 3);
+            d.touch("up", other.getCenterX(), other.getCenterY(), NOON);
+            check(cardOpen(d, NOON) && d.takeNotificationCardAction() == null, at + "a lift on another button does nothing");
+            check(d.nextFrame(NOON).getNotificationCard().getPressed() == null, at + "and the light goes out");
+            d.touch("down", b.getCenterX(), b.getCenterY(), NOON);
+            d.touch("cancel", b.getCenterX(), b.getCenterY(), NOON);
+            d.touch("up", b.getCenterX(), b.getCenterY(), NOON);
+            check(cardOpen(d, NOON), at + "nor does a cancelled press");
+            press(d, b, NOON);
+            check(!cardOpen(d, NOON), at + "press and release on it closes the card");
+            NotificationCardAction action = d.takeNotificationCardAction();
+            check(i == 0 ? action == null : i == 1 ? action instanceof NotificationCardAction.Dismiss
+                : action instanceof NotificationCardAction.Reply, at + "and asks for " + actions.get(i) + " alone: " + action);
+            check(d.takeNotificationCardAction() == null, at + "once");
+        }
+    }
+
+    private static void aTapOpensTheCardAndBackReturnsAtOnce() {
+        DashboardLayout l = big();
+        Dashboard d = withRows(l);
+        tapRow(d, l, 0);
+        Dashboard.Snapshot s = d.nextFrame(NOON);
+        check(s.getFlex() == FlexSource.NOTIFICATION_CARD && "notifications".equals(s.getFlexLabel()), "a tapped row opens its card");
+        check(s.getNotifications().isEmpty(), "in place of the list");
+        check(s.getNotificationCard().getItem().getKey().equals("key0"), "that row's");
+        check(s.getNotificationCard().getActions().equals(List.of("back", "dismiss")), "with Back and Dismiss");
+        check(d.takeReadAloud().getKey().equals("key0"), "and still asks for it to be read");
+        d.reading("key0", NOON);
+        // A row under the card is not a target.
+        tapRow(d, l, 1);
+        check(cardOpen(d, NOON) && d.nextFrame(NOON).getNotificationCard().getItem().getKey().equals("key0"), "the list under it takes no taps");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        d.takeReadAloud();
+        d.reading("key0", NOON);
+        press(d, l.callRowButton(0, 2), NOON + 500);
+        s = d.nextFrame(NOON + 500);
+        check(s.getFlex() == FlexSource.NOTIFICATIONS && s.getNotifications().size() == 3, "Back returns to the list, every row in it");
+        check(d.takeReadAloud() == null && d.takeNotificationCardAction() == null, "leaving the read alone");
+        check("key0".equals(d.nextFrame(NOON + 5_000).getFlashNotification()), "its row lit while it goes on");
+        tapRow(d, l, 1);
+        check(d.takeReadAloud().getKey().equals("key1"), "a second row can be tapped at once");
+        check(d.nextFrame(NOON).getNotificationCard().getItem().getKey().equals("key1"), "and opens its own card");
+    }
+
+    private static void aTapOnTheCardStopsItsRead() {
+        DashboardLayout l = big();
+        Dashboard d = withRows(l);
+        tapRow(d, l, 0);
+        d.takeReadAloud();
+        d.nextFrame(NOON);
+        press(d, l.getNotificationCardText(), NOON);
+        check(d.takeReadAloud() == null && cardOpen(d, NOON), "with nothing being read, a tap on the words does nothing");
+        d.reading("key0", NOON);
+        press(d, l.getNotificationCardText(), NOON);
+        DashNotification stop = d.takeReadAloud();
+        // Speaker.read of the one being read is a stop (SpeechQueueTest's second tap).
+        check(stop != null && stop.getKey().equals("key0"), "while it is read, it is the second tap that stops it");
+        check(cardOpen(d, NOON), "the card stays");
+        d.reading("key1", NOON);
+        press(d, l.getNotificationCardText(), NOON);
+        check(d.takeReadAloud() == null, "another notification's read is not this card's to stop");
+    }
+
+    private static void theCardClosesThirtySecondsAfterItsReadOrTap() {
+        long wait = NotificationCard.TIMEOUT_MS;
+        check(wait == 30_000, "thirty seconds");
+        DashboardLayout l = big();
+        Dashboard d = withRows(l);
+        tapRow(d, l, 0);
+        check(cardOpen(d, NOON + wait - 1), "nothing spoken: open until its time from the tap is up");
+        Dashboard.Snapshot s = d.nextFrame(NOON + wait);
+        check(s.getFlex() == FlexSource.NOTIFICATIONS && s.getNotificationCard() == null, "then the list is back");
+        check(d.report().contains("dashboard_notification_card_timeouts=1 "), "counted");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        d.reading("key0", NOON + 200);
+        check(cardOpen(d, NOON + 10 * wait), "never while its notification is being read");
+        d.reading(null, NOON + 10 * wait);
+        check(cardOpen(d, NOON + 11 * wait - 1), "the time runs from the read's end");
+        check(!cardOpen(d, NOON + 11 * wait), "however the read ended");
+
+        d = withRows(l);
+        d.reading("key1", NOON);
+        tapRow(d, l, 0);
+        d.reading("key0", NOON + 100);
+        d.reading("key1", NOON + 5_000);
+        check(cardOpen(d, NOON + 5_000 + wait - 1) && !cardOpen(d, NOON + 5_000 + wait), "a read replaced by another ended there");
+    }
+
+    private static void theCardClosesWithItsNotificationThePauseAndACall() {
+        DashboardLayout l = big();
+        List<DashNotification> three = rows(3);
+        Dashboard d = withRows(l);
+        tapRow(d, l, 0);
+        // Removed, excluded and no longer passing the filter all reach here as a list without it.
+        d.notifications(three.subList(1, 3));
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "its notification gone, the list is back");
+        d.notifications(three);
+        check(!cardOpen(d, NOON), "and one that returns does not reopen it");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        press(d, l.headerIcon(0), NOON);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.EMPTY, "the pause closes it");
+        press(d, l.headerIcon(0), NOON);
+        d.notifications(three);
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "un-paused, the list and not the card");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        d.notifications(new ArrayList<>());
+        check(d.nextFrame(NOON).getFlex() == FlexSource.EMPTY, "notifications off empties the tile, card and all");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        d.call(ringing(CallSource.TELECOM));
+        check(d.nextFrame(NOON).getFlex() == FlexSource.CALL, "a call takes the tile");
+        d.call(CallState.Companion.getNONE());
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "and after it the list, not the card");
+
+        d = withRows(l);
+        tapRow(d, l, 0);
+        d.call(ringing(CallSource.TELECOM));
+        d.call(CallState.Companion.getNONE());
+        check(!cardOpen(d, NOON), "not even after a call no frame saw");
+
+        d = withRows(l);
+        d.replyConditions(REPLY_WORKS);
+        tapRow(d, l, 0);
+        Box dismiss = l.callRowButton(1, 3);
+        d.touch("down", dismiss.getCenterX(), dismiss.getCenterY(), NOON);
+        d.call(ringing(CallSource.TELECOM));
+        d.touch("up", dismiss.getCenterX(), dismiss.getCenterY(), NOON);
+        check(d.takeNotificationCardAction() == null, "a press the call took from under the finger does nothing");
+    }
+
+    private static void anUpdateRefreshesTheCardAndKeepsItOpen() {
+        DashboardLayout l = big();
+        Dashboard d = withRows(l);
+        d.replyConditions(REPLY_WORKS);
+        tapRow(d, l, 0);
+        List<DashNotification> updated = new ArrayList<>(rows(3));
+        updated.set(0, new DashNotification("key0", "Appmarker", "Sendermarker 0", "Newer words", NOON + 1_000, "com.example.app", 8L));
+        d.notifications(updated);
+        NotificationCardView card = d.nextFrame(NOON + 1_000).getNotificationCard();
+        check(card != null && "Newer words".equals(card.getItem().getText()), "an update shows its new words on the open card");
+        check(card.getActions().contains("reply"), "and a Reply it now offers");
+        updated.set(0, rows(1).get(0));
+        d.notifications(updated);
+        check(!d.nextFrame(NOON + 1_000).getNotificationCard().getActions().contains("reply"), "or drops one it no longer does");
+        check(!cardOpen(d, NOON + NotificationCard.TIMEOUT_MS), "without a longer stay");
+    }
+
+    private static void replyIsDrawnOnlyWhileItWouldWork() {
+        DashNotification offered = offered(7L);
+        FlexRules rules = FlexRules.INSTANCE;
+        check(rules.canReply(REPLY_WORKS, offered), "everything on and an action held: Reply");
+        check(!rules.canReply(new ReplyConditions(false, true, PartState.ON), offered), "not with Voice input off");
+        check(!rules.canReply(new ReplyConditions(true, false, PartState.ON), offered), "nor without a speech model");
+        check(!rules.canReply(new ReplyConditions(true, true, PartState.OFF), offered), "nor with Reply to messages by voice off");
+        check(!rules.canReply(new ReplyConditions(true, true, PartState.NO_PERMISSION), offered),
+            "nor without notification access or Notifications on the dashboard");
+        check(!rules.canReply(REPLY_WORKS, offered(null)), "nor without a reply action of its own");
+        check(!rules.canReply(new ReplyConditions(), offered), "nor before the phone has said");
+
+        DashboardLayout l = big();
+        Dashboard d = withCard(l, null);
+        check(d.nextFrame(NOON).getNotificationCard().getActions().contains("reply"), "drawn when all hold");
+        d.replyConditions(new ReplyConditions(false, true, PartState.ON));
+        check(d.nextFrame(NOON).getNotificationCard().getActions().equals(List.of("back", "dismiss")), "gone when Voice input goes off under it");
+        press(d, l.callRowButton(2, 3), NOON);
+        NotificationCardAction action = d.takeNotificationCardAction();
+        check(!(action instanceof NotificationCardAction.Reply), "and where it was starts no reply");
+        d = withCard(l, null);
+        d.replyConditions(new ReplyConditions(false, true, PartState.ON));
+        d.replyConditions(REPLY_WORKS);
+        check(d.nextFrame(NOON).getNotificationCard().getActions().contains("reply"), "and back with it");
+    }
+
+    private static void replyHandsOverTheOfferTheCardShows() {
+        DashboardLayout l = big();
+        Dashboard d = withCard(l, null);
+        press(d, l.callRowButton(2, 3), NOON);
+        NotificationCardAction.Reply reply = (NotificationCardAction.Reply) d.takeNotificationCardAction();
+        check(reply.getTo().equals(new Repliable("key0", "Sendermarker 0", 7L)), "this notification, this offer of its action");
+        check(d.nextFrame(NOON).getFlex() == FlexSource.NOTIFICATIONS, "and the card has closed");
+        check(d.nextFrame(NOON).getNotifications().size() == 1, "its row kept");
+    }
+
+    private static void dismissTakesTheRowAndNamesItToTheService() {
+        DashboardLayout l = big();
+        Dashboard d = withRows(l);
+        tapRow(d, l, 1);
+        press(d, l.callRowButton(1, 2), NOON);
+        Dashboard.Snapshot s = d.nextFrame(NOON);
+        check(s.getFlex() == FlexSource.NOTIFICATIONS && s.getNotifications().size() == 2, "the row is gone with the card, on the very next frame");
+        check(s.getNotifications().stream().noneMatch(n -> n.getKey().equals("key1")), "that row");
+        check(((NotificationCardAction.Dismiss) d.takeNotificationCardAction()).getKey().equals("key1"), "and the service is told which");
+    }
+
+    private static void theCardIsCountedAndNeverQuoted() {
+        DashboardLayout l = big();
+        Dashboard d = withCard(l, null);
+        press(d, l.callRowButton(0, 3), NOON);
+        tapRow(d, l, 0);
+        press(d, l.callRowButton(2, 3), NOON);
+        String reply = String.valueOf(d.takeNotificationCardAction());
+        tapRow(d, l, 0);
+        NotificationCardView view = d.nextFrame(NOON).getNotificationCard();
+        press(d, l.callRowButton(1, 3), NOON);
+        String dismiss = String.valueOf(d.takeNotificationCardAction());
+        String report = d.report();
+        check(report.contains("dashboard_notification_cards=3 dashboard_notification_card_timeouts=0 "
+            + "dashboard_notification_card_backs=1 dashboard_notification_dismissals=1 dashboard_notification_card_replies=1\n"),
+            "each way out is counted: " + report);
+        for (String marker : new String[] {"Appmarker", "Sendermarker", "Bodymarker", "key0", "com.example"}) {
+            check(!report.contains(marker), "the report never holds " + marker);
+            check(!(view + reply + dismiss).contains(marker), "nor does a printed card or action");
+        }
     }
 
     // --- the call card ---------------------------------------------------------------
@@ -651,6 +924,48 @@ public final class DashboardFlexTest {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, paused, null);
         return new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "t", ZoneId.of("UTC"), SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
+    }
+
+    private static DashboardLayout big() { return new DashboardLayout(0, 0, 1920, 1080, true); }
+
+    /** Three rows, none with a reply action, on a dashboard that has been told nothing about replies. */
+    private static Dashboard withRows(DashboardLayout l) {
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        d.notifications(rows(3));
+        d.nextFrame(NOON);
+        return d;
+    }
+
+    /** The open card of one notification that can be replied to, everything it needs on; [reading] is being read. */
+    private static Dashboard withCard(DashboardLayout l, String reading) {
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        d.notifications(List.of(offered(7L)));
+        d.replyConditions(REPLY_WORKS);
+        d.nextFrame(NOON);
+        tapRow(d, l, 0);
+        d.takeReadAloud();
+        d.reading(reading, NOON);
+        return d;
+    }
+
+    private static DashNotification offered(Long revision) {
+        return new DashNotification("key0", "Appmarker", "Sendermarker 0", "Bodymarker text 0", NOON, "com.example.app", revision);
+    }
+
+    private static void tapRow(Dashboard d, DashboardLayout l, int row) {
+        Box list = l.getNotificationsList();
+        int y = list.getY() + row * l.getNotificationRowHeight() + l.getNotificationRowHeight() / 2;
+        d.touch("down", list.getCenterX(), y, NOON);
+        d.touch("up", list.getCenterX(), y, NOON);
+    }
+
+    private static void press(Dashboard d, Box b, long at) {
+        d.touch("down", b.getCenterX(), b.getCenterY(), at);
+        d.touch("up", b.getCenterX(), b.getCenterY(), at);
+    }
+
+    private static boolean cardOpen(Dashboard d, long at) {
+        return d.nextFrame(at).getFlex() == FlexSource.NOTIFICATION_CARD;
     }
 
     private static List<DashNotification> rows(int count) {

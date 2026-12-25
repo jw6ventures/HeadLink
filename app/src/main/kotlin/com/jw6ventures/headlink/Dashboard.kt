@@ -609,6 +609,16 @@ class DashboardLayout @JvmOverloads constructor(
     fun callActionBox(actions: List<String>, index: Int): Box =
         if (actions == FlexRules.RING_ACTIONS) ringButton(index) else callRowButton(index, actions.size)
 
+    /** Where the notification card's text goes: from under the label down to its buttons. */
+    val notificationCardText: Box = run {
+        val top = notificationsList.y
+        Box(notificationsList.x, top, notificationsList.width, maxOf(0, callRowButton(0, 1).y - margin - top))
+    }
+
+    /** The notification card's button at a point, of those [actions] it shows, or null: the call row's boxes. */
+    fun hitNotificationCardAction(px: Int, py: Int, actions: List<String>): String? =
+        actions.indices.firstOrNull { callRowButton(it, actions.size).contains(px, py) }?.let { actions[it] }
+
     /** The call action at a point, of those [actions] the card shows, or null. */
     fun hitCallAction(px: Int, py: Int, actions: List<String>): String? =
         actions.indices.firstOrNull { callActionBox(actions, it).contains(px, py) }?.let { actions[it] }
@@ -1782,6 +1792,8 @@ class Dashboard @JvmOverloads constructor(
         val notificationsScroll: Int = 0,
         /** The notification row a finger is resting on, or -1. */
         val pressedNotification: Int = -1,
+        /** The tapped notification's card, while the flex tile shows it. Its words are drawn, never logged. */
+        val notificationCard: NotificationCardView? = null,
         /** The key of the row just tapped to be read aloud, lit for a moment; or null. */
         val flashNotification: String? = null,
         /** The call the card draws, or [CallState.NONE]. [CallState.caller] is drawn, never logged. */
@@ -2048,6 +2060,11 @@ class Dashboard @JvmOverloads constructor(
     /** P8.1: the row being read aloud, lit for as long as [Speaker] says it is. */
     private var readingKey: String? = null
     private var notificationsShownMax = 0
+
+    /** The card a tapped row opens, and what its Reply needs on the phone. */
+    private val notificationCard = NotificationCard()
+    private var replyConditions = ReplyConditions()
+    private var notificationCardAction: NotificationCardAction? = null
 
     // P7.9: the call card and the keypad. Presses queue here for the service, in order,
     // because a keypad tap is a tone start then a tone stop.
@@ -2323,6 +2340,7 @@ class Dashboard @JvmOverloads constructor(
         pressedPoiRow = -1
         poiCardsShown++
         weatherOpen = false
+        yieldNotificationCard(nowMillis)
     }
 
     /** Closes the POI card, if one is open. */
@@ -2761,16 +2779,67 @@ class Dashboard @JvmOverloads constructor(
     fun notifications(list: List<DashNotification>) {
         notifications = list
         notificationList.replaced(layout.notificationsMaxScroll(list.size))
+        notificationCard.rows(list)
         if (flashKey != null && list.none { it.key == flashKey }) flashKey = null
     }
 
     /**
      * The notification being read aloud, or null (P8.1, docs/audio-and-speech.md): its row stays
-     * lit while it is read, after the tap's own flash. From [Speaker], through the service.
+     * lit while it is read, after the tap's own flash, and its card's time starts when the
+     * read ends. From [Speaker], through the service.
      */
     @Synchronized
-    fun reading(key: String?) {
+    @JvmOverloads
+    fun reading(key: String?, nowMillis: Long = System.currentTimeMillis()) {
         readingKey = key
+        notificationCard.reading(key, nowMillis)
+    }
+
+    /** What Reply on the notification card needs, as it is now; Reply is drawn only while it would work. */
+    @Synchronized
+    fun replyConditions(conditions: ReplyConditions) {
+        replyConditions = conditions
+    }
+
+    /** Dismiss or Reply pressed on the notification card since the last call, once, or null. */
+    @Synchronized
+    fun takeNotificationCardAction(): NotificationCardAction? =
+        notificationCardAction.also { notificationCardAction = null }
+
+    /** The buttons the notification card shows now. */
+    private fun notificationCardActions(): List<String> =
+        FlexRules.cardActions(notificationCard.item?.let { FlexRules.canReply(replyConditions, it) } == true)
+
+    /** What of the open notification card is at a point: a button, the rest of the tile, or null. */
+    private fun hitNotificationCard(px: Int, py: Int): String? = when {
+        flexSource() != FlexSource.NOTIFICATION_CARD || !layout.flexTile.contains(px, py) -> null
+        else -> layout.hitNotificationCardAction(px, py, notificationCardActions()) ?: NotificationCard.BODY
+    }
+
+    /** Something else took the tile: the notification card closes, and does not come back after it. */
+    private fun yieldNotificationCard(nowMillis: Long = lastNowMillis) {
+        if (notificationCard.isOpen && cardSource(nowMillis) != FlexSource.NOTIFICATION_CARD) notificationCard.close()
+    }
+
+    /**
+     * A finger lifted on the notification card. Back returns to the list and leaves a read
+     * going; Dismiss takes the row away at once and tells the service; Reply hands over the
+     * offer the card shows; elsewhere, a read of this notification stops.
+     */
+    private fun notificationCardUp(px: Int, py: Int) {
+        val shown = notificationCard.item ?: return
+        val beingRead = notificationCard.beingRead
+        when (notificationCard.up(hitNotificationCard(px, py))) {
+            FlexRules.CARD_DISMISS -> {
+                notificationCardAction = NotificationCardAction.Dismiss(shown.key)
+                notifications(notifications.filter { it.key != shown.key })
+            }
+            FlexRules.CARD_REPLY -> shown.replyRevision?.let {
+                notificationCardAction = NotificationCardAction.Reply(Repliable(shown.key, shown.title, it))
+            }
+            // The second tap Speaker.read already answers by stopping.
+            NotificationCard.BODY -> if (beingRead) readPick = shown
+        }
     }
 
     /**
@@ -2815,6 +2884,8 @@ class Dashboard @JvmOverloads constructor(
                 closePoiCard()
                 poiCardClosesCall++
             }
+            // Whether the call is on the pop-up or takes the tile.
+            notificationCard.close()
         }
         if (keypadOpen && !state.canDial) {
             keypadAutoCloses++
@@ -3086,6 +3157,7 @@ class Dashboard @JvmOverloads constructor(
                     if (notificationsShown() && layout.notificationsList.contains(px, py)) {
                         notificationList.down(py, layout.hitNotification(px, py, notificationList.scroll, notifications.size))
                     }
+                    notificationCard.down(hitNotificationCard(px, py))
                     // P10: the weather view and the alert are each one target, the whole tile.
                     val weatherTile = (flex == FlexSource.WEATHER || flex == FlexSource.WEATHER_ALERT) &&
                         layout.flexTile.contains(px, py)
@@ -3264,14 +3336,17 @@ class Dashboard @JvmOverloads constructor(
                 // Press and release on the same row, as with every other button.
                 val place = favoriteList.up(layout.hitFavorite(px, py, favoriteList.scroll, favorites.size))
                 if (place >= 0) favoritePick = favorites[place]
+                notificationCardUp(px, py)
                 val row = notificationList.up(layout.hitNotification(px, py, notificationList.scroll, notifications.size))
                 if (row >= 0) {
                     // P7.8: read aloud. The row flashes so the tap is seen to land; the
-                    // service hands it to Speaker.read (P8.1), and [reading] keeps it lit.
+                    // service hands it to Speaker.read (P8.1), and [reading] keeps it lit. Its
+                    // card opens whatever comes of the read.
                     val chosen = notifications[row]
                     readPick = chosen
                     flashKey = chosen.key
                     flashUntil = nowMillis + READ_FLASH_MS
+                    notificationCard.open(chosen, readingKey, nowMillis)
                 }
             }
             "cancel" -> {
@@ -3303,6 +3378,7 @@ class Dashboard @JvmOverloads constructor(
                 playerList.cancel()
                 favoriteList.cancel()
                 notificationList.cancel()
+                notificationCard.cancel()
             }
         }
         if (mapGesture) mapControl.touch(action, pointers, layout.map, nowMillis)
@@ -3359,6 +3435,9 @@ class Dashboard @JvmOverloads constructor(
                 voicePanel = voiceContent != null,
             ),
         )
+        // Its list has lost its place, to another card or the trip panel. Under a pane the driver
+        // expanded it only waits, for its own time.
+        if (next.expanded == null && !next.shows(TileView.NOTIFICATION_CARD)) notificationCard.close()
         if (next != layout.arrangement) {
             paneChanges++
             adopt(layout.arranged(next))
@@ -3395,6 +3474,7 @@ class Dashboard @JvmOverloads constructor(
                     val key = when (view?.card) {
                         null -> ""
                         FlexSource.CALL -> FlexRules.actions(call).joinToString()
+                        FlexSource.NOTIFICATION_CARD -> notificationCard.item?.key + notificationCardActions()
                         else -> cardKey(nowMillis).orEmpty()
                     }
                     if (view != null) regions += PressGuard.Region("tile", layout.tiles[index], "$view$key")
@@ -3413,7 +3493,7 @@ class Dashboard @JvmOverloads constructor(
         val onTile = if (panes.callPopup && !callMinimised) CallState.NONE else call
         return FlexRules.source(
             onTile, notificationsPaused, notifications.size, weatherOn && weatherOpen && !weatherTile(),
-            shownAlert(nowMillis) != null, poiCard != null,
+            shownAlert(nowMillis) != null, poiCard != null, notificationCard.isOpen,
         )
     }
 
@@ -3637,6 +3717,7 @@ class Dashboard @JvmOverloads constructor(
                 weatherOpens++
                 // P11.5: one tapped view at a time in the tile.
                 closePoiCard()
+                yieldNotificationCard(nowMillis)
             }
         }
         if (wasTile == null || !layout.flexTile.contains(px, py) || shownCard() != wasTile) return
@@ -3740,6 +3821,7 @@ class Dashboard @JvmOverloads constructor(
             "pause" -> {
                 pausePresses++
                 notificationsPaused = !notificationsPaused
+                yieldNotificationCard()
                 saves.notificationsPaused(notificationsPaused)
             }
             "day-night" -> {
@@ -3793,6 +3875,7 @@ class Dashboard @JvmOverloads constructor(
             closePoiCard()
             poiCardTimeouts++
         }
+        notificationCard.tick(nowMillis)
         settle(nowMillis)
         drive.advance(nowMillis, guidanceSpeed())
         val shownPanes = layout.arrangement
@@ -3906,6 +3989,11 @@ class Dashboard @JvmOverloads constructor(
             notifications = shown,
             notificationsScroll = notificationList.scroll,
             pressedNotification = notificationList.pressed,
+            notificationCard = if (flex == FlexSource.NOTIFICATION_CARD) {
+                notificationCard.item?.let { NotificationCardView(it, notificationCardActions(), notificationCard.pressed) }
+            } else {
+                null
+            },
             flashNotification = flashKey ?: readingKey,
             call = if (callShown) call else CallState.NONE,
             callDuration = if (callShown) FlexRules.duration(call, nowMillis) else null,
@@ -4129,6 +4217,7 @@ class Dashboard @JvmOverloads constructor(
             "dashboard_notification_rows_max=$notificationsShownMax " +
             "dashboard_notification_taps=${notificationList.taps} " +
             "dashboard_notification_scrolls=${notificationList.scrolls}\n" +
+            notificationCard.report() + "\n" +
             // P7.9: how the call card and the keypad were used; never a caller, a number
             // or a key. The echo's length is not recorded either: it is a PIN's length.
             "dashboard_calls=$calls dashboard_call_phase=${call.phase.name.lowercase()} " +

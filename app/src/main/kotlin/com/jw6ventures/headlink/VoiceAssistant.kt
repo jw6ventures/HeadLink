@@ -153,34 +153,7 @@ object VoiceAssistant {
     fun press() {
         val app = appContext ?: return
         when (phase) {
-            Phase.IDLE -> {
-                if (!VoiceInputPrefs.enabled(app)) return
-                val parts = parts(app)
-                val dialog = VoiceDialog(parts, unit, tally)
-                this.dialog = dialog
-                notedCommand = null
-                notedStep = null
-                if (SpeechModel.file(app) == null) {
-                    apply(dialog.failed("Voice input needs a speech model. Choose one in HeadLink's Voice input settings.", "model_missing"))
-                    return
-                }
-                if (parts.text == PartState.ON || parts.call == PartState.ON) {
-                    offMain { contacts = VoiceContacts.load(app) }
-                }
-                // The model must load before the microphone opens: a file that is not a model, or
-                // a processor that cannot run it, is said at once rather than after the driver spoke.
-                val opening = dialog.start()
-                phase = Phase.WORKING
-                publish(opening.panel?.copy(status = VoiceSay.LISTENING_READY))
-                val gen = generation
-                offMain {
-                    val ready = SpeechModel.engine(app) is SpeechModel.Loaded.Ready
-                    main.post {
-                        if (gen != generation) return@post
-                        if (ready) apply(opening) else apply(dialog.failed(MODEL_FAILED, "model_failed"))
-                    }
-                }
-            }
+            Phase.IDLE -> begin(app, VoiceDialog::start)
             Phase.LISTENING -> finishListening()
             // A question may be skipped to answer at once; a read-back or "Calling" may not.
             Phase.SPEAKING -> if (pendingListen != null && !speakingMustHear) Speaker.stopAssistant()
@@ -191,6 +164,61 @@ object VoiceAssistant {
                 press()
             }
             Phase.WORKING, Phase.ACTING -> {}
+        }
+    }
+
+    /**
+     * Reply on a notification's card: a conversation that opens at the dictation of a reply
+     * to exactly that offer of its reply action. Like a press, it starts over the last
+     * answer still lingering; the panel covers the card in every other phase, so a tap that
+     * meets one is late and is dropped.
+     */
+    fun reply(to: Repliable) {
+        val app = appContext ?: return
+        if (phase == Phase.ENDING) {
+            generation++
+            finishEnd()
+        }
+        if (phase == Phase.IDLE) begin(app) { it.startReply(to) }
+    }
+
+    /** What Reply on a notification's card needs now, this projection's assistant included. */
+    fun replyConditions(): ReplyConditions {
+        val app = appContext ?: return ReplyConditions()
+        return ReplyConditions(
+            voiceInput = VoiceInputPrefs.enabled(app),
+            modelChosen = SpeechModel.file(app) != null,
+            replyPart = parts(app).reply,
+        )
+    }
+
+    /** Starts a conversation, whose first turn is [open]'s, once the speech model has loaded. */
+    private fun begin(app: Context, open: (VoiceDialog) -> Turn) {
+        if (!VoiceInputPrefs.enabled(app)) return
+        val parts = parts(app)
+        val dialog = VoiceDialog(parts, unit, tally)
+        this.dialog = dialog
+        notedCommand = null
+        notedStep = null
+        if (SpeechModel.file(app) == null) {
+            apply(dialog.failed("Voice input needs a speech model. Choose one in HeadLink's Voice input settings.", "model_missing"))
+            return
+        }
+        if (parts.text == PartState.ON || parts.call == PartState.ON) {
+            offMain { contacts = VoiceContacts.load(app) }
+        }
+        // The model must load before the microphone opens: a file that is not a model, or
+        // a processor that cannot run it, is said at once rather than after the driver spoke.
+        val opening = open(dialog)
+        phase = Phase.WORKING
+        publish(opening.panel?.copy(status = VoiceSay.LISTENING_READY))
+        val gen = generation
+        offMain {
+            val ready = SpeechModel.engine(app) is SpeechModel.Loaded.Ready
+            main.post {
+                if (gen != generation) return@post
+                if (ready) apply(opening) else apply(dialog.failed(MODEL_FAILED, "model_failed"))
+            }
         }
     }
 

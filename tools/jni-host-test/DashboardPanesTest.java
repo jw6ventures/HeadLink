@@ -63,6 +63,8 @@ public final class DashboardPanesTest {
         theTripIsAlwaysOnTheScreen();
         aCardTakesAFreeTileFirst();
         everyCardShowsWithNothingChosen();
+        aNotificationsCardStaysInItsListsTile();
+        aNotificationsCardGivesWay();
         aWeatherTileIsPermanent();
         idleMediaShrinksAfterAWhile();
         anEmptyTileGivesItsPlace();
@@ -180,6 +182,68 @@ public final class DashboardPanesTest {
         check(at(d, NOON).shows(TileView.CALL_CARD), "a call needs no tile of its own");
         tap(d, d.getLayout().ringButton(0), NOON + SEEN);
         check(d.takeCallActions().equals(List.of(new CallAction(CallActionKind.ANSWER, ' '))), "and is answered on it");
+    }
+
+    /** Opens the first notification's card in the tile its list is in. */
+    private static void openNotification(Dashboard d, long now) {
+        at(d, now);
+        tap(d, d.getLayout().notificationRow(0, 0), now);
+    }
+
+    private static void aNotificationsCardStaysInItsListsTile() {
+        Dashboard d = car(settings(TileContent.NOTIFICATIONS, TileContent.NOTHING, MapShare.HALF));
+        openNotification(d, NOON);
+        check(at(d, NOON).getTiles().equals(Arrays.asList(TileView.NOTIFICATION_CARD, null)), "not in the free tile beside it");
+        check(d.nextFrame(NOON).getNotificationCard() != null, "and it is drawn");
+        // Its Back lies where rows were: the same press twice must not reach it.
+        Box back = d.getLayout().callRowButton(0, 2);
+        tap(d, back, NOON + 100);
+        check(at(d, NOON + 100).shows(TileView.NOTIFICATION_CARD), "a card that has just opened takes no press");
+        tap(d, back, NOON + SEEN);
+        check(at(d, NOON + SEEN).getTiles().equals(Arrays.asList(TileView.NOTIFICATIONS, null)), "then Back brings the list");
+
+        // Beside a map of two thirds it has a card's room, and the trip panel still stays.
+        d = car(settings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.TWO_THIRDS));
+        d.upcomingTurn(turn());
+        openNotification(d, NOON);
+        Arrangement a = at(d, NOON);
+        check(a.shows(TileView.NOTIFICATION_CARD) && a.shows(TileView.TRIP) && a.getMedia() == MediaForm.HIDDEN, "stacked, with the trip");
+
+        // Dismissing the last one leaves nothing to show, so the tile goes too.
+        d = car(new PaneSettings());
+        d.notifications(notifications(1));
+        openNotification(d, NOON);
+        at(d, NOON);
+        tap(d, d.getLayout().callRowButton(1, 2), NOON + SEEN);
+        check(d.takeNotificationCardAction() != null && at(d, NOON + SEEN).getTiles().get(1) == null, "Dismiss empties and hides the tile");
+    }
+
+    private static void aNotificationsCardGivesWay() {
+        // The call is on the pop-up and not in the tile, but closes the card as it always has.
+        Dashboard d = car(new PaneSettings());
+        openNotification(d, NOON);
+        d.call(ringing());
+        check(at(d, NOON + SEEN).getCallPopup(), "a call's pop-up comes over it");
+        d.call(CallState.Companion.getNONE());
+        check(at(d, NOON + 2 * SEEN).shows(TileView.NOTIFICATIONS), "and the list is there afterwards");
+
+        // The trip panel takes the list's tile when no tile is Favourites and the other is in use.
+        d = car(settings(TileContent.NOTIFICATIONS, TileContent.DRIVE, MapShare.HALF));
+        openNotification(d, NOON);
+        d.upcomingTurn(turn());
+        check(at(d, NOON + SEEN).getTiles().equals(List.of(TileView.TRIP, TileView.DRIVE)), "the trip displaces the card with its list");
+        d.upcomingTurn(null);
+        check(at(d, NOON + 2 * SEEN).getTiles().equals(List.of(TileView.NOTIFICATIONS, TileView.DRIVE)), "and it does not come back");
+
+        // Under a pane the driver expands it keeps its place until its own time is up.
+        d = car(new PaneSettings());
+        openNotification(d, NOON);
+        at(d, NOON);
+        tap(d, d.getLayout().getMapExpand(), NOON + SEEN);
+        check(at(d, NOON + SEEN).getExpanded() == Pane.MAP, "the map expands over it");
+        tap(d, d.getLayout().getMapExpand(), NOON + 2 * SEEN);
+        check(at(d, NOON + 2 * SEEN).shows(TileView.NOTIFICATION_CARD), "and it is there when the map is put back");
+        check(at(d, NOON + 60_000).shows(TileView.NOTIFICATIONS), "until its time is up");
     }
 
     private static void aWeatherTileIsPermanent() {

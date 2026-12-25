@@ -112,6 +112,9 @@ enum class FlexSource(val key: String) {
     /** P10: a weather alert in force at or above the chosen level and not dismissed (docs/dashboard.md, "Weather"). */
     WEATHER_ALERT("weather_alert"),
 
+    /** One tapped notification, with what can be done about it ([NotificationCard]). */
+    NOTIFICATION_CARD("notification_card"),
+
     /** Alerting notifications, turned on and not paused with Ⓟ (P7.8). */
     NOTIFICATIONS("notifications"),
 
@@ -178,6 +181,11 @@ object FlexRules {
     /** A call that can only be hung up: dialling, on hold, or the notification route. */
     val HANG_UP_ONLY = listOf("hang-up")
 
+    /** The notification card's buttons, by name. */
+    const val CARD_BACK = "back"
+    const val CARD_DISMISS = "dismiss"
+    const val CARD_REPLY = "reply"
+
     /** The keypad's keys in reading order, three to a row. */
     const val KEYPAD_KEYS = "123456789*0#"
 
@@ -193,7 +201,8 @@ object FlexRules {
      * safety information (docs/dashboard.md, "Weather"); then notifications while not paused and
      * there are any; else the quiet empty state. Weather never fills an empty tile by itself.
      * P11.5: an open POI card comes straight after a call, since it is the last thing the
-     * driver tapped; opening it closes the weather view and the other way round.
+     * driver tapped; opening it closes the weather view and the other way round. A tapped
+     * notification's card takes the place of the list it was opened from, and nothing else's.
      */
     @JvmOverloads
     fun source(
@@ -203,11 +212,13 @@ object FlexRules {
         weatherView: Boolean = false,
         weatherAlert: Boolean = false,
         poiCard: Boolean = false,
+        notificationCard: Boolean = false,
     ): FlexSource = when {
         call.phase != CallPhase.NONE -> FlexSource.CALL
         poiCard -> FlexSource.POI
         weatherView -> FlexSource.WEATHER
         weatherAlert -> FlexSource.WEATHER_ALERT
+        !paused && notificationCard -> FlexSource.NOTIFICATION_CARD
         !paused && notifications > 0 -> FlexSource.NOTIFICATIONS
         else -> FlexSource.EMPTY
     }
@@ -225,6 +236,18 @@ object FlexRules {
         CallPhase.ENDED, CallPhase.NONE -> emptyList()
     }
 
+    /** The notification card's buttons, left to right: Reply only when it would work. */
+    fun cardActions(reply: Boolean): List<String> =
+        if (reply) listOf(CARD_BACK, CARD_DISMISS, CARD_REPLY) else listOf(CARD_BACK, CARD_DISMISS)
+
+    /**
+     * Whether a voice reply to [row] would work now: Voice input on, a speech model chosen,
+     * Reply to messages by voice on and usable, and a reply action held for this very
+     * notification. A Reply that could only explain why not is worse than none.
+     */
+    fun canReply(conditions: ReplyConditions, row: DashNotification): Boolean =
+        conditions.voiceInput && conditions.modelChosen && conditions.replyPart == PartState.ON && row.replyRevision != null
+
     /**
      * The tile's label, which follows what it shows. "Muted" while the microphone is off,
      * because a forgotten mute is the common mistake.
@@ -241,7 +264,7 @@ object FlexRules {
         FlexSource.POI -> "place"
         FlexSource.WEATHER -> WeatherText.LABEL_VIEW
         FlexSource.WEATHER_ALERT -> WeatherText.LABEL_ALERT
-        FlexSource.NOTIFICATIONS, FlexSource.EMPTY -> "notifications"
+        FlexSource.NOTIFICATION_CARD, FlexSource.NOTIFICATIONS, FlexSource.EMPTY -> "notifications"
     }
 
     /**

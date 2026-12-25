@@ -33,7 +33,8 @@ public final class PaneLayoutTest {
     private static final int[][] SIZES = {{74, 0, 726, 480}, {0, 0, 800, 480}, {0, 0, 1920, 1080}};
 
     private static final TileView[] CARDS = {
-        null, TileView.CALL_CARD, TileView.POI_CARD, TileView.WEATHER_CARD, TileView.ALERT_CARD};
+        null, TileView.CALL_CARD, TileView.POI_CARD, TileView.WEATHER_CARD, TileView.ALERT_CARD,
+        TileView.NOTIFICATION_CARD};
 
     public static void main(String[] args) {
         Set<Arrangement> all = arrangements();
@@ -168,6 +169,18 @@ public final class PaneLayoutTest {
                 boxes.put("poi-go", l.poiCardButton(0));
                 boxes.put("poi-close", l.poiCardButton(1));
                 boxes.put("poi-row", l.poiCardRow(0, 3));
+            }
+            case NOTIFICATION_CARD -> {
+                Box text = l.getNotificationCardText();
+                check(inside(text, tile) && text.getWidth() > 0, "a notification's words are in its tile");
+                // The name, and at least two lines under it, at the sizes DashboardDrawing uses.
+                check(text.getHeight() >= l.getNotificationTextHeight() * (0.25f + 2 * 0.18f * 1.2f), "and have three lines: " + text);
+                for (int count = 2; count <= 3; count++) {
+                    Map<String, Box> card = new LinkedHashMap<>();
+                    for (int i = 0; i < count; i++) card.put("notification-card" + count + i, l.callRowButton(i, count));
+                    card.put("words", text);
+                    all.add(new Targets(tile, card));
+                }
             }
             default -> { }
         }

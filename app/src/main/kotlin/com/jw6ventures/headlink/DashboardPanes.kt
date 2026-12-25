@@ -89,6 +89,9 @@ enum class TileView(val key: String, val card: FlexSource? = null) {
     POI_CARD("poi-card", FlexSource.POI),
     WEATHER_CARD("weather-card", FlexSource.WEATHER),
     ALERT_CARD("alert-card", FlexSource.WEATHER_ALERT),
+
+    /** One tapped notification, only ever in the place of the list it was tapped in. */
+    NOTIFICATION_CARD("notification-card", FlexSource.NOTIFICATION_CARD),
     ;
 
     companion object {
@@ -213,10 +216,14 @@ object PaneRules {
         }
     }
 
-    /** [card] over a free tile if there is one, else the right one, but never over the trip panel. */
+    /**
+     * [card] over a free tile if there is one, else the right one, but never over the trip
+     * panel. A notification's card takes its list's tile, and with no list there is none.
+     */
     private fun withCard(tiles: List<TileView?>, card: TileView?): List<TileView?> {
         if (card == null) return tiles
         val index = when {
+            card == TileView.NOTIFICATION_CARD -> tiles.indexOf(TileView.NOTIFICATIONS)
             tiles[1] == null -> 1
             tiles[0] == null -> 0
             tiles[1] == TileView.TRIP -> 0

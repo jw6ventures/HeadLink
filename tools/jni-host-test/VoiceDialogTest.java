@@ -52,6 +52,8 @@ public final class VoiceDialogTest {
         callAsksWhichNumber();
         cancelEndsSilently();
         replyToTheNewest();
+        replyFromACard();
+        replyFromACardWithThePartOff();
         startAndSilence();
         nextHeardForText();
         anUnheardReadBackSendsNothing();
@@ -309,6 +311,29 @@ public final class VoiceDialogTest {
         VoiceDialog empty = dialog(new VoiceTally());
         Turn none = empty.heard("reply", new VoiceWorld(List.of(), List.of(), List.of()));
         check("There's no message to reply to.".equals(none.getSay()), "nothing to reply to");
+    }
+
+    private static void replyFromACard() {
+        VoiceTally tally = new VoiceTally();
+        VoiceDialog dialog = new VoiceDialog(ALL_ON, SpeedUnit.MPH, tally);
+        Turn ask = dialog.startReply(new Repliable("key-1", "Sarah", 7L));
+        check("What's your reply to Sarah?".equals(ask.getSay()), "it opens at the reply's question: " + ask.getSay());
+        check(listen(ask).getKind() == ListenKind.DICTATION, "and listens for the words, not a command");
+        check("reply".equals(dialog.getLastCommand()) && tally.report().contains("reply:1"), "counted as a reply: " + tally.report());
+        // A newer message in the world is never the one answered.
+        VoiceWorld world = new VoiceWorld(List.of(), List.of(new Repliable("key-2", "Bob", 9L)), List.of());
+        Turn confirm = dialog.heard("I'm late", world);
+        check("I heard: I'm late. Ready to send to Sarah?".equals(confirm.getSay()), "the same read-back: " + confirm.getSay());
+        dialog.said(true);
+        check(act(dialog.heard("send it", world)).equals(new VoiceAction.Reply("key-1", 7L, "I'm late")), "through the offer the card held");
+        Turn failed = dialog.acted(ActOutcome.FAILED);
+        check(failed.getSay() != null && failed.getNext() == Next.End.INSTANCE, "an offer updated or gone since is said and sends nothing");
+    }
+
+    private static void replyFromACardWithThePartOff() {
+        VoiceParts off = new VoiceParts(PartState.ON, PartState.ON, PartState.ON, PartState.OFF, PartState.ON);
+        Turn turn = new VoiceDialog(off, SpeedUnit.MPH, new VoiceTally()).startReply(new Repliable("key-1", "Sarah", 7L));
+        check(turn.getNext() == Next.End.INSTANCE, "turned off since the card was drawn: told so, and over");
     }
 
     private static void startAndSilence() {
