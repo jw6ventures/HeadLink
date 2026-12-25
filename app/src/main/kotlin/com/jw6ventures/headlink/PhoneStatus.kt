@@ -42,7 +42,12 @@ import android.telephony.TelephonyManager
  * loses its row. [SimSignal] decides which one leads and how the rest are ordered. Only
  * opaque ids, slots and levels are read: never a carrier name or a number (spec §10).
  */
-class PhoneStatus(private val context: Context, private val onChange: (PhoneSnapshot) -> Unit) {
+class PhoneStatus(
+    private val context: Context,
+    /** Every fix as Android gave it, with its time and altitude, which [PhoneSnapshot] does not hold. */
+    private val onFix: (Location) -> Unit = {},
+    private val onChange: (PhoneSnapshot) -> Unit,
+) {
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -314,6 +319,7 @@ class PhoneStatus(private val context: Context, private val onChange: (PhoneSnap
     }
 
     private fun onLocation(location: Location) {
+        onFix(location)
         update(
             snapshot.copy(
                 latitude = location.latitude,

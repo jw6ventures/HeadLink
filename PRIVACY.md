@@ -1,14 +1,16 @@
 # HeadLink privacy policy
 
-Effective 24 November 2026. Applies to the HeadLink Android app
+Effective 24 December 2026. Applies to the HeadLink Android app
 (`com.jw6ventures.headlink`) published by JW6 Ventures.
 
 ## The short version
 
 HeadLink has no account, no ads, no analytics, no crash reporting, and no server of its
 own. It keeps what it needs on your phone. It sends something over the internet only when
-you turn on one of two optional features, and then only what is described under
-[Live traffic](#live-traffic-here-tomtom) and [Home Assistant button](#home-assistant-button).
+you turn on one of three optional features, and then only what is described under
+[Live traffic](#live-traffic-here-tomtom), [Home Assistant button](#home-assistant-button)
+and [Dawarich](#dawarich). Dawarich is the one that sends your position: to a server you
+choose, and only if you turn it on.
 
 ## What stays on your phone
 
@@ -44,6 +46,17 @@ turned off for all of it, so none of it is copied to a cloud backup or a new pho
 - **Your Home Assistant server address, service, target and access token**, if you set up
   the Home Assistant button. The token is encrypted with a key held in the Android
   Keystore, is never shown again once saved, and is left out of diagnostic reports.
+- **Your Dawarich server address, API key, device id and interval**, if you set up
+  Dawarich, with the time of the last send and the last error. The key is encrypted in the
+  same way, is never shown again once saved, and is left out of diagnostic reports.
+- **Drive positions waiting to be sent to Dawarich**, if you turned it on and your server
+  could not be reached: where you were and when, with speed, bearing, accuracy and altitude
+  where known. At most 10,000 points are kept, and points older than 7 days are deleted the
+  next time HeadLink opens the list. Each is deleted once your server has accepted it.
+  **Clear waiting points** on the Dawarich card deletes them all, as does removing the
+  server address or the key. If the phone's storage refuses, HeadLink says so on the card,
+  never sends them, and tries again until they are gone. Turning Dawarich off keeps them. They are not encrypted beyond
+  Android's own storage encryption.
 
 Uninstalling HeadLink deletes all of it.
 
@@ -53,8 +66,8 @@ Each of these is optional and off until you enable it. Android asks you for the 
 permission at that point, and you can withdraw it at any time in Android's settings.
 
 - **Location.** Used only when the car does not report its own position, and to route a
-  destination before you plug in. The position stays on the phone and is never put in a
-  report.
+  destination before you plug in. The position stays on the phone, unless you turn on
+  [Dawarich](#dawarich), and is never put in a report.
 - **Notification access.** Used to show what is playing on the head unit, to show
   notifications on the dashboard if you turn that on, and for call buttons when the call
   controls grant is not set up. Notifications are held in memory for the drive only and
@@ -136,8 +149,30 @@ Each request carries your token. Nothing is sent in the background, and HeadLink
 nothing about your location, route or phone. Your Home Assistant server is yours, so what
 it records is under your control.
 
-With live traffic and the Home Assistant button both off, HeadLink makes no internet
-connection.
+## Dawarich
+
+Dawarich is a location history server you run yourself, or have an account on. Sending to
+it is off by default. You set it up with the server's address and an API key from your
+account there, and HeadLink shows what will be sent and where before it is turned on.
+
+While it is on, and only while HeadLink is projecting to a car, HeadLink records one point
+every 30 seconds (or the interval you set, from 5 seconds to 10 minutes) and sends it to
+that server, over https only. A point holds:
+
+- your position and its time: the car's own position when it reports one, otherwise the
+  phone's, if you have allowed location,
+- the speed, bearing, accuracy and altitude, where known, and
+- the device id you set (`headlink` unless you change it).
+
+Each request carries your API key, and the server also sees your IP address. Points that
+cannot be sent wait on the phone (see [above](#what-stays-on-your-phone)) and are sent
+during the same drive or a later one; nothing is recorded or sent between drives. The
+**Check** button reads your account from the server to confirm the key, keeps none of it,
+and sends no position. What the server keeps, and for how long, is up to you or whoever
+runs it.
+
+With live traffic, the Home Assistant button and Dawarich all off, HeadLink makes no
+internet connection, unless you tap **Check** or **Test** on one of their cards.
 
 ## Other apps HeadLink works with
 

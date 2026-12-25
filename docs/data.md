@@ -65,8 +65,8 @@ refresh.
 
 ## Live traffic: HERE or TomTom API key
 
-Live traffic is off by default. It and the [Home Assistant button](#home-assistant-button) are
-the only features that use the network. It takes a key from HERE, TomTom or both.
+Live traffic is off by default. It, the [Home Assistant button](#home-assistant-button) and
+[Dawarich](#dawarich) are the only features that use the network. It takes a key from HERE, TomTom or both.
 
 1. For HERE, create a HERE platform account at <https://platform.here.com/> and make an API key.
    The free Base Plan includes 5,000 transactions a month. HeadLink stays well under that.
@@ -106,6 +106,44 @@ cross to say how it went. Where it sits is under [the dashboard's header](dashbo
 The token is stored encrypted with a key held in the Android Keystore, is left out of
 backups and diagnostic reports, and is sent only to the address you saved. Plain http is
 not supported: Android blocks it in release builds.
+
+## Dawarich
+
+[Dawarich](https://dawarich.app) is a location history server you can run yourself.
+HeadLink can send it the position it already has while it projects to the car. It is off by
+default, tracks nothing between drives, and needs no permission of its own.
+
+1. In Dawarich, open your account page and copy the API key.
+2. In the **Dawarich** card on HeadLink's **Settings** tab, enter the server's https address
+   (the one that works away from home) and the key. **Device id** is the tracker name
+   Dawarich files the points under, `headlink` unless you change it; **Seconds between
+   points** is 5 to 600, 30 unless you change it. Tap **Save**, then **Check**, which
+   confirms that the server answers and takes the key, without sending a point.
+3. Turn on **Send my drives to Dawarich**, read what is sent and where, and tap **Turn on**.
+
+The points are the car's own fixes when it reports a position, otherwise the phone's, if
+location is allowed. The car sends no time with a fix, so its points carry the time each
+one arrived; they also leave out accuracy and altitude, because the units the car sends
+those in are not established. No point is recorded while the position has not been updated.
+
+Points that cannot be sent wait on the phone, at most 10,000 and for up to 7 days, and go
+once the server answers, on that drive or a later one. The card shows the last send, how
+many are waiting and the last problem:
+
+| The server's answer | What HeadLink does |
+| --- | --- |
+| Accepted (2xx) | The points are deleted from the phone |
+| None, 5xx or a redirect | Keeps the points and tries again after 15 seconds, then longer each time, up to 5 minutes. Redirects are never followed |
+| 401 | Keeps the points and sends nothing until you save the address or key again. Dawarich also answers 401 for an inactive account |
+| Any other 4xx | Drops that request's points (100 at most), so they can't block the rest, and pauses as above |
+
+**Clear waiting points** deletes them, and so does removing the key or the address (empty it
+and tap **Save**). If the phone's storage refuses the deletion, HeadLink remembers it across
+restarts and keeps trying: the card says so, the points are not sent to any server, and no new
+one is kept until it is done. Turning the switch off keeps them. The key is stored encrypted with a key
+held in the Android Keystore and is left out of backups and diagnostic reports. Plain http
+and self-signed certificates are not supported. If another app on the phone already reports
+to the same server, each drive will be there twice, under the two device ids.
 
 ## Source identity: PEM
 

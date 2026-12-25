@@ -1,13 +1,6 @@
 package com.jw6ventures.headlink
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -82,21 +75,7 @@ data class HomeAssistantSettings(
          * because the token goes with every request and Android refuses plain http to any
          * host in a release build. A typed host with no scheme is taken as https.
          */
-        fun cleanUrl(text: String): String? {
-            var url = text.trim()
-            if (url.isEmpty() || url.length > 512 || url.any { it.isWhitespace() || it.isISOControl() }) return null
-            if (!url.contains("://")) url = "https://$url"
-            url = url.trimEnd('/').removeSuffix("/api").trimEnd('/')
-            val uri = try {
-                URI(url)
-            } catch (e: URISyntaxException) {
-                return null
-            }
-            if (!uri.scheme.equals("https", ignoreCase = true)) return null
-            if (uri.host.isNullOrEmpty() || uri.rawUserInfo != null || url.substringAfter("://").contains('@')) return null
-            if (uri.rawQuery != null || uri.rawFragment != null) return null
-            return url
-        }
+        fun cleanUrl(text: String): String? = ServerText.cleanHttpsUrl(text, "/api")
 
         /**
          * A token as typed or pasted, trimmed, or null when it cannot be one: empty, far
@@ -104,12 +83,7 @@ data class HomeAssistantSettings(
          * control character (a paste that caught more than the token). A pasted
          * "Bearer " in front is dropped.
          */
-        fun cleanToken(text: String): String? {
-            val token = text.trim().removePrefix("Bearer ").trim()
-            if (token.isEmpty() || token.length > 2048) return null
-            if (token.any { it.isWhitespace() || it.isISOControl() }) return null
-            return token
-        }
+        fun cleanToken(text: String): String? = ServerText.cleanSecret(text)
 
         /** `domain.service` as typed, trimmed and lower case, or null when it is not one. */
         fun cleanService(text: String): String? = text.trim().lowercase().takeIf { ID.matches(it) }
@@ -148,60 +122,6 @@ data class HomeAssistantSettings(
     }
 }
 
-/** One request to Home Assistant, injected so the host tests can stand in for the server. */
-fun interface HomeAssistantHttp {
-    /** Sends [method] to [url] with [headers] and [body] (null for none); the reply, read whole. */
-    @Throws(IOException::class)
-    fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): HomeAssistantReply
-}
-
-/** A reply: its status and at most [HomeAssistantClient.BODY_LIMIT] bytes of its body as text. */
-class HomeAssistantReply(val status: Int, val body: String)
-
-/**
- * The platform's `HttpURLConnection`, as [UrlConnectionHttp] is for traffic: no new library,
- * redirects not followed, so the token is never handed on to a host other than the one
- * typed, and nothing cached.
- */
-class UrlConnectionHomeAssistant(
-    private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 15_000,
-) : HomeAssistantHttp {
-    override fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): HomeAssistantReply {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = connectTimeoutMs
-            connection.readTimeout = readTimeoutMs
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.requestMethod = method
-            for ((name, value) in headers) connection.setRequestProperty(name, value)
-            if (body != null) {
-                connection.doOutput = true
-                connection.setFixedLengthStreamingMode(body.size)
-                connection.outputStream.use { it.write(body) }
-            }
-            val status = connection.responseCode
-            val stream = (if (status >= 400) connection.errorStream else connection.inputStream)
-                ?: ByteArrayInputStream(ByteArray(0))
-            return HomeAssistantReply(status, stream.use { read(it) })
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun read(input: InputStream): String {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (out.size() < HomeAssistantClient.BODY_LIMIT) {
-            val n = input.read(buffer, 0, minOf(buffer.size, HomeAssistantClient.BODY_LIMIT - out.size()))
-            if (n < 0) break
-            out.write(buffer, 0, n)
-        }
-        return out.toString("UTF-8")
-    }
-}
-
 /** What a press or the card's Check came to: [ok], and the card's words for it. */
 class HomeAssistantResult(val ok: Boolean, val message: String)
 
@@ -219,7 +139,7 @@ class HomeAssistantResult(val ok: Boolean, val message: String)
  */
 class HomeAssistantClient(
     private val settings: () -> HomeAssistantSettings,
-    private val http: HomeAssistantHttp,
+    private val http: ServerHttp,
 ) {
     /** Calls the saved service on the saved target, once. */
     fun press(): HomeAssistantResult {
@@ -231,7 +151,7 @@ class HomeAssistantClient(
         val reply = try {
             http.send("POST", url, headers(s.token, json = true), body(s.target))
         } catch (e: IOException) {
-            return HomeAssistantResult(false, unreachable(e))
+            return HomeAssistantResult(false, ServerText.unreachable(e))
         }
         return when (reply.status) {
             in 200..299 -> HomeAssistantResult(true, "Called ${s.service}" + (if (s.target.isEmpty()) "" else " on ${s.target}"))
@@ -278,14 +198,13 @@ class HomeAssistantClient(
                 }
             }
         } catch (e: IOException) {
-            return HomeAssistantResult(false, unreachable(e))
+            return HomeAssistantResult(false, ServerText.unreachable(e))
         }
         val on = if (s.target.isEmpty()) "" else " on ${s.target}"
         return HomeAssistantResult(true, "Works: ${s.service}$on is ready. Nothing was called.")
     }
 
     companion object {
-        const val BODY_LIMIT = 512 * 1024
         private const val MESSAGE_LIMIT = 160
         private const val NOT_CONFIGURED = "Save the address, the token and the service first"
         private const val REFUSED_TOKEN = "Home Assistant refused the token. Make a new long-lived access token and save it."
@@ -339,7 +258,7 @@ class HomeAssistantClient(
         }
 
         /** Home Assistant's own words from an error body, `{"message": "..."}`, short, or "". */
-        private fun detail(reply: HomeAssistantReply): String {
+        private fun detail(reply: ServerReply): String {
             val message = try {
                 var found: String? = null
                 val json = JsonStream(reply.body.reader())
@@ -349,15 +268,6 @@ class HomeAssistantClient(
                 null
             }
             return message?.trim()?.takeIf { it.isNotEmpty() }?.let { ": " + it.take(MESSAGE_LIMIT) } ?: ""
-        }
-
-        /** Why the server could not be reached, by kind; the exception's text can carry the URL. */
-        private fun unreachable(e: IOException): String = when (e) {
-            is java.net.UnknownHostException -> "The server's address could not be found"
-            is java.net.SocketTimeoutException -> "The server did not answer in time"
-            is javax.net.ssl.SSLException -> "The server's https certificate was not accepted"
-            is java.net.ConnectException -> "The server could not be reached"
-            else -> "The server could not be reached (${e.javaClass.simpleName})"
         }
 
         private fun encode(part: String): String = URLEncoder.encode(part, "UTF-8")

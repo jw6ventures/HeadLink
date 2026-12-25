@@ -147,8 +147,9 @@
 #   direction driven, none, values that are no limit), the number in the driver's unit, every
 #   margin at its boundary, the limits kept by every route made from another and by the route
 #   file, given by the follower only on the route, and the dashboard's badge and tint; the
-#   badge clear of the cards, buttons, bubbles and credits, with its number inside it, at
-#   1080p, 726x480 and 800x480 both sides. Its drawing and its legibility need a screen.
+#   badge clear of the cards, buttons, bubbles and credits, with its words and number inside
+#   it, at 1080p, 726x480 and 800x480 both sides; and no badge while an offer is up, the tint
+#   going on and nothing kept clear of where the badge was. Its drawing and its legibility need a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
 #   order, the flex tile's notification filter and feed with what a dismissed one comes back
@@ -265,6 +266,12 @@
 #   token only in its header, Check as GETs only, the words for each answer, the button in the
 #   header or, where it does not fit, over the map, clear of every other control at 1080p,
 #   726x480 and 800x480, and a press handed out once.
+# * DawarichTest: the drive's position to Dawarich - the settings' cleaning, repair and stored
+#   form, the request's format, the queue's order, caps and file across restarts and a damaged
+#   or failed write, read or deletion, each answer's effect (sent, tried again after a growing
+#   pause, key refused, batch dropped), nothing sent while off, Check as one GET, the interval,
+#   the car's fix before the phone's, a drive's threads against a silent server, and
+#   counts-only report.
 # * ObfTest: P11.2-P11.3's OBF reader - the wire walker (varints, zigzag, OsmAnd's wire type 6
 #   with 4- and 8-byte big-endian lengths, unknown fields of every wire type), tile arithmetic,
 #   the Gas/Food/Shop rules, and a synthetic .obf built from the vendored OBF.proto: contents,
@@ -398,6 +405,7 @@ java -cp "$out:$classes:$stdlib" DashboardPoiTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$vtm:$osmand" TrafficFeedTest "${OBF_DIR:-}"
 java -cp "$out:$classes:$stdlib" WeatherTest tools/breezy-standin/scenarios
 java -cp "$out:$classes:$stdlib" HomeAssistantTest
+java -cp "$out:$classes:$stdlib" DawarichTest
 java -cp "$out:$classes:$stdlib" ObfTest "${OBF_DIR:-}"
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" OsmAndRoutingTest "${OBF_DIR:-}"
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" ObfMapTilesTest
