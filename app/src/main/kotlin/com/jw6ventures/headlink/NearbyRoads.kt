@@ -185,6 +185,6 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
         private const val TILES_31 = 2_147_483_648.0
 
         /** Degrees between two headings, 0..180. */
-        private fun turn(a: Double, b: Double): Double = abs((a - b + 540.0) % 360.0 - 180.0)
+        fun turn(a: Double, b: Double): Double = abs((a - b + 540.0) % 360.0 - 180.0)
     }
 }

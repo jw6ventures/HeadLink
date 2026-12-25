@@ -638,11 +638,15 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
 - **Changing road.** The old limit goes at the first fix that is not sure of it. The new one
   shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
   two in a row, agree on it.
-- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m, and kept while the
-  vehicle's speed, the one spoken prompts are timed by, is under 2 m/s: a standing vehicle's
-  fixes wander far enough to put it on the crossing street. It is measured afresh from where
-  the vehicle drives off. Over a longer distance a turn is noticed too late; after one driven
-  at about 13 mph or slower the new limit can take a little longer than 2 s.
+- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 2 m/s or
+  more. Over a longer distance a turn is noticed too late; after one driven at about 13 mph or
+  slower the new limit can take a little longer than 2 s.
+  - *Standing* (under 0.5 m/s by the speed spoken prompts are timed by) it is kept, because a
+    standing vehicle's fixes wander far enough to put it on the crossing street.
+  - *Crawling* (8 m at under 2 m/s, stops included) counts the metres driven by that same
+    speed. 8 m that contradict the old way end it, and no limit shows; 24 m give the new one,
+    since the fixes wander more over the longer time. So round a turn in a queue the old limit
+    goes within about 8 m and the new one comes after 18 to 24 m.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too. So a car that sends no new position
@@ -667,18 +671,18 @@ stop before every other turn, on a desktop. The truck sends a position every 200
 | --- | --- | --- | --- | --- |
 | Fixes, all looked up | 287,781 | 288,701 | 57,045 | 57,299 |
 | Driving on a road with a limit in the map | 66.4% | 76.3% | 66.4% | 76.4% |
-| Of those, the right limit shown | 75.5% | 78.0% | 75.3% | 78.6% |
+| Of those, the right limit shown | 75.6% | 78.0% | 75.2% | 78.6% |
 | A wrong limit shown, more than 3 s after a change | 0.00% | 0.01% | 0.00% | 0.00% |
 | A limit shown where the road has none | 0.03% | 0.04% | 0.02% | 0.04% |
-| A new limit shown within 2 s of the road changing | 56.0% | 62.0% | 64.0% | 67.3% |
+| A new limit shown within 2 s of the road changing | 54.8% | 60.7% | 62.2% | 65.3% |
 | Stopped: a wrong limit shown | 0.00% | 0.00% | 0.00% | 0.00% |
 | Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.57% | 0.67% |
 | Unsure which road, stopped or not | 15.1% | 14.2% | 15.3% | 14.1% |
 | Tiles read | 7,749 | 8,650 | 7,574 | 8,428 |
-| Mean time reading no tile | 0.13 ms | 0.10 ms | 0.15 ms | 0.11 ms |
-| Mean time reading tiles | 6.1 ms | 5.6 ms | 6.6 ms | 5.9 ms |
+| Mean time reading no tile | 0.13 ms | 0.11 ms | 0.15 ms | 0.12 ms |
+| Mean time reading tiles | 6.0 ms | 5.6 ms | 6.7 ms | 6.2 ms |
 
-The slowest lookup took 1.1 s, reading tiles with eight replays running at once. With 5 m of
+The slowest lookup took 1.4 s, reading tiles with eight replays running at once. With 5 m of
 noise the right limit is shown on 73% to 74%, and a wrong one on 0.06% to 0.15%, never while
 stopped.
 
@@ -698,6 +702,7 @@ old road or another runs on beside the new one.
   road's limit can show.
 - A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
   before the turn is noticed: the old road's limit can stay until the vehicle drives on.
+- Below 0.5 m/s a vehicle counts as standing, so a turn made slower than that is not noticed.
 - Off a route, a road beside others with different limits, or beside one with no tag, such as
   a motorway's slip road: often no limit there, by choice.
 - A sign changed since the map was made: the limit is the map's, as of its date.

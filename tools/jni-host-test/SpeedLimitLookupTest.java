@@ -2,9 +2,10 @@
 // drives over synthetic maps (SyntheticObf.taggedRoads) through the app's own lookup, one fix
 // a second unless a check says otherwise, and the truck's five where the rate matters. A
 // motorway beside a frontage road, both carriageways of a divided road, streets and service
-// roads, limits by direction, a turn, a road in many pieces, a junction, stops beside one,
-// lost and repeated fixes, maps missing, failing and replaced, the cap on the tiles kept over
-// 110 km, and the lookup's thread beside a route search that never ends.
+// roads, limits by direction, a turn, a crawl round one, a road in many pieces, a junction,
+// queues over it and stops beside it, lost and repeated fixes, maps missing, failing and
+// replaced, the cap on the tiles kept over 110 km, and the lookup's thread beside a route
+// search that never ends.
 // What the dashboard makes of the answer is SpeedLimitTest's.
 import java.io.File;
 import java.io.IOException;
@@ -46,8 +47,10 @@ public final class SpeedLimitLookupTest {
         streetsCountAndServiceRoadsDoNot();
         theLimitIsForTheWayDriven();
         aTurnChangesTheLimitWithinTwoSeconds();
+        aCrawlRoundATurnChangesItToo();
         aRoadInPiecesNeverBlinks();
         aCrossingRoadNeverShows();
+        norDoesItToAVehicleCrawlingOverIt();
         norDoesItToAVehicleWaitingBesideIt();
         norToAVehicleThatHasNotDrivenYet();
         aLostPositionTakesTheLimitAway();
@@ -209,6 +212,45 @@ public final class SpeedLimitLookupTest {
         }
     }
 
+    /**
+     * The same turn below the speeds the two seconds are asked for, down to a walk, crawling on
+     * without end or with a stop of 20 s every 5 m: the old limit goes and the new one comes
+     * within a distance of the turn, not a time, and while the vehicle still crawls.
+     */
+    private static void aCrawlRoundATurnChangesItToo() throws Exception {
+        for (int every : FIX_MS) {
+            for (double speed : new double[] {0.6, 1, 1.5, 2, 3, 4}) {
+                for (boolean stopping : new boolean[] {false, true}) {
+                    try (Drive d = new Drive(
+                        road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                        road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                        road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                        d.every = every;
+                        d.speed = 10.0;
+                        for (double north = 900; north <= 1000; north += 10.0 * every / 1000) d.fix(north, 0);
+                        check(mph(45).equals(d.shown()), "45 up to the turn");
+                        String what = speed + " m/s" + (stopping ? " with stops" : "") + ", a fix every " + every + " ms: ";
+                        double step = speed * every / 1000, sure = 8 + step, acquired = 22 + speed + 2 * step;
+                        double sinceStop = 0;
+                        for (double east = step; east < 60; east += step) {
+                            d.speed = speed;
+                            SpeedLimit now = d.fix(1000, east);
+                            check(now == null || mph(30).equals(now) || east <= sure && mph(45).equals(now), what + now + " " + east + " m on");
+                            check(east < acquired || mph(30).equals(now), what + "30 by " + east + " m on: " + now);
+                            sinceStop += step;
+                            if (stopping && sinceStop >= 5) {
+                                sinceStop = 0;
+                                d.speed = 0.0;
+                                // Standing, its fixes stray a little, or they would be no new positions.
+                                for (int ms = 0; ms < 20_000; ms += every) d.fix(1000 + 0.1 * (ms / every % 2), east);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static void aRoadInPiecesNeverBlinks() throws Exception {
         SyntheticObf.TaggedRoad[] pieces = new SyntheticObf.TaggedRoad[60];
         for (int i = 0; i < pieces.length; i++) {
@@ -238,6 +280,47 @@ public final class SpeedLimitLookupTest {
                         check(mph(45).equals(d.fix(north, 1)), "straight on at " + speed + " m/s, " + north + " m");
                     }
                 }
+            }
+        }
+    }
+
+    /** Straight on over the junction in a queue, a hundred times each: crawling 6 m, standing 10 s, its fixes wandering all the while. */
+    private static void norDoesItToAVehicleCrawlingOverIt() throws Exception {
+        Random random = new Random(54);
+        for (int every : FIX_MS) {
+            for (double speed : new double[] {0.6, 1, 1.5, 3}) {
+                int wrong = 0, queues = 100;
+                try (Drive d = new Drive(
+                    road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+                    d.every = every;
+                    Wander wander = new Wander(random, 3, every);
+                    for (int queue = 0; queue < queues; queue++) {
+                        d.now += 60_000;
+                        d.speed = 10.0;
+                        for (double north = 350; north < 450; north += 10.0 * every / 1000) {
+                            wander.on();
+                            d.fix(north + wander.north, wander.east);
+                        }
+                        boolean crossing = false;
+                        double sinceStop = 0;
+                        for (double north = 450; north < 550; north += speed * every / 1000) {
+                            d.speed = speed;
+                            wander.on();
+                            crossing |= mph(25).equals(d.fix(north + wander.north, wander.east));
+                            sinceStop += speed * every / 1000;
+                            if (sinceStop < 6) continue;
+                            sinceStop = 0;
+                            d.speed = 0.0;
+                            for (int ms = 0; ms < 10_000; ms += every) {
+                                wander.on();
+                                crossing |= mph(25).equals(d.fix(north + wander.north, wander.east));
+                            }
+                        }
+                        if (crossing) wrong++;
+                    }
+                }
+                check(wrong == 0, "the crossing road's shows in " + wrong + " of " + queues + " queues at " + speed + " m/s, a fix every " + every + " ms");
             }
         }
     }
