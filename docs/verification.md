@@ -309,6 +309,9 @@ Pixel lab. Most features also have host tests for their logic.
 | Routes on the trip panel | Host, Lab | `DashboardTripTest`; the `endroute` lab script opens and closes it before End route (25 Nov 2026, `LAB_MARGINS=74x0`, `20261125T171801Z`: one look, "+1 min" shown). A bubble tap from Routes is host-tested only; not yet pressed on the truck |
 | Saved route across a restart | Emulator | |
 | Players with Resume (idle media pane) | Lab | |
+| Dashboard panes: tile contents, map share, idle strip, hidden tiles, map growing on a route, expanded panes, drive details | Host | `PaneLayoutTest` (every arrangement at three displays and both sides), `DashboardPanesTest`, `DriveDetailsTest`, `AppSettingsTest`; still frames of the real drawing code on a desktop JVM with a stand-in map ([dashboard.md](dashboard.md#panes)). Not in the emulator lab, on a phone or on the truck |
+| Press guard (300 ms) and no change under a finger | Host | `DashboardPanesTest`; whether it is ever felt needs the car |
+| Call pop-up, Minimise | Host | as above; no real or lab call has opened it |
 | Dashboard notifications and pause | Lab | |
 | Call card, mute, keypad | Lab | both call routes |
 | Read-aloud and spoken turn prompts | Lab, truck (by ear) | heard on the truck: turn prompts fine, read notifications too quiet until both moved to the navigation-guidance stream (`Speaker.attributes`); no recorded drive check |
@@ -365,6 +368,10 @@ Built but not proven on the truck:
 - Route preferences.
 - Day/night Automatic: needs a drive with the truck's display not pinned dark.
 - Favorites tap-to-route, the recent slot, End route handing back the cluster.
+- The dashboard's panes as a whole: each map share, tile choice, automatic change, expanded
+  pane and the call pop-up, their reach and legibility from the seat, and the 5 s and 300 ms.
+  The drive details' distance against the odometer, and the altitude's scale against a known
+  height.
 - Calls and dashboard notifications. Speech has been heard on the truck, but there is no
   recorded check of prompt timing or wording on a drive.
 - Live traffic on a drive, weather from the real Breezy, OsmAnd search and search ahead.

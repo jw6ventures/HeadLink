@@ -352,10 +352,25 @@ cluster) are enabled only while idle with Stop after = projection.
 | Show speed limit | on | While following a route, the limit of the road being driven on the map, and the header speed tinted when over it. Off removes both. Takes effect at the next projection. |
 | Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect at the next projection. |
 | Map side | map left | Map right is the other choice. Hidden with the demo scene. |
+| Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect at the next projection. |
 | Vehicle marker colour | blue | White, yellow, orange, green, red or magenta |
 | Day/night | automatic | Day and night are the other choices. Automatic follows the head unit's night signal. The dashboard's ☀/☾ button writes the same setting, so this row is re-read whenever the screen returns. |
 
 The Clock setting is host-tested only and has not been seen rendered.
+
+**Dashboard panes** (hidden with the demo scene; all take effect at the next projection)
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Left tile, Right tile | Favorites and trip, Notifications | Weather, Drive details and Nothing are the other choices, for either. Nothing in one, or the same in both, gives the row to the other. The trip panel is shown during a route whatever is chosen, and so are place cards, weather alerts and calls. Weather needs Show weather on. |
+| Shrink the media pane when idle | on | After five seconds with nothing playing or paused, a strip with Resume |
+| Hide empty tiles | on | No favorites saved, or no notifications: the other tile, or the media pane, gets the room |
+| Larger map on a route | on | One Map share step more while a route exists |
+| Call pop-up | on | A call opens over the side beside the map, with Minimise. Off, it is a card on a tile. Needs Call controls. |
+
+What each does on the car's screen: [dashboard.md](dashboard.md#panes). **Verified:** the
+stored form and defaults in `AppSettingsTest`; the card has been compiled and linted, not seen
+on a phone.
 
 **Source identity**
 
