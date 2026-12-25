@@ -65,7 +65,15 @@ class MediaAccessService : NotificationListenerService() {
     private val main = Handler(Looper.getMainLooper())
 
     /** Reads the shade again when the feed is turned on or un-paused. */
-    private val source = NotificationFeed.Source { main.post(::readActive) }
+    private val source = object : NotificationFeed.Source {
+        override fun requestActive() {
+            main.post(::readActive)
+        }
+
+        override fun requestOne(key: String) {
+            main.post { active(key)?.takeIf { NotificationFeed.active }?.let { show(it, describe(it, currentRanking)) } }
+        }
+    }
 
     /** A tapped row's words, fetched by key when [Speaker] reads it aloud (P8.1). */
     private val words = NotificationTextSource(::wordsOf)
@@ -95,9 +103,23 @@ class MediaAccessService : NotificationListenerService() {
         if (!feed && !calls) return
         val facts = describe(sbn, rankingMap)
         if (calls && NotificationRules.isCall(facts)) forwardCall(sbn, facts)
-        if (feed && NotificationFeed.posted(facts) == NotificationVerdict.SHOWN && NotificationFeed.repliesWanted) {
+        if (feed) show(sbn, facts)
+    }
+
+    /** Hands a notification to the feed, with its reply action when that is wanted. */
+    private fun show(sbn: StatusBarNotification, facts: NotificationFacts) {
+        if (NotificationFeed.posted(facts) == NotificationVerdict.SHOWN && NotificationFeed.repliesWanted) {
             NotificationFeed.offerReply(sbn.key, replyOf(sbn))
         }
+    }
+
+    /** The notification with [key], or null when it is no longer on the phone. */
+    private fun active(key: String): StatusBarNotification? = try {
+        getActiveNotifications(arrayOf(key))?.firstOrNull { it.key == key }
+    } catch (e: SecurityException) {
+        null
+    } catch (e: RuntimeException) {
+        null
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
@@ -136,13 +158,7 @@ class MediaAccessService : NotificationListenerService() {
      */
     private fun wordsOf(key: String): NotificationWords? {
         if (!NotificationFeed.active) return null
-        val sbn = try {
-            getActiveNotifications(arrayOf(key))?.firstOrNull { it.key == key }
-        } catch (e: SecurityException) {
-            null
-        } catch (e: RuntimeException) {
-            null
-        } ?: return null
+        val sbn = active(key) ?: return null
         val extras = sbn.notification.extras
         val last = lastMessage(extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java))
         return NotificationWords(
@@ -168,6 +184,7 @@ class MediaAccessService : NotificationListenerService() {
             -1000
         }
         val last = lastMessage(extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java))
+        val summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
         return NotificationFacts(
             key = sbn.key,
             packageName = sbn.packageName,
@@ -175,7 +192,7 @@ class MediaAccessService : NotificationListenerService() {
             importance = importance,
             ongoing = notification.flags and
                 (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0,
-            groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+            groupSummary = summary,
             category = notification.category,
             template = extras.getString(Notification.EXTRA_TEMPLATE),
             hasMediaSession = extras.containsKey(Notification.EXTRA_MEDIA_SESSION),
@@ -186,6 +203,12 @@ class MediaAccessService : NotificationListenerService() {
             sender = last?.senderPerson?.name?.toString(),
             messageText = last?.text?.toString(),
             postedMillis = sbn.postTime,
+            onlyAlertOnce = notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+            mutedByGroup = notification.group != null && notification.groupAlertBehavior ==
+                if (summary) Notification.GROUP_ALERT_CHILDREN else Notification.GROUP_ALERT_SUMMARY,
+            // The app's own group, not StatusBarNotification.getGroupKey, which the system
+            // may override for one side of it.
+            group = notification.group?.let { "${sbn.user.hashCode()}|${sbn.packageName}|$it" },
         )
     }
 

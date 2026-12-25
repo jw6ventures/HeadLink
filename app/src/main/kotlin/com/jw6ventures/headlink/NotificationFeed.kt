@@ -10,7 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * while [NotificationFeed.active]. It is pure JVM so the filter is host-tested
  * (NotificationFeedTest) against the same class the app runs.
  */
-data class NotificationFacts(
+data class NotificationFacts @JvmOverloads constructor(
     /** `StatusBarNotification.getKey()`: stable across updates, what removal names. */
     val key: String,
     val packageName: String,
@@ -38,6 +38,12 @@ data class NotificationFacts(
     val messageText: String?,
     /** `StatusBarNotification.getPostTime()`, wall-clock milliseconds. */
     val postedMillis: Long,
+    /** `FLAG_ONLY_ALERT_ONCE`: an update to it makes no sound, vibration or heads-up. */
+    val onlyAlertOnce: Boolean = false,
+    /** The other side of its group alerts for it (`getGroupAlertBehavior()`): it never sounds itself. */
+    val mutedByGroup: Boolean = false,
+    /** Identifies its group among every app's, or null in none. Compared, never drawn or reported. */
+    val group: String? = null,
 )
 
 /** Why a notification is or is not on the tile; each is counted in the report. */
@@ -70,7 +76,7 @@ enum class NotificationVerdict {
  * text, small. Held in memory only, for the session, and never written or
  * logged anywhere.
  */
-data class DashNotification(
+data class DashNotification @JvmOverloads constructor(
     val key: String,
     val appLabel: String,
     /** The message's sender, else the notification's title, else the app's name. */
@@ -81,6 +87,11 @@ data class DashNotification(
     val postedMillis: Long,
     /** The posting package, for the exclusion list. Not drawn and not reported. */
     val packageName: String,
+    /**
+     * The offer of its own reply action the feed holds ([NotificationFeed.offerReply]), or
+     * null with none: what a reply started from the card goes through, and no later one.
+     */
+    val replyRevision: Long? = null,
 )
 
 /** The filter itself: pure, so every rule has a host test. */
@@ -120,6 +131,19 @@ object NotificationRules {
         facts.packageName in excluded -> NotificationVerdict.EXCLUDED
         else -> NotificationVerdict.SHOWN
     }
+
+    /**
+     * Whether an update described by [facts] makes the phone alert again by itself; one that
+     * its group's summary alerts for is [GroupAlerts]' to tell. These are the platform's own
+     * conditions, read from the notification rather than from when it last sounded, so a
+     * message that arrives while the phone is silenced counts too.
+     */
+    fun alertsAgain(facts: NotificationFacts): Boolean =
+        facts.importance >= IMPORTANCE_DEFAULT && !facts.onlyAlertOnce && !facts.mutedByGroup
+
+    /** Whether an update would alert but for leaving that to its group's summary. */
+    fun leavesAlertToSummary(facts: NotificationFacts): Boolean =
+        facts.importance >= IMPORTANCE_DEFAULT && !facts.onlyAlertOnce && facts.mutedByGroup && !facts.groupSummary
 
     /**
      * The row for [facts], or null when there is nothing to draw.
@@ -169,6 +193,12 @@ fun interface NotificationReply {
  * listener for the phone's active notifications again ([reread]), so whatever is still
  * in the shade appears and nothing that arrived during the pause is lost.
  *
+ * **A dismissed notification** ([dismiss]) is hidden here and left alone on the phone. It
+ * stays hidden for the session, through a pause and any re-read, until an update makes the
+ * phone alert again or it is removed there. Only its key is held, in memory; never logged
+ * or reported. What tells an alert by its group's summary is kept apart, in [GroupAlerts],
+ * for a few seconds.
+ *
  * Wiring these flags to saved settings and the Ⓟ icon is the settings and dashboard
  * slices' job; this object takes plain values.
  *
@@ -184,6 +214,9 @@ object NotificationFeed {
     fun interface Source {
         /** Asynchronous. Answers through [replaceAll] on the listener's thread. */
         fun requestActive()
+
+        /** Asynchronous. Reads the one notification with [key] again, as if just posted. */
+        fun requestOne(key: String) = requestActive()
     }
 
     private val lock = Any()
@@ -193,6 +226,16 @@ object NotificationFeed {
     private class Offered(val reply: NotificationReply, val revision: Long)
     private val replies = HashMap<String, Offered>()
     private var replyRevisions = 0L
+
+    /** Keys of the notifications dismissed on the dashboard, and nothing else about them. */
+    private val dismissed = HashSet<String>()
+
+    /** What a group's summary alerted for in the last few seconds. */
+    private val groupAlerts = GroupAlerts()
+    private var dismissedReturned = 0L
+
+    /** When the pause began, wall clock, until the first re-read after it; null otherwise. */
+    private var pausedSince: Long? = null
     private val listeners = CopyOnWriteArrayList<(List<DashNotification>) -> Unit>()
     private val verdicts = IntArray(NotificationVerdict.entries.size)
     private var removedCount = 0L
@@ -212,7 +255,7 @@ object NotificationFeed {
         set(value) {
             val was = active
             field = value
-            if (!value) forget(keepPosters = false)
+            if (!value) forget(paused = false)
             changed(was)
         }
 
@@ -221,8 +264,9 @@ object NotificationFeed {
     var paused: Boolean = false
         set(value) {
             val was = active
+            if (value && !field) synchronized(lock) { pausedSince = System.currentTimeMillis() }
             field = value
-            if (value) forget(keepPosters = true)
+            if (value) forget(paused = true)
             changed(was)
         }
 
@@ -242,13 +286,20 @@ object NotificationFeed {
 
     /**
      * Whether reply actions are kept for voice replies ([offerReply]). Off by default;
-     * turning it off drops every one held.
+     * turning it off drops every one held, and turning it on re-reads the shade, since the
+     * notifications already shown offered theirs to nobody.
      */
     @Volatile
     var repliesWanted: Boolean = false
         set(value) {
+            val was = field
             field = value
-            if (!value) synchronized(lock) { replies.clear() }
+            if (value) {
+                if (!was) reread()
+                return
+            }
+            val had = synchronized(lock) { replies.isNotEmpty().also { replies.clear() } }
+            if (had) notifyListeners()
         }
 
     fun addListener(listener: (List<DashNotification>) -> Unit) {
@@ -260,18 +311,44 @@ object NotificationFeed {
     }
 
     /** The rows now, newest first. A copy: the caller may keep it on any thread. */
-    fun items(): List<DashNotification> = synchronized(lock) { rows.toList() }
+    fun items(): List<DashNotification> = synchronized(lock) {
+        rows.map { it.copy(replyRevision = replies[it.key]?.revision) }
+    }
 
     /**
      * A notification's own reply action, for a voice reply: [MediaAccessService] offers one
      * per shown notification while [repliesWanted] and [active]. Held in memory only. Each
-     * offer, an update of the same notification included, gets a new revision.
+     * offer, an update of the same notification included, gets a new revision. One for a
+     * notification with no row (dismissed, or past [MAX]) is not kept.
      */
     fun offerReply(key: String, reply: NotificationReply?) {
         if (!repliesWanted || !active) return
-        synchronized(lock) {
-            if (reply == null) replies.remove(key) else replies[key] = Offered(reply, ++replyRevisions)
+        val change = synchronized(lock) {
+            if (reply == null || rows.none { it.key == key }) {
+                replies.remove(key) != null
+            } else {
+                replies[key] = Offered(reply, ++replyRevisions)
+                true
+            }
         }
+        if (change) notifyListeners()
+    }
+
+    /**
+     * Hides a row from the tile. The notification stays on the phone, none of its actions is
+     * fired, and its reply action is let go. Nothing happens when it has no row.
+     */
+    fun dismiss(key: String) {
+        val change = synchronized(lock) {
+            rows.removeAll { it.key == key }.also {
+                if (it) {
+                    dismissed.add(key)
+                    groupAlerts.dismissed(key)
+                    replies.remove(key)
+                }
+            }
+        }
+        if (change) notifyListeners()
     }
 
     /**
@@ -309,6 +386,7 @@ object NotificationFeed {
         if (!active) return null
         val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
         val change: Boolean
+        var returned = emptyList<String>()
         synchronized(lock) {
             verdicts[verdict.ordinal]++
             if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.EXCLUDED) {
@@ -316,11 +394,17 @@ object NotificationFeed {
             }
             // An update that no longer passes (it became ongoing, say) takes its row away.
             val hadRow = rows.removeAll { it.key == facts.key }
-            val row = if (verdict == NotificationVerdict.SHOWN) NotificationRules.row(facts) else null
+            if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.GROUP_SUMMARY) {
+                returned = groupAlerts.alerted(facts, dismissed).filter(::comeBack)
+            }
+            val shown = verdict == NotificationVerdict.SHOWN && facts.key !in dismissed
+            val row = if (shown) NotificationRules.row(facts) else null
             if (row != null) insert(row)
             change = hadRow || row != null
         }
         if (change) notifyListeners()
+        // A summary posted after its conversation: only the key was kept, so its row is read anew.
+        returned.filter { it != facts.key }.forEach { source?.requestOne(it) }
         return verdict
     }
 
@@ -328,6 +412,8 @@ object NotificationFeed {
     fun removed(key: String) {
         val change = synchronized(lock) {
             replies.remove(key)
+            dismissed.remove(key)
+            groupAlerts.forget(key)
             rows.removeAll { it.key == key }.also { if (it) removedCount++ }
         }
         if (change) notifyListeners()
@@ -336,19 +422,30 @@ object NotificationFeed {
     /**
      * The listener's answer to [Source.requestActive]: every active notification. Replaces
      * the rows wholesale; the verdicts are counted as if each had just been posted.
+     *
+     * A dismissed one stays hidden, since being read again is not an alert, unless it was
+     * posted again, alerting, during the pause this re-read ends: nothing was read then, so
+     * this is the first sight of that update. Only each one's last post can be seen, so an
+     * alert that a silent post followed during the pause is missed.
      */
     fun replaceAll(all: List<NotificationFacts>) {
         if (!active) return
         synchronized(lock) {
             rows.clear()
             replies.clear()
+            dismissed.retainAll(all.mapTo(HashSet()) { it.key })
+            val since = pausedSince
+            pausedSince = null
+            val alerted = if (since == null) emptySet() else GroupAlerts.among(all.filter { it.postedMillis >= since }, dismissed)
             for (facts in all) {
                 val verdict = NotificationRules.verdict(facts, ownPackage, exclusions)
                 verdicts[verdict.ordinal]++
                 if (verdict == NotificationVerdict.SHOWN || verdict == NotificationVerdict.EXCLUDED) {
                     posters.add(facts.packageName)
                 }
-                if (verdict == NotificationVerdict.SHOWN) NotificationRules.row(facts)?.let(::insert)
+                if (verdict != NotificationVerdict.SHOWN) continue
+                if (facts.key in alerted) comeBack(facts.key)
+                if (facts.key !in dismissed) NotificationRules.row(facts)?.let(::insert)
             }
         }
         notifyListeners()
@@ -362,12 +459,26 @@ object NotificationFeed {
         source.requestActive()
     }
 
+    /** Called on a timer, so that what [GroupAlerts] holds goes in time when nothing more is posted. */
+    fun expireGroupAlerts(now: Long) = synchronized(lock) { groupAlerts.expire(now) }
+
+    /** How many posts [GroupAlerts] holds. For tests. */
+    val groupAlertsHeld: Int
+        get() = synchronized(lock) { groupAlerts.held }
+
+    /** A projection starts: the count of dismissed ones that came back is this session's. */
+    fun beginSession() = synchronized(lock) { dismissedReturned = 0 }
+
     /** Drops everything: rows, posters and counters. For tests and a fresh session. */
     fun clear() {
         synchronized(lock) {
             rows.clear()
             replies.clear()
             posters.clear()
+            dismissed.clear()
+            groupAlerts.clear()
+            dismissedReturned = 0
+            pausedSince = null
             verdicts.fill(0)
             removedCount = 0
             rereads = 0
@@ -382,7 +493,8 @@ object NotificationFeed {
         "notifications_enabled=$enabled notifications_paused=$paused " +
             "notifications_held=${rows.size} notifications_removed=$removedCount " +
             "notifications_rereads=$rereads notifications_posting_apps=${posters.size} " +
-            "notifications_excluded_apps=${exclusions.size}\n$byVerdict\n"
+            "notifications_excluded_apps=${exclusions.size} " +
+            "notifications_dismissed_returned=$dismissedReturned\n$byVerdict\n"
     }
 
     /** Newest first, by the phone's post time; bounded. Called under [lock]. */
@@ -393,12 +505,23 @@ object NotificationFeed {
         while (rows.size > MAX) rows.removeAt(rows.size - 1)
     }
 
-    private fun forget(keepPosters: Boolean) {
+    /** An alerting update: [key] is no longer dismissed. Returns whether it was. Called under [lock]. */
+    private fun comeBack(key: String): Boolean = dismissed.remove(key).also {
+        groupAlerts.forget(key)
+        if (it) dismissedReturned++
+    }
+
+    /** Drops what is held; a pause keeps the apps seen and what was dismissed. */
+    private fun forget(paused: Boolean) {
         val had = synchronized(lock) {
             val any = rows.isNotEmpty()
             rows.clear()
             replies.clear()
-            if (!keepPosters) posters.clear()
+            groupAlerts.clear()
+            if (!paused) {
+                posters.clear()
+                dismissed.clear()
+            }
             any
         }
         if (had) notifyListeners()

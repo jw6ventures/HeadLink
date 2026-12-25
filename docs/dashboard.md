@@ -385,8 +385,9 @@ follows what it shows:
 | 2 | A POI card (tapped marker, or search ahead) | gas, food, shop, places, gas ahead… |
 | 3 | The weather view, opened from the header | weather |
 | 4 | A weather alert at or above the chosen level, not dismissed | weather alert |
-| 5 | Notifications, when turned on, not paused, and any present | notifications |
-| 6 | Empty: "No notifications" or "Notifications paused" | notifications |
+| 5 | A tapped notification's card | notifications |
+| 6 | Notifications, when turned on, not paused, and any present | notifications |
+| 7 | Empty: "No notifications" or "Notifications paused" | notifications |
 
 - **What wins.** A call outranks everything, because a missed call costs more than a
   missed message. Ⓟ hides neither calls nor alerts: it pauses notifications, not safety
@@ -394,14 +395,16 @@ follows what it shows:
 - **A call closes any open POI card or weather view, and they do not come back.**
 - **One tapped view at a time.** Opening the weather view closes the POI card, and the
   reverse.
-- **Auto-close.** An untouched POI card closes after 60 s, and an untouched weather view
-  after 30 s.
+- **A notification's card gives way to all four sources above it**, and does not come back
+  after them.
+- **Auto-close.** An untouched POI card closes after 60 s, an untouched weather view after
+  30 s, and a notification's card 30 s after its notification has been read.
 - **The trip panel never displaces the flex tile.** During a route, one tile is the trip
   and the other is whatever is happening.
 
 ### Notifications
 
-**Where:** `NotificationFeed.kt`, `MediaAccessService.kt`.
+**Where:** `NotificationFeed.kt`, `NotificationCard.kt`, `MediaAccessService.kt`.
 
 *Notifications on the dashboard* is off by default, and off means the listener reads
 nothing.
@@ -413,10 +416,58 @@ nothing.
   "App · text", small. Who and which app is what a glance needs; the rest is for reading
   aloud.
 - **Tap a row** to have the notification read aloud. The row flashes for 800 ms and stays
-  lit while it is spoken ([audio-and-speech.md](audio-and-speech.md)).
+  lit while it is spoken ([audio-and-speech.md](audio-and-speech.md)). Its card opens over
+  the list whether or not anything is spoken.
 - **Removed on the phone** means removed from the tile.
 - **Un-pausing Ⓟ** re-reads the phone's shade, so nothing that arrived during the pause is
   lost.
+
+**The card** (`NotificationCard`) shows the sender or title, the app's name, and the row's
+own text wrapped over the lines above the buttons (two at every size). Nothing more is
+fetched or kept than the row holds. An update changes what the open card says and offers,
+not how long it stays.
+
+- **Back** returns to the list. The row stays and a read goes on.
+- **Dismiss** takes the row away and stops its read. The phone is not touched: the
+  notification stays in the shade, unread, and none of its actions is fired.
+- **Reply** starts the voice assistant at "What's your reply to <sender>?"
+  ([audio-and-speech.md](audio-and-speech.md)). It is drawn only while it would work: *Voice
+  input* on, a speech model chosen, *Reply to messages by voice* on and usable, and a reply
+  action held for this notification (`FlexRules.canReply`; the service checks the settings
+  every second).
+- **A tap on the rest of the card** stops the read of its notification. With nothing being
+  read it does nothing.
+- **It closes** 30 s after the read ends, however it ended, or 30 s after the tap when
+  nothing was read; with any of the three buttons; when its notification leaves the list;
+  with Ⓟ; and when something above it takes the tile.
+
+**A dismissed notification** stays hidden for the session, through a pause and any re-read
+of the shade, and "reply" by voice does not find it. It comes back as a new row when an
+update makes the phone alert again: default importance or higher, and without
+`FLAG_ONLY_ALERT_ONCE`. `NotificationRules.alertsAgain` reads that from the notification
+itself and not from when it last sounded, so a message that arrives while the phone is on
+Do Not Disturb brings it back too. A messenger may leave a conversation's alert to its
+group's summary (`GROUP_ALERT_SUMMARY`; Telegram does once two chats are waiting). That one
+comes back when the summary is posted, alerting, within 5 s of the update, whichever came
+first (`GroupAlerts.kt`). An alert from before the dismissal does not count. Its
+siblings, posted again to alert only once, stay hidden, and so does an update with no
+alerting summary, which is how AndroidX marks a silent one.
+
+During a pause nothing is read, so the re-read after it applies the same rule to each
+notification's last post alone. If a messenger alerted for a dismissed chat and then posted
+it again silently within that pause, as Telegram does when another chat gets a message, that
+chat stays hidden.
+
+The dismissed list is keys only, in memory, and is forgotten when the session ends or
+notifications are turned off; one removed on the phone is dropped from it. What matches an
+update to its group's summary (key, group and post time) is held apart from it, in memory,
+and goes after 5 s, checked every second. *Notifications on the dashboard* is checked every
+second of the projection: turned off on the phone, it closes the card and empties the list
+at once.
+
+The report counts cards opened (`dashboard_notification_cards`), closed by the timeout and by
+Back, dismissals, replies started from a card, and dismissed notifications that came back
+(`notifications_dismissed_returned`). Never whose, or from which app.
 
 ### Calls and the keypad
 

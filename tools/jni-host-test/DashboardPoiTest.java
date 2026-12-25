@@ -24,6 +24,7 @@ import com.jw6ventures.headlink.CallSource;
 import com.jw6ventures.headlink.CallState;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardLayout;
+import com.jw6ventures.headlink.DashNotification;
 import com.jw6ventures.headlink.DashboardPalette;
 import com.jw6ventures.headlink.FlexRules;
 import com.jw6ventures.headlink.FlexSource;
@@ -433,6 +434,15 @@ public final class DashboardPoiTest {
         check(d.nextFrame(NOON + 20).getFlex() == FlexSource.WEATHER, "and the tile shows the view");
         openAtCentre(d, l);
         check(!d.weatherOpen() && d.nextFrame(NOON + 30).getFlex() == FlexSource.POI, "a marker tap closes the weather view");
+        d.closePoiCard();
+        d.notifications(List.of(new DashNotification("k", "App", "Sender", "Text", NOON, "org.example")));
+        Box list = l.getNotificationsList();
+        tap(d, new Box(list.getX(), list.getY(), list.getWidth(), l.getNotificationRowHeight()), NOON + 40);
+        check(d.nextFrame(NOON + 40).getFlex() == FlexSource.NOTIFICATION_CARD, "a tapped notification's card");
+        openAtCentre(d, l);
+        check(d.nextFrame(NOON + 50).getFlex() == FlexSource.POI, "gives way to a place's");
+        d.closePoiCard();
+        check(d.nextFrame(NOON + 60).getFlex() == FlexSource.NOTIFICATIONS, "and does not come back after it");
     }
 
     private static void anUntouchedCardCloses() {

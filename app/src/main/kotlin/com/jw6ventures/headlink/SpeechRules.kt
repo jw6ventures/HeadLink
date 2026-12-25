@@ -341,6 +341,17 @@ class SpeechQueue {
     }
 
     /**
+     * The notification [key] was dismissed: a read of it stops. Not a tap to be counted as
+     * one, and never the start of a read. Returns whether it was being read.
+     */
+    fun stopReading(key: String, nowMillis: Long): Boolean {
+        val playing = current ?: return false
+        if (playing.kind != SpeechKind.NOTIFICATION || playing.key != key) return false
+        ended(playing, SpeechEnd.STOPPED, nowMillis)
+        return true
+    }
+
+    /**
      * A turn prompt is due. It always wins: QUEUE_FLUSH cuts off whatever is
      * being said, a notification included, and that notification is not resumed.
      */

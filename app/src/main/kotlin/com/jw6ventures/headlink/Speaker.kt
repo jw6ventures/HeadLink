@@ -339,6 +339,15 @@ object Speaker {
         readingChanged()
     }
 
+    /** The notification [key] was dismissed on the dashboard: a read of it in progress stops. */
+    fun stopReading(key: String) {
+        if (!queue.stopReading(key, now())) return
+        stopSpeech()
+        lingerThenAbandon()
+        SessionController.note("notification read aloud stopped")
+        readingChanged()
+    }
+
     /**
      * A turn prompt, from [Guide]. It cuts off whatever is being said. The note names
      * the stage, never the words.

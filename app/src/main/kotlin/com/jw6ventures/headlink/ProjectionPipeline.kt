@@ -655,6 +655,14 @@ class ProjectionPipeline(
     /** A notification row tapped to be read aloud, once, or null (P7.8). */
     fun takeReadAloud(): DashNotification? = dashboard?.takeReadAloud()
 
+    /** Dismiss or Reply pressed on the notification card since the last call, once, or null. */
+    fun takeNotificationCardAction(): NotificationCardAction? = dashboard?.takeNotificationCardAction()
+
+    /** What Reply on the notification card needs, as the phone's settings have it now. */
+    fun replyConditions(conditions: ReplyConditions) {
+        dashboard?.replyConditions(conditions)
+    }
+
     /** The notification being read aloud, whose row stays lit, or null (P8.1). */
     fun reading(key: String?) {
         dashboard?.reading(key)
