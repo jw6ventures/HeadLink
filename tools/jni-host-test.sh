@@ -26,6 +26,13 @@
 #   both call routes, the pop-up keypad and its tones, the answer and decline colours in
 #   both palettes, and that no report, note or printed snapshot carries a caller, a
 #   notification or a keypad digit.
+# * PaneLayoutTest: every arrangement of the panes at 726x480, 800x480 and 1920x1080 on both
+#   sides — nothing overlaps or is cut off, no part of the screen is empty and no target is
+#   smaller than at half share.
+# * DashboardPanesTest: what the tiles hold, the cards over them, the panes that move by
+#   themselves, the call pop-up, the expanded panes, and that nothing moves under a finger or
+#   takes a press meant for what was there before.
+# * DriveDetailsTest: the drive details tile's figures and where each is a dash.
 # * RoutePlannerTest: the routing thread over a stand-in RouteEngine - a typed request read
 #   as two points or nothing, a newer request superseding one in progress and stopping its
 #   search through the handle, an engine's refusal, a crash or running out of memory failing
@@ -370,6 +377,9 @@ java -cp "$out:$classes:$stdlib" DemoSceneTest
 java -cp "$out:$classes:$stdlib" DashboardTest
 java -cp "$out:$classes:$stdlib" DashboardTripTest
 java -cp "$out:$classes:$stdlib" DashboardFlexTest
+java -cp "$out:$classes:$stdlib" PaneLayoutTest
+java -cp "$out:$classes:$stdlib" DashboardPanesTest
+java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest

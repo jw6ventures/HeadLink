@@ -39,7 +39,7 @@ class NextStep @JvmOverloads constructor(
     val destinationMetres: Double,
     val destinationSeconds: Int,
     /**
-     * The next [RouteFollower.LATER_STEPS] maneuvers after this one, in order, for the
+     * The next [RouteFollower.LATER_STEPS_MOST] maneuvers after this one, in order, for the
      * dashboard's trip panel (P7.4). Measured from the same position as [metres], so the
      * panel and the card cannot disagree about where the vehicle is. Never sent on the
      * wire: the cluster is told one maneuver at a time.
@@ -199,7 +199,7 @@ class RouteFollower(val route: Route, private val generation: Long) {
             seconds = (secondsAt(along[index]) - now).roundToInt(),
             destinationMetres = destinationM,
             destinationSeconds = (secondsAt(totalM) - now).roundToInt(),
-            later = (k + 1 until minOf(steps.size, k + 1 + LATER_STEPS)).map { j ->
+            later = (k + 1 until minOf(steps.size, k + 1 + LATER_STEPS_MOST)).map { j ->
                 LaterStep(steps[j].second, along[steps[j].first] - from + lead)
             },
             sign = sign,
@@ -293,11 +293,14 @@ class RouteFollower(val route: Route, private val generation: Long) {
         private const val BACK_M = 50.0
         private const val AHEAD_M = 1_000.0
         /**
-         * Maneuvers past the next one that the trip panel shows: two, which is
+         * Maneuvers past the next one that the trip panel shows at its normal size: two, which is
          * what fits beside each other in a tile at 800x480, and as far ahead as a glance
          * needs — the rest of the route is on the map.
          */
         const val LATER_STEPS = 2
+
+        /** The most the expanded trip panel shows, and so how many each fix works out. */
+        const val LATER_STEPS_MOST = 8
         /** Step identities are `generation * STRIDE + index`, so routes never share one. */
         const val STEP_ID_STRIDE = 1_000_000L
         private const val METRES_PER_DEGREE = 6_371_000.0 * PI / 180.0

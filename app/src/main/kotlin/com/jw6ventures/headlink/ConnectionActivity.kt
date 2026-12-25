@@ -136,6 +136,13 @@ class ConnectionActivity : Activity() {
     private lateinit var sceneAreaSpinner: Spinner
     private lateinit var sceneSpinner: Spinner
     private lateinit var mapSideSpinner: Spinner
+    private lateinit var mapShareSpinner: Spinner
+    private lateinit var leftTileSpinner: Spinner
+    private lateinit var rightTileSpinner: Spinner
+    private lateinit var shrinkIdleMediaCheck: CompoundButton
+    private lateinit var hideEmptyTilesCheck: CompoundButton
+    private lateinit var growMapOnRouteCheck: CompoundButton
+    private lateinit var callPopupCheck: CompoundButton
     private lateinit var speedUnitSpinner: Spinner
     private lateinit var autoStartCheck: CompoundButton
     private lateinit var diagnosticsCheck: CompoundButton
@@ -240,6 +247,8 @@ class ConnectionActivity : Activity() {
     /** Held, unlike most rows, because these hide with the scene, the cluster or the sensors. */
     private lateinit var speedUnitRow: View
     private lateinit var mapSideRow: View
+    private lateinit var mapShareRow: View
+    private lateinit var panesCard: View
     private lateinit var navigationUnitsRow: View
     private lateinit var navigationForceRow: View
     private lateinit var navigationScriptRow: View
@@ -1590,6 +1599,8 @@ class ConnectionActivity : Activity() {
         val dashboard = sceneSpinner.selectedItem == SessionSettings.SCENE_DASHBOARD
         mapSideSpinner.isEnabled = sceneSpinner.isEnabled && dashboard
         mapSideRow.visibility = if (dashboard) View.VISIBLE else View.GONE
+        mapShareRow.visibility = mapSideRow.visibility
+        panesCard.visibility = mapSideRow.visibility
         // The unit is the dashboard header's; the demo scene draws no speed at all.
         speedUnitSpinner.isEnabled = sceneSpinner.isEnabled && dashboard
         speedUnitRow.visibility = if (dashboard) View.VISIBLE else View.GONE
@@ -2812,6 +2823,13 @@ class ConnectionActivity : Activity() {
         sceneAreaSpinner = spinner(SessionSettings.SCENE_AREAS)
         sceneSpinner = spinner(SessionSettings.SCENES)
         mapSideSpinner = spinner(MAP_SIDES)
+        mapShareSpinner = spinner(MapShare.LABELS)
+        leftTileSpinner = spinner(TileContent.LABELS)
+        rightTileSpinner = spinner(TileContent.LABELS)
+        shrinkIdleMediaCheck = switch(R.string.shrink_idle_media_label)
+        hideEmptyTilesCheck = switch(R.string.hide_empty_tiles_label)
+        growMapOnRouteCheck = switch(R.string.grow_map_on_route_label)
+        callPopupCheck = switch(R.string.call_popup_label)
         // Opens on the first entry, which is why [SpeedUnit] lists mph first.
         speedUnitSpinner = spinner(SpeedUnit.LABELS)
         // P7.1's settings, on the Settings tab since P7.7.
@@ -3145,6 +3163,16 @@ class ConnectionActivity : Activity() {
         // Settings: the everyday choices, each a few words with its ⓘ.
         speedUnitRow = ui.labelled(R.string.speed_unit_label, R.string.speed_unit_help, speedUnitSpinner)
         mapSideRow = ui.labelled(R.string.map_side_label, null, mapSideSpinner)
+        mapShareRow = ui.labelled(R.string.map_share_label, R.string.map_share_help, mapShareSpinner)
+        panesCard = ui.card(
+            ui.title(R.string.panes_title),
+            ui.labelled(R.string.left_tile_label, R.string.tile_help, leftTileSpinner),
+            ui.labelled(R.string.right_tile_label, null, rightTileSpinner),
+            ui.withHelp(shrinkIdleMediaCheck, R.string.shrink_idle_media_label, R.string.shrink_idle_media_help),
+            ui.withHelp(hideEmptyTilesCheck, R.string.hide_empty_tiles_label, R.string.hide_empty_tiles_help),
+            ui.withHelp(growMapOnRouteCheck, R.string.grow_map_on_route_label, R.string.grow_map_on_route_help),
+            ui.withHelp(callPopupCheck, R.string.call_popup_label, R.string.call_popup_help),
+        )
         navigationUnitsRow = ui.labelled(R.string.navigation_units_label, null, navigationUnitsSpinner)
         navigationForceRow = ui.withHelp(navigationForceCheck, R.string.navigation_force_label, R.string.navigation_force_help)
         navigationScriptRow = ui.withHelp(navigationScriptCheck, R.string.navigation_script_label, R.string.navigation_script_help)
@@ -3164,9 +3192,11 @@ class ConnectionActivity : Activity() {
                 ui.labelled(R.string.over_limit_margin_label, R.string.over_limit_margin_help, overLimitMarginSpinner),
                 ui.labelled(R.string.clock_format_label, R.string.clock_format_help, clockFormatSpinner),
                 mapSideRow,
+                mapShareRow,
                 ui.labelled(R.string.marker_colour_label, null, markerColourSpinner),
                 ui.labelled(R.string.day_night_label, R.string.day_night_help, dayNightSpinner),
             ),
+            panesCard,
             ui.card(
                 ui.title(R.string.adaptive_zoom_title),
                 ui.withHelp(adaptiveZoomCheck, R.string.adaptive_zoom_label, R.string.adaptive_zoom_help),
@@ -3375,6 +3405,13 @@ class ConnectionActivity : Activity() {
         sceneAreaSpinner.setSelection(SessionSettings.SCENE_AREAS.indexOf(saved.sceneArea))
         sceneSpinner.setSelection(SessionSettings.SCENES.indexOf(saved.scene))
         mapSideSpinner.setSelection(if (saved.mapOnLeft) 0 else 1)
+        mapShareSpinner.setSelection(saved.panes.mapShare.ordinal)
+        leftTileSpinner.setSelection(saved.panes.left.ordinal)
+        rightTileSpinner.setSelection(saved.panes.right.ordinal)
+        shrinkIdleMediaCheck.isChecked = saved.panes.shrinkIdleMedia
+        hideEmptyTilesCheck.isChecked = saved.panes.hideEmptyTiles
+        growMapOnRouteCheck.isChecked = saved.panes.growMapOnRoute
+        callPopupCheck.isChecked = saved.panes.callPopup
         speedUnitSpinner.setSelection(saved.speedUnit.ordinal)
         autoStartCheck.isChecked = saved.autoStart
         wirelessAutoCheck.isChecked = saved.wirelessAutoStart
@@ -3458,6 +3495,13 @@ class ConnectionActivity : Activity() {
         sceneAreaSpinner.saves { s, i -> s.copy(sceneArea = SessionSettings.SCENE_AREAS[i]) }
         sceneSpinner.saves { s, i -> s.copy(scene = SessionSettings.SCENES[i]) }
         mapSideSpinner.saves { s, i -> s.copy(mapOnLeft = i == 0) }
+        mapShareSpinner.saves { s, i -> s.copy(panes = s.panes.copy(mapShare = MapShare.entries[i])) }
+        leftTileSpinner.saves { s, i -> s.copy(panes = s.panes.copy(left = TileContent.entries[i])) }
+        rightTileSpinner.saves { s, i -> s.copy(panes = s.panes.copy(right = TileContent.entries[i])) }
+        shrinkIdleMediaCheck.saves { s, on -> s.copy(panes = s.panes.copy(shrinkIdleMedia = on)) }
+        hideEmptyTilesCheck.saves { s, on -> s.copy(panes = s.panes.copy(hideEmptyTiles = on)) }
+        growMapOnRouteCheck.saves { s, on -> s.copy(panes = s.panes.copy(growMapOnRoute = on)) }
+        callPopupCheck.saves { s, on -> s.copy(panes = s.panes.copy(callPopup = on)) }
         speedUnitSpinner.saves { s, i -> s.copy(speedUnit = SpeedUnit.entries[i]) }
         autoStartCheck.saves { s, on -> s.copy(autoStart = on) }
         wirelessAutoCheck.saves { s, on -> s.copy(wirelessAutoStart = on) }

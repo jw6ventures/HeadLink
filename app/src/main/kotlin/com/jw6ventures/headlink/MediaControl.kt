@@ -65,6 +65,8 @@ class MediaControl(
         positionMs: Long,
         /** The track's length in milliseconds, or -1 when the player does not give one. */
         durationMs: Long,
+        /** The album, or empty when the player does not give one. */
+        album: String,
     ) -> Unit,
 ) {
     private val audio: AudioManager? = context.getSystemService(AudioManager::class.java)
@@ -252,6 +254,7 @@ class MediaControl(
         val source = controller?.let { label(it.packageName) } ?: ""
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val stateName = STATE_NAMES[wire] ?: "unknown"
         val result = NativeBridge.submitNowPlaying(
             handle,
@@ -260,7 +263,7 @@ class MediaControl(
             source,
             title,
             artist,
-            metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
+            album,
         )
         if (result < 0) {
             publishFailures++
@@ -270,7 +273,7 @@ class MediaControl(
             lastSource = source.ifEmpty { "-" }
             // Only what actually went to the session reaches the screen, so the projected
             // picture cannot claim a track the head unit was never told about.
-            onNowPlaying(access, stateName, source, title, artist, artFor(metadata, title, artist), positionNow, durationMs)
+            onNowPlaying(access, stateName, source, title, artist, artFor(metadata, title, artist), positionNow, durationMs, album)
         }
     }
 

@@ -357,7 +357,8 @@ class ProjectionPipeline(
                     }
                 }
                 val snapshot = board.nextFrame(System.currentTimeMillis())
-                renderer.draw(board.layout, snapshot, now - startedNs)
+                // The layout the snapshot was made for: a touch may have changed the board's since.
+                renderer.draw(snapshot.layout, snapshot, now - startedNs)
                 rendered++
             }
         }
@@ -721,6 +722,7 @@ class ProjectionPipeline(
         positionMs: Long = -1L,
         durationMs: Long = -1L,
         atMillis: Long = System.currentTimeMillis(),
+        album: String = "",
     ) {
         scene?.nowPlaying(access, state, source, title, artist)
         // The bitmap goes to the renderer, which owns drawing; the dashboard gets only
@@ -729,7 +731,7 @@ class ProjectionPipeline(
         dashboard?.nowPlaying(
             access, state, source, title, artist,
             art?.let { "$title|$artist|${it.width}x${it.height}|${it.generationId}" },
-            positionMs, durationMs, atMillis,
+            positionMs, durationMs, atMillis, album,
         )
     }
 

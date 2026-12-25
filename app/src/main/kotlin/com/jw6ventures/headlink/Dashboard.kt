@@ -77,10 +77,10 @@ enum class OfferLayout(val key: String) {
 
 /**
  * Layout of the projected dashboard inside the video content rectangle (spec §8.2): a
- * status header across the top, an owned map filling one half below it, and the other
- * half holding the media pane over two tiles, the first of which lists the saved places —
- * or, while a route exists, is the trip panel (P7.4) — and the second of which is the
- * flex tile. The turn card lies across the top of the map during a route.
+ * status header across the top, an owned map at one side below it, and beside the map the
+ * media pane over two tiles. How wide the map is, what the tiles hold and which panes are
+ * there at all is the [arrangement]'s to say. The turn card lies across the top of the map
+ * during a route.
  *
  * The map side is configurable because which side falls to hand depends on the vehicle,
  * and getting it wrong is only discoverable from the driver's seat — the same reason
@@ -94,6 +94,8 @@ class DashboardLayout @JvmOverloads constructor(
     val mapOnLeft: Boolean,
     /** How the turn card divides for an offer (P9.6); [defaultOfferLayout] unless a test asks. */
     val offerLayout: OfferLayout = defaultOfferLayout,
+    /** Which panes are shown and what each holds; [PaneBoxes] says where that puts them. */
+    val arrangement: Arrangement = Arrangement(),
 ) {
     val margin: Int = maxOf(2, width / 96)
 
@@ -103,39 +105,50 @@ class DashboardLayout @JvmOverloads constructor(
     private val bodyY: Int = y + header
     private val bodyHeight: Int = height - header
 
-    val paneWidth: Int = (width - 3 * margin) / 2
     val paneHeight: Int = bodyHeight - 2 * margin
 
-    private val leftX: Int = x + margin
-    private val rightX: Int = x + 2 * margin + paneWidth
+    /** The sizes at half share, which no arrangement goes under. */
+    private val measures = PaneMeasures(width, height, margin, header)
 
-    val map: Box = Box(if (mapOnLeft) leftX else rightX, bodyY + margin, paneWidth, paneHeight)
+    /** The map over everything under the header, by the driver's own button. */
+    private val mapAlone: Boolean = arrangement.expanded == Pane.MAP
 
-    private val originX: Int = if (mapOnLeft) rightX else leftX
-    private val rowHeight: Int = (paneHeight - margin) / 2
+    private val mapWidth: Int = if (mapAlone) width - 2 * margin else arrangement.share.of(measures.available)
+
+    /** What is left beside the map: the media pane and the tiles, and the pop-ups over them. */
+    private val side: Box = run {
+        val w = if (arrangement.share == MapShare.HALF) measures.halfWidth else measures.available - arrangement.share.of(measures.available)
+        val left = if (mapOnLeft) x + width - margin - w else x + margin
+        Box(left, bodyY + margin, if (mapAlone) 0 else w, if (mapAlone) 0 else paneHeight)
+    }
+
+    /** The width of the side beside the map. */
+    val paneWidth: Int get() = side.width
+
+    val map: Box = Box(
+        if (mapOnLeft || mapAlone) x + margin else side.right + margin,
+        bodyY + margin,
+        // A pixel the halves leave over goes to the map, so the two always meet the margins.
+        if (mapAlone) mapWidth else width - 3 * margin - side.width,
+        paneHeight,
+    )
+
+    private val panes = PaneBoxes(measures, side, arrangement)
 
     /**
-     * Now playing, across the full width of the half the map does not occupy.
+     * Now playing, across the full width of the side the map does not occupy.
      *
      * It takes the whole top row rather than one tile of four because it is the only
      * tile with something to show at a glance — cover art, a title and three targets
      * a driver has to hit without looking. A quarter of the half-screen made the
      * transport buttons smaller than a fingertip deserves at arm's length.
      */
-    val media: Box = Box(originX, bodyY + margin, paneWidth, rowHeight)
+    val media: Box = panes.media
 
-    /** The configurable tiles, side by side under the media pane. */
-    val tiles: List<Box> = run {
-        val tileWidth = (paneWidth - margin) / 2
-        (0 until TILES).map { index ->
-            Box(
-                originX + index * (tileWidth + margin),
-                media.bottom + margin,
-                tileWidth,
-                rowHeight,
-            )
-        }
-    }
+    /** The two tiles, left then right in the settings' order; one not shown has no size. */
+    val tiles: List<Box> = panes.tiles
+
+    private val mediaBoxes = MediaBoxes(measures, media, arrangement.media)
 
     /**
      * Square cover art at the left of the media pane.
@@ -143,25 +156,23 @@ class DashboardLayout @JvmOverloads constructor(
      * Capped at a third of the pane width as well as its height: sized on height alone
      * it took nearly half the pane, which left the title truncated and squeezed the
      * three transport buttons into the remainder. The art is the least important thing
-     * here — it is the only element a driver never needs to read.
+     * here — it is the only element a driver never needs to read. A pane that has the whole
+     * side has room for it larger ([MediaBoxes]).
      */
-    val albumArt: Box = run {
-        val size = minOf(media.height - 2 * margin, media.width / 3)
-        val side = maxOf(0, size)
-        Box(media.x + margin, media.y + (media.height - side) / 2, side, side)
-    }
+    val albumArt: Box = mediaBoxes.art
 
-    /** Where the media pane's text and controls start, clear of the art. */
-    private val mediaContentX: Int = albumArt.right + margin
+    /** The media pane's title, artist, album and player. */
+    val mediaText: Box = mediaBoxes.text
 
     /**
      * Diameter of the floating map controls.
      *
      * Sized against the pane rather than the frame, and generously: these are pressed
      * from the driver's seat, at arm's length, in a moving vehicle. A control small
-     * enough to look tidy on a phone is one a driver has to aim at.
+     * enough to look tidy on a phone is one a driver has to aim at. The same at every map
+     * share, so the bubbles are neither smaller on a narrow map nor move under a learned finger.
      */
-    val bubbleSize: Int = maxOf(24, minOf(map.width, map.height) / 8)
+    val bubbleSize: Int = measures.bubble
 
     /**
      * The floating controls in the map pane's bottom-left corner, stacked upwards from
@@ -202,6 +213,15 @@ class DashboardLayout @JvmOverloads constructor(
      */
     val attributionTop: Int = map.bottom - margin / 2 - attributionTextSize
 
+    /** Under half the width, the map's controls and credits no longer fit beside each other everywhere. */
+    private val mapNarrow: Boolean = map.width < measures.halfWidth
+
+    private val trafficCreditPad: Int = maxOf(1, attributionTextSize * 3 / 10)
+    private val trafficCreditHeight: Int = attributionTextSize + 2 * trafficCreditPad
+
+    /** What the zoom stack stands above: the credit, and on a narrow map the traffic credit over it. */
+    private val creditsTop: Int = attributionTop - if (mapNarrow) trafficCreditHeight else 0
+
     /**
      * The zoom bubbles (P7.2), + above −, in the pane's bottom-right corner
      * above the credit: index 0 is + and 1 is −, in [ZOOM_ACTIONS] order.
@@ -213,7 +233,7 @@ class DashboardLayout @JvmOverloads constructor(
      */
     fun zoomBubble(index: Int): Box {
         val fromBottom = ZOOM_ACTIONS.size - 1 - index
-        val bottom = attributionTop - margin - fromBottom * (bubbleSize + margin)
+        val bottom = creditsTop - margin - fromBottom * (bubbleSize + margin)
         return Box(map.right - margin - bubbleSize, bottom - bubbleSize, bubbleSize, bubbleSize)
     }
 
@@ -230,6 +250,15 @@ class DashboardLayout @JvmOverloads constructor(
         return Box(left, top, width, height)
     }
 
+    /**
+     * Expands the map to everything under the header and puts it back: a bubble like the
+     * others at the top of the zoom stack, where it stays whatever the map's width.
+     */
+    val mapExpand: Box = run {
+        val zoomIn = zoomBubble(0)
+        Box(zoomIn.x, zoomIn.y - margin - bubbleSize, bubbleSize, bubbleSize)
+    }
+
     /** The zoom action at a point, or null. Square targets, as [hitMapBubble] explains. */
     fun hitZoomBubble(px: Int, py: Int): String? =
         ZOOM_ACTIONS.indices.firstOrNull { zoomBubble(it).contains(px, py) }?.let { ZOOM_ACTIONS[it] }
@@ -237,11 +266,13 @@ class DashboardLayout @JvmOverloads constructor(
     /**
      * The Home Assistant button where the header has no room for it (James, 28 October
      * 2026): a bubble like the others, a margin right of recentre along the map pane's
-     * bottom edge, clear of the compass column's Gas, Food and Shop and of both credits.
+     * bottom edge, clear of the compass column's Gas, Food and Shop and of both credits. On a
+     * map narrower than half the width the ODbL credit reaches under it, so it stands above that.
      */
     val homeAssistantBubble: Box = run {
         val recentre = mapBubble(0)
-        Box(recentre.right + margin, recentre.y, bubbleSize, bubbleSize)
+        val y = if (mapNarrow) zoomBubble(ZOOM_ACTIONS.size - 1).y else recentre.y
+        Box(recentre.right + margin, y, bubbleSize, bubbleSize)
     }
 
     /**
@@ -373,34 +404,67 @@ class DashboardLayout @JvmOverloads constructor(
 
     /**
      * The strip across the top of a tile that carries its label; the tile's content
-     * starts under it.
+     * starts under it. As tall as at half share however tall the tile is, so the height a
+     * tile gains goes to its content.
      */
-    fun tileTitleHeight(tile: Box): Int = tile.height / 5
+    fun tileTitleHeight(tile: Box): Int = minOf(measures.tileStrip, tile.height / 4)
+
+    /** The tallest a line of the large media pane's text is, however much room there is. */
+    val tileLineHeight: Float = measures.rowHeight / 6f
+
+    /** What a tile has for its content, under its label. */
+    private fun tileContent(tile: Box): Box {
+        val top = tile.y + tileTitleHeight(tile)
+        return Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), maxOf(0, tile.bottom - margin - top))
+    }
+
+    private fun tileOf(vararg views: TileView): Box? = tiles.getOrNull(arrangement.indexOf(*views))
+
+    /** The tile with the favourites, or the trip panel in their place; no size with neither. */
+    val favoritesTile: Box = tileOf(TileView.FAVORITES, TileView.TRIP) ?: Box(side.x, side.y, 0, 0)
+
+    private val tripAlone: Boolean = arrangement.expanded == Pane.TRIP
+
+    /**
+     * The favourites' label strip, which is also the button that expands them: at least a map
+     * bubble tall together with the margin above the tile.
+     */
+    private val favoritesStrip: Int = if (favoritesTile.height > 0) maxOf(tileTitleHeight(favoritesTile), bubbleSize - margin) else 0
 
     /**
      * The scrolling list inside the favorites tile, under its label and inset by the
      * margin, so a row's edge never touches the tile's.
      */
     val favoritesList: Box = run {
-        val tile = tiles[FAVORITES_TILE]
-        val top = tile.y + tileTitleHeight(tile)
-        Box(
-            tile.x + margin,
-            top,
-            maxOf(0, tile.width - 2 * margin),
-            maxOf(0, tile.bottom - margin - top),
-        )
+        val tile = favoritesTile
+        val top = tile.y + favoritesStrip
+        // What the strip takes to be a full target comes off the inset under the list, not the rows.
+        val inset = maxOf(margin / 2, margin - (favoritesStrip - tileTitleHeight(tile)))
+        Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), maxOf(0, tile.bottom - inset - top))
     }
 
     /**
-     * Height of one favorite row: [FAVORITE_ROWS] of them fill the list exactly.
+     * Height of one favorite row: at half share [FAVORITE_ROWS] of them fill the list exactly,
+     * and a taller list holds as many more as keep that height, sharing what is left over.
+     * Expanded by the driver, the rows are a quarter taller as well.
      *
      * Three rather than four or five, for the reason the media buttons are as big as
      * they are: a row is pressed from the driver's seat in a moving vehicle, and the
      * list scrolls, so showing fewer at once costs a swipe where a smaller target would
      * cost a miss.
      */
-    val favoriteRowHeight: Int = maxOf(1, favoritesList.height / FAVORITE_ROWS)
+    val favoriteRowHeight: Int = rowHeight(favoritesList, if (tripAlone) measures.favoriteRow * 5 / 4 else measures.favoriteRow)
+
+    /**
+     * What the text of a row [height] tall is sized by. Only a wider list has larger text than
+     * at half share, where rows are [least] tall: in one that is just taller, larger names
+     * would only be cut sooner.
+     */
+    private fun rowTextHeight(height: Int, least: Int, list: Box): Float =
+        minOf(height.toFloat(), least * maxOf(1f, list.width.toFloat() / measures.tileListWidth))
+
+    /** Rows at least [least] tall that fill [list] exactly. */
+    private fun rowHeight(list: Box, least: Int): Int = maxOf(1, list.height / maxOf(1, list.height / least))
 
     /**
      * How far a finger may wander before a press on a favorite becomes a scroll of the
@@ -408,6 +472,9 @@ class DashboardLayout @JvmOverloads constructor(
      * is still a tap.
      */
     val favoriteSlop: Int = maxOf(4, favoriteRowHeight / 5)
+
+    /** What a favourite's name is sized by: its row at half share, and no more than its own. */
+    val favoriteTextHeight: Float = rowTextHeight(favoriteRowHeight, measures.favoriteRow, favoritesList)
 
     /** The row for favorite [index] with the list scrolled [scroll] pixels up. */
     fun favoriteRow(index: Int, scroll: Int): Box = listRow(favoritesList, favoriteRowHeight, index, scroll)
@@ -442,23 +509,58 @@ class DashboardLayout @JvmOverloads constructor(
 
     // --- P7.8, P7.9: the flex tile ---------------------------------------
 
-    /** The second tile, which shows a call, notifications, or a quiet empty state. */
-    val flexTile: Box get() = tiles[FLEX_TILE]
+    /**
+     * The tile a card has taken over (a call, a place, the weather view or an alert), or the
+     * right one while none has.
+     */
+    val flexTile: Box = tiles.getOrNull(arrangement.cardIndex) ?: tiles[FLEX_TILE]
 
-    /** The notification list, placed in the flex tile exactly as the favourites are in theirs. */
-    val notificationsList: Box = run {
-        val tile = tiles[FLEX_TILE]
-        val top = tile.y + tileTitleHeight(tile)
-        Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), maxOf(0, tile.bottom - margin - top))
-    }
+    private val notificationsTile: Box = tileOf(TileView.NOTIFICATIONS) ?: flexTile
 
     /**
-     * Height of one notification row: [NOTIFICATION_ROWS] fill the list. Two rather than
+     * The notification list, placed in its tile as the favourites are in theirs. In a tile
+     * too short for a label over a whole row, as beside a trip panel on a narrow side, the
+     * label goes and the row stays.
+     */
+    val notificationsList: Box = run {
+        val tile = notificationsTile
+        val strip = minOf(tileTitleHeight(tile), tile.height - margin - measures.notificationRow)
+        val labelled = strip >= measures.tileStrip / 2
+        val top = tile.y + if (labelled) strip else margin / 2
+        val bottom = tile.bottom - if (labelled) margin else margin / 2
+        Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), maxOf(0, bottom - top))
+    }
+
+    /** Where the tapped weather view and an alert are drawn, in [flexTile]. */
+    val cardContent: Box = tileContent(flexTile)
+
+    /** The permanent weather tile's view and the drive details, each under its label. */
+    val weatherContent: Box = shortContent(tileOf(TileView.WEATHER))
+    val driveContent: Box = shortContent(tileOf(TileView.DRIVE))
+
+    /** [tileContent], or all of a tile too short to carry a label as well. */
+    private fun shortContent(tile: Box?): Box = when {
+        tile == null -> Box(side.x, side.y, 0, 0)
+        tile.height >= measures.rowHeight * 3 / 5 -> tileContent(tile)
+        else -> Box(tile.x + margin, tile.y + margin / 2, maxOf(0, tile.width - 2 * margin), maxOf(0, tile.height - margin))
+    }
+
+    /** Whether [content] left room for its tile's label. */
+    fun labelled(tile: Box, content: Box): Boolean = content.y - tile.y > margin
+
+    /**
+     * Height of one notification row: [NOTIFICATION_ROWS] fill the list at half share. Two rather than
      * the favourites' three, because a row carries two lines — who and which app, large,
      * then a line of the text, small — and three would bring the small line under 12 px at
      * 800x480. It scrolls like the favourites, so fewer at once costs a swipe, not a miss.
      */
-    val notificationRowHeight: Int = maxOf(1, notificationsList.height / NOTIFICATION_ROWS)
+    val notificationRowHeight: Int = rowHeight(notificationsList, measures.notificationRow)
+
+    /** As [favoriteTextHeight]. */
+    val notificationTextHeight: Float = rowTextHeight(notificationRowHeight, measures.notificationRow, notificationsList)
+
+    /** Notification rows in view at once. */
+    val notificationRowsShown: Int = notificationsList.height / notificationRowHeight
 
     /** A fifth of a row, as [favoriteSlop] is. */
     val notificationSlop: Int = maxOf(4, notificationRowHeight / 5)
@@ -472,12 +574,12 @@ class DashboardLayout @JvmOverloads constructor(
 
     /** The caller's name on the call card, under the tile's label strip. */
     val callName: Box = run {
-        val tile = tiles[FLEX_TILE]
+        val tile = flexTile
         Box(tile.x + margin, tile.y + tileTitleHeight(tile), maxOf(0, tile.width - 2 * margin), tile.height / 5)
     }
 
     /** A connected call's running duration, under the name. */
-    val callDuration: Box = Box(callName.x, callName.bottom, callName.width, tiles[FLEX_TILE].height / 9)
+    val callDuration: Box = Box(callName.x, callName.bottom, callName.width, flexTile.height / 9)
 
     /**
      * Answer (index 0) and Decline (1) while ringing: each half the tile's width and the
@@ -485,7 +587,7 @@ class DashboardLayout @JvmOverloads constructor(
      * ringing call wants a decision now, from the driver's seat, at arm's length.
      */
     fun ringButton(index: Int): Box {
-        val tile = tiles[FLEX_TILE]
+        val tile = flexTile
         val top = callName.bottom + margin
         val w = maxOf(0, (tile.width - 3 * margin) / 2)
         return Box(tile.x + margin + index * (w + margin), top, w, maxOf(0, tile.bottom - margin - top))
@@ -496,7 +598,7 @@ class DashboardLayout @JvmOverloads constructor(
      * and Hang up with full controls, or Hang up alone across the row.
      */
     fun callRowButton(index: Int, count: Int): Box {
-        val tile = tiles[FLEX_TILE]
+        val tile = flexTile
         val top = callDuration.bottom + margin
         val n = maxOf(1, count)
         val w = maxOf(0, (tile.width - (n + 1) * margin) / n)
@@ -512,12 +614,27 @@ class DashboardLayout @JvmOverloads constructor(
         actions.indices.firstOrNull { callActionBox(actions, it).contains(px, py) }?.let { actions[it] }
 
     /**
+     * The minimised call card above its buttons, which opens the pop-up again. The buttons
+     * keep their own presses ([hitCallAction] is asked first).
+     */
+    fun hitCallCard(px: Int, py: Int): Boolean = flexTile.contains(px, py)
+
+    /** The call pop-up, over the same side as the keypad. */
+    val callPopup: CallPopupBoxes = CallPopupBoxes(margin, side, maxOf(bubbleSize, side.height / 8))
+
+    /** The pop-up's action at a point, of those [actions] it shows, [MINIMISE], or null. */
+    fun hitCallPopup(px: Int, py: Int, actions: List<String>): String? = when {
+        callPopup.minimise.contains(px, py) -> MINIMISE
+        else -> actions.indices.firstOrNull { callPopup.button(it, actions.size).contains(px, py) }?.let { actions[it] }
+    }
+
+    /**
      * The keypad (P7.9): a pop-up over the whole half the map does not occupy —
      * the media pane and both tiles — so the map stays in view. Inside the tile, which is
      * about 455 px square at 1080p, twelve keys would be about 140 × 100 px; over the half
      * they are about 290 × 180.
      */
-    val keypad: Box = Box(media.x, media.y, media.width, tiles[0].bottom - media.y)
+    val keypad: Box = side
 
     /** The strip along the keypad's top: the call's keys so far, then Close at its right. */
     private val keypadStripHeight: Int = keypad.height / 8
@@ -609,35 +726,55 @@ class DashboardLayout @JvmOverloads constructor(
 
     /**
      * The three transport buttons across the lower part of the media pane, right of the
-     * cover art. The text above them is not a target.
+     * cover art where the pane is as wide as at half share and under it where it is
+     * narrower. The text above them is not a target.
      */
-    fun mediaButton(index: Int): Box {
-        val row = media.y + media.height / 2
-        val available = media.right - margin - mediaContentX
-        val buttonWidth = (available - 2 * margin) / 3
-        return Box(
-            mediaContentX + index * (buttonWidth + margin),
-            row,
-            maxOf(0, buttonWidth),
-            media.bottom - margin - row,
-        )
-    }
+    fun mediaButton(index: Int): Box = mediaBoxes.button(index)
 
     /** Where the now-playing text goes: right of the art, above the buttons. */
-    fun mediaTextX(): Int = mediaContentX
+    fun mediaTextX(): Int = mediaText.x
 
-    fun mediaTextWidth(): Int = maxOf(0, media.right - margin - mediaContentX)
+    fun mediaTextWidth(): Int = mediaText.width
 
     /**
-     * The progress row: elapsed time, bar, track length, in the gap between the artist
-     * line and the transport buttons. Not a target; seeking is the rewind and
+     * The progress row: elapsed time, bar, track length, in the gap between the text
+     * and the transport buttons. Not a target; seeking is the rewind and
      * fast-forward the head unit's own buttons already send.
      */
-    val mediaProgress: Box = run {
-        val top = media.y + (media.height * 0.41f).toInt()
-        val bottom = media.y + media.height / 2 - margin / 2
-        Box(mediaContentX, top, mediaTextWidth(), maxOf(0, bottom - top))
+    val mediaProgress: Box = mediaBoxes.progress
+
+    /**
+     * Expands the media pane over both tiles and puts it back. The cover art is the button,
+     * so the text and the transport buttons keep their room; the strip has a square at its
+     * right, and the pane with no art its text, up to the header. Null for the idle player
+     * list at its normal size, whose rows are targets from edge to edge.
+     */
+    fun mediaExpand(idle: Boolean): Box? = when (arrangement.media) {
+        MediaForm.HIDDEN -> null
+        MediaForm.STRIP -> Box(media.right - media.height, media.y, media.height, media.height)
+        MediaForm.COMPACT -> Box(media.x, media.y - margin, media.width, mediaButton(0).y - media.y + margin).takeUnless { idle }
+        MediaForm.EXPANDED -> if (idle) Box(media.x, media.y - margin, media.width, playersStrip + margin) else albumArt
+        MediaForm.FULL, MediaForm.WHOLE -> albumArt.takeUnless { idle }
     }
+
+    /** The label strip of the expanded pane while idle, which is its button too. */
+    private val playersStrip: Int = maxOf(measures.tileStrip, bubbleSize - margin)
+
+    /** The strip's Resume: all of it but the expand button. */
+    val stripResume: Box = Box(media.x, media.y, maxOf(0, media.width - media.height - margin), media.height)
+
+    /** The expanded pane's list of player apps, which scrolls: under the buttons, or all of an idle pane. */
+    fun playersList(idle: Boolean): Box =
+        if (!idle) {
+            mediaBoxes.players
+        } else {
+            val top = media.y + playersStrip
+            Box(media.x + margin, top, maxOf(0, media.width - 2 * margin), maxOf(0, media.bottom - margin - top))
+        }
+
+    fun playersRowHeight(idle: Boolean): Int = rowHeight(playersList(idle), if (idle) measures.playerRow else MediaBoxes.listRow(measures))
+
+    fun playersMaxScroll(idle: Boolean, count: Int): Int = listMaxScroll(playersList(idle), playersRowHeight(idle), count)
 
     /** The transport action at a point, or null. */
     fun hitMedia(px: Int, py: Int): String? =
@@ -683,16 +820,13 @@ class DashboardLayout @JvmOverloads constructor(
      * they are tall: 41x95 at 726x480 beside End route's 62. Their glyphs are drawn to their
      * width; End route's words go on two lines ([endRouteTextSize]).
      */
-    private val tripRowHeight: Int = run {
-        val tile = tiles[FAVORITES_TILE]
-        minOf(mediaButton(0).height, maxOf(0, tile.height - 3 * margin))
-    }
+    private val tripRowHeight: Int = minOf(measures.transportHeight, maxOf(0, favoritesTile.height - 3 * margin))
 
-    private val tripRowNarrow: Int = minOf(tripRowHeight, maxOf(0, tiles[FAVORITES_TILE].width - 4 * margin) * 2 / 7)
+    private val tripRowNarrow: Int = minOf(tripRowHeight, maxOf(0, favoritesTile.width - 4 * margin) * 2 / 7)
 
     /** The voice-guidance toggle (P8.2): at the right end of the trip panel's bottom row. */
     val voiceToggle: Box = run {
-        val tile = tiles[FAVORITES_TILE]
+        val tile = favoritesTile
         Box(tile.right - margin - tripRowNarrow, tile.bottom - margin - tripRowHeight, tripRowNarrow, tripRowHeight)
     }
 
@@ -714,7 +848,7 @@ class DashboardLayout @JvmOverloads constructor(
      * short of [routesButton].
      */
     val endRoute: Box = run {
-        val tile = tiles[FAVORITES_TILE]
+        val tile = favoritesTile
         val right = if (routesButton.width > 0) routesButton.x - margin else tile.right - margin
         Box(tile.x + margin, voiceToggle.y, maxOf(0, right - tile.x - margin), voiceToggle.height)
     }
@@ -746,36 +880,69 @@ class DashboardLayout @JvmOverloads constructor(
     /**
      * The trip panel's top row, above the later maneuvers: the arrival time at the left,
      * the time and distance remaining at the right. A little over half of what End route
-     * leaves, because the arrival time is the one number on the panel read most.
+     * leaves, because the arrival time is the one number on the panel read most. In a tile
+     * too short for the later maneuvers as well it has all of it; a taller one gives them more.
      */
     val tripSummary: Box = run {
-        val tile = tiles[FAVORITES_TILE]
+        val tile = favoritesTile
         val top = tile.y + margin
         val room = maxOf(0, endRoute.y - margin - top)
-        Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), room * 11 / 20)
+        val share = room * 11 / 20
+        val h = if (share < measures.tripShortSummary) room else minOf(share, measures.tripSummary * 3 / 2)
+        Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), h)
+    }
+
+    /** What the later maneuvers have, between the summary and End route. */
+    private val tripLaterRoom: Int = maxOf(0, endRoute.y - margin - tripSummary.bottom)
+
+    private val tripLaterRows: Int =
+        if (tripLaterRoom < measures.tripLater / 2) 0 else maxOf(1, tripLaterRoom / (if (tripAlone) measures.tripLater * 5 / 4 else measures.tripLater))
+
+    /** One across with its words beside it while the panel is expanded, else two. */
+    private val tripLaterColumns: Int = if (tripAlone) 1 else RouteFollower.LATER_STEPS
+
+    /** How many later maneuvers the panel has room for: two at half share. */
+    val tripLaterCount: Int = minOf(tripLaterRows * tripLaterColumns, RouteFollower.LATER_STEPS_MOST)
+
+    /**
+     * Expands the favourites or the trip panel over the media pane and the other tile, and
+     * puts it back: the label strip with the margin above it, or the trip's summary, each the
+     * tile's whole width. Null with neither shown.
+     */
+    fun tripExpand(trip: Boolean): Box? {
+        val tile = favoritesTile
+        return when {
+            tile.height <= 0 -> null
+            trip -> Box(tile.x, tile.y, tile.width, tripSummary.bottom - tile.y)
+            else -> Box(tile.x, tile.y - margin, tile.width, favoritesStrip + margin)
+        }
     }
 
     /**
-     * The later maneuvers (the next two after the current one), side by side
+     * The later maneuvers after the current one, side by side in rows
      * between the summary and End route, in route order from the left.
      */
     fun tripLater(index: Int): Box {
-        val top = tripSummary.bottom
-        val width = maxOf(0, (tripSummary.width - margin) / RouteFollower.LATER_STEPS)
+        val width = maxOf(0, (tripSummary.width - (tripLaterColumns - 1) * margin) / tripLaterColumns)
+        val h = tripLaterRoom / maxOf(1, tripLaterRows)
         return Box(
-            tripSummary.x + index * (width + margin),
-            top,
+            tripSummary.x + index % tripLaterColumns * (width + margin),
+            tripSummary.bottom + index / tripLaterColumns * h,
             width,
-            maxOf(0, endRoute.y - margin - top),
+            h,
         )
     }
+
+    /** Player rows in the idle pane at once: [PLAYER_ROWS], more when it has the whole side, one where it is shorter. */
+    val playerRows: Int =
+        if (media.height < measures.rowHeight) 1 else maxOf(PLAYER_ROWS, (media.height - margin) / (measures.playerRow + margin))
 
     /**
      * The idle media pane's one line of help (P7.5), along its bottom: shown
      * only without notification access, and small, because it is no longer the headline.
      */
     val playerHint: Box = run {
-        val h = maxOf(10, media.height / 10)
+        val h = maxOf(10, minOf(media.height, measures.rowHeight) / 10)
         Box(media.x + margin, media.bottom - margin - h, maxOf(0, media.width - 2 * margin), h)
     }
 
@@ -792,7 +959,7 @@ class DashboardLayout @JvmOverloads constructor(
     fun playerRow(index: Int, hint: Boolean): Box {
         val top = media.y + margin
         val bottom = if (hint) playerHint.y else media.bottom - margin
-        val h = maxOf(0, (bottom - top - (PLAYER_ROWS - 1) * margin) / PLAYER_ROWS)
+        val h = maxOf(0, (bottom - top - (playerRows - 1) * margin) / playerRows)
         return Box(media.x + margin, top + index * (h + margin), maxOf(0, media.width - 2 * margin), h)
     }
 
@@ -807,7 +974,7 @@ class DashboardLayout @JvmOverloads constructor(
 
     /** The player row under a point, of [count] listed, or -1. */
     fun hitPlayer(px: Int, py: Int, count: Int, hint: Boolean): Int =
-        (0 until minOf(count, PLAYER_ROWS)).firstOrNull { playerRow(it, hint).contains(px, py) } ?: -1
+        (0 until minOf(count, playerRows)).firstOrNull { playerRow(it, hint).contains(px, py) } ?: -1
 
     // --- P9: live traffic (docs/navigation.md) ----------------------------------
 
@@ -822,12 +989,12 @@ class DashboardLayout @JvmOverloads constructor(
      * [EM_PER_CHARACTER]; the drawing measures the real text and right-aligns it inside.
      */
     val trafficAttribution: Box = run {
-        val pad = maxOf(1, attributionTextSize * 3 / 10)
-        val w = (EM_PER_CHARACTER * attributionTextSize * TRAFFIC_ATTRIBUTION.length).toInt() + 2 * pad
-        val h = attributionTextSize + 2 * pad
-        val right = zoomBubble(ZOOM_ACTIONS.size - 1).x - margin
-        val bottom = attributionTop - maxOf(1, margin / 2)
-        Box(right - w, bottom - h, w, h)
+        val w = (EM_PER_CHARACTER * attributionTextSize * TRAFFIC_ATTRIBUTION.length).toInt() + 2 * trafficCreditPad
+        // A narrow map has no room for it between the corner stacks: there it is under the
+        // zoom stack, straight on top of the ODbL credit ([creditsTop]).
+        val right = if (mapNarrow) map.right - margin + trafficCreditPad else zoomBubble(ZOOM_ACTIONS.size - 1).x - margin
+        val bottom = attributionTop - if (mapNarrow) 0 else maxOf(1, margin / 2)
+        Box(right - w, bottom - trafficCreditHeight, w, trafficCreditHeight)
     }
 
     /**
@@ -853,30 +1020,40 @@ class DashboardLayout @JvmOverloads constructor(
      */
     val offerCard: Box = run {
         val h = turnCard.height
-        val tall = when (offerLayout) {
-            OfferLayout.STACKED -> h + maxOf(bubbleSize + 2 * margin, h * 3 / 4)
-            OfferLayout.SIDE_BY_SIDE -> maxOf(h, margin + h / 2 + bubbleSize + margin)
+        val tall = when {
+            offerButtonsUnder -> h + bubbleSize + margin
+            offerLayout == OfferLayout.STACKED -> h + maxOf(bubbleSize + 2 * margin, h * 3 / 4)
+            else -> maxOf(h, margin + h / 2 + bubbleSize + margin)
         }
         Box(turnCard.x, turnCard.y, turnCard.width, tall)
     }
 
+    /**
+     * On a map narrower than half the width, Take and Keep beside the turn would be narrower
+     * than they are there, so they go under it and the offer's words across the whole card,
+     * whichever way [offerLayout] divides it otherwise.
+     */
+    private val offerButtonsUnder: Boolean get() = mapNarrow
+
+    /** The part of the divided card the turn and the words share. */
+    private val offerTop: Int get() = if (offerButtonsUnder) turnCard.height else offerCard.height
+
     /** The next turn's part of the divided card. */
-    val offerTurn: Box = when (offerLayout) {
-        OfferLayout.STACKED -> turnCard
-        OfferLayout.SIDE_BY_SIDE -> Box(offerCard.x, offerCard.y, offerCard.width * 2 / 5, offerCard.height)
-    }
+    val offerTurn: Box =
+        if (offerTurnWhole()) turnCard else Box(offerCard.x, offerCard.y, offerCard.width * 2 / 5, offerTop)
+
+    private fun offerTurnWhole(): Boolean = offerLayout == OfferLayout.STACKED && !offerButtonsUnder
 
     /**
      * The maneuver icon in [offerTurn]: [turnIcon] stacked; side by side, a square across
      * the part's top, three fifths of the card tall at most, with the distance under it.
      */
-    val offerTurnIcon: Box = when (offerLayout) {
-        OfferLayout.STACKED -> turnIcon
-        OfferLayout.SIDE_BY_SIDE -> {
-            val inset = maxOf(1, margin / 2)
-            val side = maxOf(0, minOf(offerTurn.width - 2 * inset, offerTurn.height * 3 / 5))
-            Box(offerTurn.x + (offerTurn.width - side) / 2, offerTurn.y + inset, side, side)
-        }
+    val offerTurnIcon: Box = if (offerTurnWhole()) {
+        turnIcon
+    } else {
+        val inset = maxOf(1, margin / 2)
+        val side = maxOf(0, minOf(offerTurn.width - 2 * inset, offerTurn.height * 3 / 5))
+        Box(offerTurn.x + (offerTurn.width - side) / 2, offerTurn.y + inset, side, side)
     }
 
     /**
@@ -884,43 +1061,43 @@ class DashboardLayout @JvmOverloads constructor(
      * dropped if there is no room). Stacked it keeps its whole line; side by side the turn
      * part is two fifths of a card whose width the icon already takes most of.
      */
-    val offerTurnStreet: Boolean = offerLayout == OfferLayout.STACKED
+    val offerTurnStreet: Boolean = offerTurnWhole()
 
     /** The offer's part of the divided card. */
-    val offerPart: Box = when (offerLayout) {
-        OfferLayout.STACKED -> Box(offerCard.x, turnCard.bottom, offerCard.width, offerCard.bottom - turnCard.bottom)
-        OfferLayout.SIDE_BY_SIDE -> Box(offerTurn.right, offerCard.y, offerCard.right - offerTurn.right, offerCard.height)
+    val offerPart: Box = if (offerTurnWhole()) {
+        Box(offerCard.x, turnCard.bottom, offerCard.width, offerCard.bottom - turnCard.bottom)
+    } else {
+        Box(offerTurn.right, offerCard.y, offerCard.right - offerTurn.right, offerTop)
     }
 
     /**
      * Take (index 0) and Keep (1), in [OFFER_ACTIONS] order, left to right at the offer's
-     * right (stacked) or across its bottom (side by side). Each at least a map bubble tall
-     * and half as wide again, the size a head-unit target has had since P5.5, and a margin
-     * apart, so a square target cannot reach its neighbour.
+     * right (stacked) or across its bottom (side by side), or across the whole card's bottom
+     * on a narrow map. Each at least a map bubble tall and half as wide again, the size a
+     * head-unit target has had since P5.5, and a margin apart, so a square target cannot
+     * reach its neighbour.
      */
     fun offerButton(index: Int): Box {
         val part = offerPart
-        return when (offerLayout) {
-            OfferLayout.STACKED -> {
-                val h = maxOf(0, part.height - 2 * margin)
-                val w = maxOf(bubbleSize * 3 / 2, part.width / 5)
-                val fromRight = OFFER_ACTIONS.size - 1 - index
-                Box(part.right - margin - w - fromRight * (w + margin), part.y + margin, w, h)
-            }
-            OfferLayout.SIDE_BY_SIDE -> {
-                val w = maxOf(0, (part.width - 3 * margin) / 2)
-                Box(part.x + margin + index * (w + margin), part.bottom - margin - bubbleSize, w, bubbleSize)
-            }
+        if (offerTurnWhole()) {
+            val h = maxOf(0, part.height - 2 * margin)
+            val w = maxOf(bubbleSize * 3 / 2, part.width / 5)
+            val fromRight = OFFER_ACTIONS.size - 1 - index
+            return Box(part.right - margin - w - fromRight * (w + margin), part.y + margin, w, h)
         }
+        val row = if (offerButtonsUnder) offerCard else part
+        val w = maxOf(0, (row.width - 3 * margin) / 2)
+        return Box(row.x + margin + index * (w + margin), row.bottom - margin - bubbleSize, w, bubbleSize)
     }
 
     /** Where "Faster: −7 min" and the reason go: the offer's part, less its buttons. */
     val offerText: Box = run {
         val part = offerPart
         val inset = maxOf(1, margin / 2)
-        when (offerLayout) {
-            OfferLayout.STACKED -> Box(part.x + margin, part.y + inset, maxOf(0, offerButton(0).x - margin - part.x - margin), maxOf(0, part.height - 2 * inset))
-            OfferLayout.SIDE_BY_SIDE -> Box(part.x + margin, part.y + inset, maxOf(0, part.width - 2 * margin), maxOf(0, offerButton(0).y - inset - part.y - inset))
+        if (offerTurnWhole()) {
+            Box(part.x + margin, part.y + inset, maxOf(0, offerButton(0).x - margin - part.x - margin), maxOf(0, part.height - 2 * inset))
+        } else {
+            Box(part.x + margin, part.y + inset, maxOf(0, part.width - 2 * margin), maxOf(0, offerButton(0).y - inset - part.y - inset))
         }
     }
 
@@ -981,7 +1158,7 @@ class DashboardLayout @JvmOverloads constructor(
         PoiRules.ORDER.indices.map { poiButton(it, poiTop) } +
             MAP_ACTIONS.indices.map(::mapBubble) +
             ZOOM_ACTIONS.indices.map(::zoomBubble) +
-            listOf(voiceBubble, homeAssistantBubble, trafficAttribution, Box(map.x, attributionTop, map.width, map.bottom - attributionTop))
+            listOf(voiceBubble, homeAssistantBubble, mapExpand, trafficAttribution, Box(map.x, attributionTop, map.width, map.bottom - attributionTop))
 
     /**
      * Whether the column fits between [top] and the voice assistant's mic bubble, at the top
@@ -1021,7 +1198,7 @@ class DashboardLayout @JvmOverloads constructor(
      * that is less.
      */
     fun poiCardButton(index: Int): Box {
-        val tile = tiles[FLEX_TILE]
+        val tile = flexTile
         val h = minOf(bubbleSize, tile.height / 4)
         val w = maxOf(0, (tile.width - 3 * margin) / 2)
         return Box(tile.x + margin + index * (w + margin), tile.bottom - margin - h, w, h)
@@ -1029,7 +1206,7 @@ class DashboardLayout @JvmOverloads constructor(
 
     /** The card's places, between the label strip and the buttons. */
     val poiCardList: Box = run {
-        val tile = tiles[FLEX_TILE]
+        val tile = flexTile
         val top = tile.y + tileTitleHeight(tile)
         Box(tile.x + margin, top, maxOf(0, tile.width - 2 * margin), maxOf(0, poiCardButton(0).y - margin - top))
     }
@@ -1056,8 +1233,13 @@ class DashboardLayout @JvmOverloads constructor(
      */
     val emptyFavoritesTextSize: Float = run {
         val longest = EMPTY_FAVORITES.maxOf { it.length }
-        minOf(tiles[FAVORITES_TILE].height / 11f, favoritesList.width / (EM_PER_CHARACTER * longest))
+        val room = if (favoritesList.width > 0) favoritesList.width else (measures.halfWidth - margin) / 2 - 2 * margin
+        minOf(measures.rowHeight / 11f, room / (EM_PER_CHARACTER * longest))
     }
+
+    /** The same rectangle with its panes as [next] has them. */
+    fun arranged(next: Arrangement): DashboardLayout =
+        if (next == arrangement) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, next)
 
     override fun toString(): String =
         "content=$x,$y+${width}x$height header=$header margin=$margin map_on_left=$mapOnLeft " +
@@ -1065,7 +1247,9 @@ class DashboardLayout @JvmOverloads constructor(
             "media=${media.x}:${media.y}+${media.width}x${media.height} " +
             "art=${albumArt.width}x${albumArt.height} " +
             "tiles=" + tiles.joinToString(",") { "${it.x}:${it.y}+${it.width}x${it.height}" } +
-            " offer=${offerLayout.key}"
+            " offer=${offerLayout.key} share=${arrangement.share.key} media_form=${arrangement.media.key}" +
+            " tile_views=" + arrangement.tiles.joinToString(",") { it?.key ?: "-" } +
+            " expanded=${arrangement.expanded?.key ?: "-"}"
 
     companion object {
         /** The configurable tiles under the media pane; media is not one of them. */
@@ -1083,15 +1267,18 @@ class DashboardLayout @JvmOverloads constructor(
         /** The header's touch targets, left to right: the notification pause, day/night. */
         val HEADER_ACTIONS = listOf("pause", "day-night")
 
-        /** The tile that lists the saved places, [Favorite]s, for one-tap routing. */
+        /** The tile that lists the saved places, [Favorite]s, unless the settings say otherwise. */
         const val FAVORITES_TILE = 0
 
-        /** Rows the favorites list shows at once; more than that scrolls. */
+        /** The call pop-up's own button, back to the normal view with the call as a card. */
+        const val MINIMISE = "minimise"
+
+        /** Rows the favorites list shows at once at half share; more than that scrolls. */
         const val FAVORITE_ROWS = 3
 
         /**
-         * The second tile, the flex tile: a call, notifications, or a quiet
-         * empty state. A trip never displaces it: the trip panel takes [FAVORITES_TILE].
+         * The second tile: notifications and, unless [Arrangement.cardIndex] says otherwise,
+         * the cards that take a tile over.
          */
         const val FLEX_TILE = 1
 
@@ -1301,7 +1488,13 @@ data class MediaProgress(val elapsedSeconds: Int, val durationSeconds: Int) {
 }
 
 /** One maneuver on the trip panel: the cluster's values and the distance to it, in words. */
-data class TripStep(val maneuver: Int, val exit: Int, val distance: String)
+data class TripStep @JvmOverloads constructor(
+    val maneuver: Int,
+    val exit: Int,
+    val distance: String,
+    /** "Turn left", drawn where the expanded panel has room for words. */
+    val instruction: String = "",
+)
 
 /**
  * The trip panel (P7.4), in the favourites tile's place for as long as a route
@@ -1395,6 +1588,17 @@ data class DashboardChoices @JvmOverloads constructor(
     val voiceInput: Boolean = false,
     /** The speed limit badge, and when the header's speed is tinted for being over it. */
     val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
+    /**
+     * What the tiles hold, the map's share and what the panes do by themselves. Still here
+     * and moving in [SavedSettings], as [adaptiveZoom] is.
+     */
+    val panes: PaneSettings = PaneSettings.STILL,
+    /**
+     * How long a target that has just appeared or moved takes no press ([PressGuard]):
+     * [PaneRules.PRESS_GUARD_MS] in the car. None here, with [panes] still, because the tests
+     * written before it press what they have just put up, at one frozen instant.
+     */
+    val pressGuardMillis: Long = 0,
 )
 
 /**
@@ -1434,12 +1638,20 @@ class Dashboard @JvmOverloads constructor(
     private val saves: DashboardSaves = DashboardSaves(),
 ) {
 
+    private val panes = choices.panes
+
+    /**
+     * Where everything is now. Changes only between frames and never under a finger
+     * ([settle]); a frame's own copy is [Snapshot.layout], which is what it is drawn with.
+     */
     @Volatile
-    var layout: DashboardLayout = layout
+    var layout: DashboardLayout = layout.arranged(PaneRules.arrange(PaneState(panes)))
         private set
 
+    /** The head unit moved the content rectangle: the same panes in the new one, at once. */
+    @Synchronized
     fun relayout(updated: DashboardLayout) {
-        layout = updated
+        adopt(updated.arranged(layout.arrangement))
     }
 
     /** Immutable values for one drawn frame. */
@@ -1557,7 +1769,7 @@ class Dashboard @JvmOverloads constructor(
         val resumePending: String? = null,
         /** The [Player.key] whose Resume just failed, drawn "couldn't resume" for a while; or null. */
         val resumeFailed: String? = null,
-        // P7.8, P7.9: the flex tile and the keypad over the half the map does not take.
+        // P7.8, P7.9: the flex tile and the keypad over the side the map does not take.
         /** What the flex tile shows ([FlexRules.source]). */
         val flex: FlexSource = FlexSource.EMPTY,
         /** Its label, which follows what it shows ([FlexRules.label]). */
@@ -1618,6 +1830,19 @@ class Dashboard @JvmOverloads constructor(
         val speedLimit: SpeedLimitSign? = null,
         /** [speed] is over the limit by more than the driver's margin, whether or not [speedLimit] shows it: the header draws it in the warning colour. */
         val overLimit: Boolean = false,
+        /** The layout this frame is drawn in. Compared by identity, so a new one repaints the chrome. */
+        val layout: DashboardLayout,
+        /** The album and the player app, or null where the player does not say. Drawn, never reported. */
+        val album: String? = null,
+        val playerApp: String? = null,
+        /** How far up the expanded media pane's player list is scrolled. */
+        val playersScroll: Int = 0,
+        /** The drive so far, while a tile shows it. Drawn, never reported. */
+        val drive: DrivePanel? = null,
+        /** The expand button a finger is resting on, or null. */
+        val pressedExpand: Pane? = null,
+        /** The minimised call card opens the pop-up again when tapped. */
+        val callReopens: Boolean = false,
     ) {
         /** Leaves out everything drawn from the phone's own data, in case a snapshot is ever printed. */
         override fun toString(): String = "Snapshot(frame=$frame flex=${flex.key} keypad=$keypadOpen)"
@@ -1695,6 +1920,39 @@ class Dashboard @JvmOverloads constructor(
     private var touches = 0L
     private var mediaPresses = 0L
     private var pressedTile = -1
+    private var album: String? = null
+    private var playerApp: String? = null
+
+    /** The expanded media pane's player list, scrolled and tapped as the favourites are. */
+    private val playerList = TouchList()
+
+    // Which panes are shown (docs/dashboard.md, "Panes that move by themselves").
+    private val guard = PressGuard(choices.pressGuardMillis)
+
+    /** A finger is on the glass: nothing moves until the last one lifts. */
+    private var touching = false
+
+    /** The gesture in flight came down on something that had just moved there, and does nothing. */
+    private var guarded = false
+    private var idleSince: Long? = null
+    private var expanded: Pane? = null
+
+    /** The card that was up when the driver expanded a pane over it; a newer one puts the pane back for as long as it is up. */
+    private var expandedOver: String? = null
+    private var pressedExpand: Pane? = null
+    private var callMinimised = false
+
+    /** Whether the finger on the glass came down on the call pop-up, which then owns it. */
+    private var callGesture = false
+    private var pressedCallCard = false
+    private val drive = DriveDetails()
+    private var paneChanges = 0L
+    private var guardedPresses = 0L
+    private val expandPresses = IntArray(Pane.entries.size)
+    private var callPopups = 0L
+    private var callMinimises = 0L
+    private var callReopens = 0L
+
     private var pressedMedia: String? = null
     private var pressedMapBubble: String? = null
     private var mapPresses = 0L
@@ -1928,10 +2186,13 @@ class Dashboard @JvmOverloads constructor(
     private var poiMarkersMax = 0
 
     @Synchronized
-    fun vehicle(reading: VehicleReading) {
+    @JvmOverloads
+    fun vehicle(reading: VehicleReading, nowMillis: Long = System.currentTimeMillis()) {
         vehicleEvents++
         scales = scales.and(reading)
         vehicle = reading.at(scales)
+        // Not only each frame: the drive goes on while the head unit shows something else.
+        drive.advance(nowMillis, guidanceSpeed())
     }
 
     @Synchronized
@@ -2430,13 +2691,19 @@ class Dashboard @JvmOverloads constructor(
         pressedVoicePin = -1
         val pins = content?.pins.orEmpty()
         if (pins.isNotEmpty() && pins != before) {
-            val lats = DoubleArray(pins.size) { pins[it].latitude }
-            val lons = DoubleArray(pins.size) { pins[it].longitude }
-            voiceFitted = mapControl.fit(listOf(lats), listOf(lons), layout.map, layout.routesView) || voiceFitted
+            voiceFitted = frameVoicePins() || voiceFitted
         } else if (pins.isEmpty() && voiceFitted) {
             voiceFitted = false
             if (routesOpen || shownOffer() != null) overview() else mapControl.unfit()
         }
+    }
+
+    /** Frames the map on the panel's pins; whether the camera changed. */
+    private fun frameVoicePins(): Boolean {
+        val pins = voiceContent?.pins.orEmpty()
+        val lats = DoubleArray(pins.size) { pins[it].latitude }
+        val lons = DoubleArray(pins.size) { pins[it].longitude }
+        return mapControl.fit(listOf(lats), listOf(lons), layout.map, layout.routesView)
     }
 
     /** Whether the mic bubble was pressed since the last call, once. The caller starts or steps the conversation. */
@@ -2526,6 +2793,11 @@ class Dashboard @JvmOverloads constructor(
     fun call(state: CallState) {
         val was = call
         call = state
+        // Minimised for the rest of that call; a call that starts, or rings during another, is a new one.
+        if (was.phase == CallPhase.NONE || (state.phase == CallPhase.RINGING && was.phase != CallPhase.RINGING)) {
+            callMinimised = false
+            if (panes.callPopup && state.phase != CallPhase.NONE) callPopups++
+        }
         if (was.phase == CallPhase.NONE && state.phase != CallPhase.NONE) {
             calls++
             // A finger on a notification when the call took the tile would otherwise
@@ -2549,7 +2821,7 @@ class Dashboard @JvmOverloads constructor(
             closeKeypad()
         }
         if (state.phase == CallPhase.NONE || state.phase == CallPhase.ENDED) keypadEcho.setLength(0)
-        if (pressedCallAction != null && pressedCallAction !in FlexRules.actions(state)) pressedCallAction = null
+        if (pressedCallAction != DashboardLayout.MINIMISE && pressedCallAction !in FlexRules.actions(state)) pressedCallAction = null
     }
 
     /**
@@ -2613,6 +2885,7 @@ class Dashboard @JvmOverloads constructor(
     fun players(list: List<Player>) {
         players = list
         pressedPlayer = -1
+        playerList.replaced(layout.playersMaxScroll(mediaIdle(), list.size))
     }
 
     /**
@@ -2657,8 +2930,11 @@ class Dashboard @JvmOverloads constructor(
         positionMs: Long = -1L,
         durationMs: Long = -1L,
         atMillis: Long = System.currentTimeMillis(),
+        album: String = "",
     ) {
         playing = state == "playing"
+        this.album = album.ifEmpty { null }
+        playerApp = source.ifEmpty { null }
         mediaPositionMs = positionMs
         mediaDurationMs = durationMs
         mediaPositionAt = atMillis
@@ -2693,19 +2969,44 @@ class Dashboard @JvmOverloads constructor(
     fun touch(action: String, pointers: List<TouchPoint>, nowMillis: Long = System.currentTimeMillis()): String? {
         touches++
         lastNowMillis = nowMillis
-        val first = pointers.firstOrNull() ?: return null
+        val first = pointers.firstOrNull()
+        if (action == "down") {
+            // The first finger of a new gesture: whatever the last one left, if its lift was
+            // lost with the screen, is over.
+            touching = false
+            guarded = false
+            settle(nowMillis)
+        }
+        touching = action != "up" && action != "cancel"
+        if (first == null) return null
         val px = first.x
         val py = first.y
+        if (action == "down" && guard.blocks(px, py, nowMillis)) {
+            guarded = true
+            guardedPresses++
+        }
+        if (guarded) {
+            // A press aimed at what was there before: all of the gesture is dropped, so a
+            // drag that starts in it does not move the map either.
+            guarded = touching
+            return null
+        }
+        val shown = layout.arrangement
         // P7.9: the open keypad claims every finger that comes down on it, before the
         // player rows, End route and the favourites underneath can see the press, and
         // keeps it until the finger lifts: nothing under the keypad is a target.
-        if (keypadGesture || (keypadOpen && action == "down" && layout.keypad.contains(px, py))) {
+        if (keypadGesture || (shown.keypad && keypadOpen && action == "down" && layout.keypad.contains(px, py))) {
             keypadTouch(action, px, py)
             return null
         }
         // The voice panel claims a finger that comes down on it the same way.
-        if (voiceGesture || (voiceContent != null && action == "down" && layout.voicePanel.contains(px, py))) {
+        if (voiceGesture || (shown.voicePanel && voiceContent != null && action == "down" && layout.voicePanel.contains(px, py))) {
             voicePanelTouch(action, px, py)
+            return null
+        }
+        // And the call pop-up.
+        if (callGesture || (shown.callPopup && action == "down" && layout.callPopup.box.contains(px, py))) {
+            callPopupTouch(action, px, py)
             return null
         }
         var dispatch: String? = null
@@ -2714,12 +3015,14 @@ class Dashboard @JvmOverloads constructor(
                 val idle = mediaIdle()
                 // A second finger landing on the open keypad, or the voice panel over the same
                 // half, is not on what it covers.
-                val covered = (keypadOpen || voiceContent != null) && layout.keypad.contains(px, py)
-                pressedTile = if (covered) -1 else layout.hitTile(px, py)
+                val covered = shown.popup && layout.keypad.contains(px, py)
+                val held = action == "pointer-down" && guard.blocks(px, py, nowMillis)
+                pressedTile = if (covered || held) -1 else layout.hitTile(px, py)
                 // The transport buttons are not drawn while the pane lists players, so
                 // they are not targets either; the rows are.
-                pressedMedia = if (idle || covered) null else layout.hitMedia(px, py)
+                pressedMedia = if (idle || covered || held) null else layout.hitMedia(px, py)
                 if (action == "down") {
+                    pressedExpand = hitExpand(px, py)
                     pressedMapBubble = layout.hitMapBubble(px, py)
                     pressedZoom = layout.hitZoomBubble(px, py)
                     // P9.6: the divided card and its two targets own every press on it.
@@ -2741,7 +3044,7 @@ class Dashboard @JvmOverloads constructor(
                     val onVoiceInput = voiceInputOn && !onCard && layout.voiceBubble.contains(px, py)
                     pressedVoiceInput = onVoiceInput
                     val onControl = pressedMapBubble != null || pressedZoom != null || onCard || pressedPoiButton != null ||
-                        onHomeAssistant || onVoiceInput
+                        onHomeAssistant || onVoiceInput || pressedExpand == Pane.MAP
                     // A voice pin is drawn over the alternatives, so it wins; like them, it is
                     // never a pan.
                     pressedVoicePin = if (!onControl) hitVoicePin(px, py) else -1
@@ -2759,24 +3062,28 @@ class Dashboard @JvmOverloads constructor(
                     val onWeather = weatherOn && layout.hitHeaderWeather(px, py)
                     pressedWeatherInCall = onWeather && call.phase != CallPhase.NONE
                     pressedWeather = onWeather && !pressedWeatherInCall
-                    pressedEndRoute = upcomingTurn != null && layout.hitEndRoute(px, py)
-                    pressedRoutes = upcomingTurn != null && layout.hitRoutes(px, py)
-                    pressedVoice = upcomingTurn != null && layout.hitVoiceToggle(px, py)
-                    pressedPlayer = if (idle) layout.hitPlayer(px, py, players.size, !mediaAccess) else -1
+                    pressedEndRoute = tripShown() && layout.hitEndRoute(px, py)
+                    pressedRoutes = tripShown() && layout.hitRoutes(px, py)
+                    pressedVoice = tripShown() && layout.hitVoiceToggle(px, py)
+                    pressedPlayer = hitPlayer(px, py)
+                    if (shown.media == MediaForm.EXPANDED && layout.playersList(idle).contains(px, py)) {
+                        playerList.down(py, hitPlayersList(px, py))
+                    }
                     // A finger on the turn card is on the card, not on the map under it.
                     mapGesture = !onControl && pressedAlternative == null && pressedVoicePin < 0
                     // The favourites are not drawn during a trip, so they take no presses.
-                    if (upcomingTurn == null && layout.favoritesList.contains(px, py)) {
+                    if (shown.shows(TileView.FAVORITES) && layout.favoritesList.contains(px, py)) {
                         favoriteList.down(py, layout.hitFavorite(px, py, favoriteList.scroll, favorites.size))
                     }
                     // P7.8, P7.9: the flex tile's buttons or rows, whichever it shows.
-                    val flex = flexSource()
+                    val flex = shownCard()
                     pressedCallAction = if (flex == FlexSource.CALL) {
                         layout.hitCallAction(px, py, FlexRules.actions(call))
                     } else {
                         null
                     }
-                    if (flex == FlexSource.NOTIFICATIONS && layout.notificationsList.contains(px, py)) {
+                    pressedCallCard = pressedCallAction == null && callReopens() && layout.hitCallCard(px, py)
+                    if (notificationsShown() && layout.notificationsList.contains(px, py)) {
                         notificationList.down(py, layout.hitNotification(px, py, notificationList.scroll, notifications.size))
                     }
                     // P10: the weather view and the alert are each one target, the whole tile.
@@ -2800,6 +3107,8 @@ class Dashboard @JvmOverloads constructor(
             "move" -> {
                 favoriteList.move(py, layout.favoriteSlop, layout.favoritesMaxScroll(favorites.size))
                 notificationList.move(py, layout.notificationSlop, layout.notificationsMaxScroll(notifications.size))
+                val idle = mediaIdle()
+                playerList.move(py, layout.favoriteSlop, layout.playersMaxScroll(idle, players.size))
             }
             "up" -> {
                 val tile = layout.hitTile(px, py)
@@ -2807,14 +3116,15 @@ class Dashboard @JvmOverloads constructor(
                 val bubble = layout.hitMapBubble(px, py)
                 val zoom = layout.hitZoomBubble(px, py)
                 val icon = layout.hitHeaderIcon(px, py)
-                val endRoute = upcomingTurn != null && layout.hitEndRoute(px, py)
-                val routes = upcomingTurn != null && layout.hitRoutes(px, py)
-                val voice = upcomingTurn != null && layout.hitVoiceToggle(px, py)
-                val player = if (mediaIdle()) layout.hitPlayer(px, py, players.size, !mediaAccess) else -1
-                val callAction = if (flexSource() == FlexSource.CALL) layout.hitCallAction(px, py, FlexRules.actions(call)) else null
+                val endRoute = tripShown() && layout.hitEndRoute(px, py)
+                val routes = tripShown() && layout.hitRoutes(px, py)
+                val voice = tripShown() && layout.hitVoiceToggle(px, py)
+                val player = hitPlayer(px, py)
+                val callAction = if (shownCard() == FlexSource.CALL) layout.hitCallAction(px, py, FlexRules.actions(call)) else null
                 val homeAssistant = homeAssistantOn && !onCard(px, py) && layout.hitHomeAssistant(px, py, weatherOn)
                 val voiceInput = voiceInputOn && !onCard(px, py) && layout.voiceBubble.contains(px, py)
-                val onMapControl = bubble != null || zoom != null || homeAssistant || voiceInput || onCard(px, py)
+                val onMapControl = bubble != null || zoom != null || homeAssistant || voiceInput || onCard(px, py) ||
+                    hitExpand(px, py) == Pane.MAP
                 val alternative = if (!onMapControl) hitAlternative(px, py) else null
                 val voicePin = if (!onMapControl) hitVoicePin(px, py) else -1
                 val wasHomeAssistant = pressedHomeAssistant
@@ -2897,14 +3207,20 @@ class Dashboard @JvmOverloads constructor(
                     voiceOn = !voiceOn
                     voiceRequested = voiceOn
                 }
-                if (player >= 0 && player == wasPlayer) {
-                    resumePresses++
-                    val chosen = players[player]
-                    resumePick = chosen
-                    resumePending = chosen.key
-                    if (resumeFailed == chosen.key) resumeFailed = null
+                if (player >= 0 && player == wasPlayer) resume(players[player])
+                val listed = playerList.up(hitPlayersList(px, py))
+                if (listed >= 0) resume(players[listed])
+                val wasCallCard = pressedCallCard
+                pressedCallCard = false
+                if (callAction != null && callAction == wasCallAction) {
+                    callPress(callAction)
+                } else if (callAction == null && wasCallCard && callReopens() && layout.hitCallCard(px, py)) {
+                    callReopens++
+                    callMinimised = false
                 }
-                if (callAction != null && callAction == wasCallAction) callPress(callAction)
+                val wasExpand = pressedExpand
+                pressedExpand = null
+                if (wasExpand != null && hitExpand(px, py) == wasExpand) expandPress(wasExpand, nowMillis)
                 poiUp(px, py, nowMillis)
                 weatherUp(px, py, nowMillis)
                 val wasTile = pressedTile
@@ -2982,6 +3298,9 @@ class Dashboard @JvmOverloads constructor(
                 pressedHomeAssistant = false
                 pressedVoiceInput = false
                 pressedVoicePin = -1
+                pressedExpand = null
+                pressedCallCard = false
+                playerList.cancel()
                 favoriteList.cancel()
                 notificationList.cancel()
             }
@@ -2989,6 +3308,183 @@ class Dashboard @JvmOverloads constructor(
         if (mapGesture) mapControl.touch(action, pointers, layout.map, nowMillis)
         if (action == "up" || action == "cancel") mapGesture = false
         return dispatch
+    }
+
+    /** Asks for [player] to be resumed, from any of the media pane's lists. */
+    private fun resume(player: Player) {
+        resumePresses++
+        resumePick = player
+        resumePending = player.key
+        if (resumeFailed == player.key) resumeFailed = null
+    }
+
+    /**
+     * The player under a point in the idle pane's own rows or the strip's Resume, or -1. The
+     * expanded pane's list scrolls, so a press on it is [playerList]'s to follow.
+     */
+    private fun hitPlayer(px: Int, py: Int): Int = when {
+        !mediaIdle() -> -1
+        layout.arrangement.media == MediaForm.STRIP -> if (players.isNotEmpty() && layout.stripResume.contains(px, py)) 0 else -1
+        layout.arrangement.media == MediaForm.EXPANDED -> -1
+        else -> layout.hitPlayer(px, py, players.size, !mediaAccess)
+    }
+
+    private fun hitPlayersList(px: Int, py: Int): Int {
+        if (layout.arrangement.media != MediaForm.EXPANDED) return -1
+        val idle = mediaIdle()
+        return layout.hitListRow(layout.playersList(idle), layout.playersRowHeight(idle), px, py, playerList.scroll, players.size)
+    }
+
+    // --- Which panes are shown ----------------------------------------------------------
+
+    /**
+     * Brings the panes up to date with what there is to show, unless a finger is on the glass:
+     * then the change waits for the last one to lift, so nothing moves under it. Every frame
+     * starts here ([mapCamera]) and so does every press, which must meet the panes as they are.
+     */
+    private fun settle(nowMillis: Long) {
+        idleSince = if (mediaIdle()) idleSince ?: nowMillis else null
+        if (touching) return
+        val next = PaneRules.arrange(
+            PaneState(
+                settings = panes,
+                route = upcomingTurn != null,
+                favoritesEmpty = favorites.isEmpty(),
+                notificationsEmpty = notificationsPaused || notifications.isEmpty(),
+                mediaIdle = idleSince?.let { nowMillis - it >= PaneRules.IDLE_MS } ?: false,
+                card = wantedCard(nowMillis),
+                expanded = expanded?.takeIf { cardKey(nowMillis).let { key -> key == null || key == expandedOver } },
+                callPopup = callPopupWanted(),
+                keypad = keypadOpen,
+                voicePanel = voiceContent != null,
+            ),
+        )
+        if (next != layout.arrangement) {
+            paneChanges++
+            adopt(layout.arranged(next))
+        }
+        guard.show(pressRegions(nowMillis), nowMillis)
+    }
+
+    /** Takes [updated] as the layout, with every list's scroll and a framed map brought to its new size. */
+    private fun adopt(updated: DashboardLayout) {
+        val mapMoved = updated.map != layout.map
+        layout = updated
+        favoriteList.replaced(updated.favoritesMaxScroll(favorites.size))
+        notificationList.replaced(updated.notificationsMaxScroll(notifications.size))
+        playerList.replaced(updated.playersMaxScroll(mediaIdle(), players.size))
+        if (mapMoved && mapControl.fitted) {
+            if (voiceFitted) frameVoicePins() else overview()
+        }
+    }
+
+    /** What can be pressed now, for [PressGuard]: a pop-up covers the panes under it. */
+    private fun pressRegions(nowMillis: Long): List<PressGuard.Region> {
+        val shown = layout.arrangement
+        val regions = ArrayList<PressGuard.Region>()
+        regions += PressGuard.Region("map", layout.map)
+        shownOffer()?.let { regions += PressGuard.Region("offer", layout.offerCard, "${it.id}") }
+        regions += PressGuard.Region("poi-buttons", layout.poiButtonRow(belowCards()))
+        when {
+            shown.voicePanel -> regions += PressGuard.Region("voice", layout.voicePanel)
+            shown.keypad -> regions += PressGuard.Region("keypad", layout.keypad)
+            shown.callPopup -> regions += PressGuard.Region("call", layout.callPopup.box, FlexRules.actions(call).joinToString())
+            else -> {
+                regions += PressGuard.Region("media", layout.media, "${shown.media}${mediaIdle()}")
+                shown.tiles.forEachIndexed { index, view ->
+                    val key = when (view?.card) {
+                        null -> ""
+                        FlexSource.CALL -> FlexRules.actions(call).joinToString()
+                        else -> cardKey(nowMillis).orEmpty()
+                    }
+                    if (view != null) regions += PressGuard.Region("tile", layout.tiles[index], "$view$key")
+                }
+            }
+        }
+        return regions
+    }
+
+    /** The card that has a claim on a tile now, highest first, or null. */
+    private fun wantedCard(nowMillis: Long): TileView? = TileView.card(cardSource(nowMillis))
+
+    /** [FlexRules.source] for what a tile's own content does not already show. */
+    private fun cardSource(nowMillis: Long): FlexSource {
+        // With the pop-up on, a call is on it until minimised, and one that has ended closes with it.
+        val onTile = if (panes.callPopup && !callMinimised) CallState.NONE else call
+        return FlexRules.source(
+            onTile, notificationsPaused, notifications.size, weatherOn && weatherOpen && !weatherTile(),
+            shownAlert(nowMillis) != null, poiCard != null,
+        )
+    }
+
+    private fun weatherTile(): Boolean = panes.left == TileContent.WEATHER || panes.right == TileContent.WEATHER
+
+    /** Which card [wantedCard] is, so that a new one is told from the one the driver expanded a pane over. */
+    private fun cardKey(nowMillis: Long): String? = when (wantedCard(nowMillis)) {
+        TileView.CALL_CARD -> "call $calls"
+        TileView.POI_CARD -> "poi $poiCardsShown"
+        TileView.WEATHER_CARD -> "weather $weatherOpens"
+        TileView.ALERT_CARD -> "alert ${shownAlert(nowMillis)?.id}"
+        else -> null
+    }
+
+    private fun callPopupWanted(): Boolean =
+        panes.callPopup && !callMinimised && call.phase != CallPhase.NONE && call.phase != CallPhase.ENDED
+
+    /** The minimised card opens the pop-up again, while there is a call to show on it. */
+    private fun callReopens(): Boolean =
+        panes.callPopup && callMinimised && shownCard() == FlexSource.CALL && call.phase != CallPhase.ENDED && call.phase != CallPhase.NONE
+
+    /** The card on a tile now, which a finger may be holding there after its reason has gone. */
+    private fun shownCard(): FlexSource? = layout.arrangement.card
+
+    private fun notificationsShown(): Boolean =
+        layout.arrangement.shows(TileView.NOTIFICATIONS) && !notificationsPaused && notifications.isNotEmpty()
+
+    private fun tripShown(): Boolean = upcomingTurn != null && layout.arrangement.shows(TileView.TRIP)
+
+    /** The expand button at a point, by the pane it is on, or null. */
+    private fun hitExpand(px: Int, py: Int): Pane? {
+        if (layout.mapExpand.contains(px, py)) return Pane.MAP
+        if (layout.arrangement.popup) return null
+        return when {
+            layout.mediaExpand(mediaIdle())?.contains(px, py) == true -> Pane.MEDIA
+            layout.tripExpand(layout.arrangement.shows(TileView.TRIP))?.contains(px, py) == true -> Pane.TRIP
+            else -> null
+        }
+    }
+
+    /** Expands [pane], over whatever card is up now, or puts it back. */
+    private fun expandPress(pane: Pane, nowMillis: Long) {
+        expandPresses[pane.ordinal]++
+        expanded = if (layout.arrangement.expanded == pane) null else pane
+        expandedOver = cardKey(nowMillis)
+    }
+
+    /**
+     * A finger on the call pop-up, as on the voice panel: a button acts only on a press and
+     * release on it, and nothing under the pop-up is a target.
+     */
+    private fun callPopupTouch(action: String, px: Int, py: Int) {
+        val hit = layout.hitCallPopup(px, py, FlexRules.actions(call))
+        when (action) {
+            "down" -> {
+                callGesture = true
+                pressedCallAction = hit
+            }
+            "up", "cancel" -> {
+                val was = pressedCallAction
+                callGesture = false
+                pressedCallAction = null
+                if (action == "cancel" || hit == null || hit != was) return
+                if (hit == DashboardLayout.MINIMISE) {
+                    callMinimises++
+                    callMinimised = true
+                } else {
+                    callPress(hit)
+                }
+            }
+        }
     }
 
     /**
@@ -3143,7 +3639,7 @@ class Dashboard @JvmOverloads constructor(
                 closePoiCard()
             }
         }
-        if (wasTile == null || !layout.flexTile.contains(px, py) || flexSource(nowMillis) != wasTile) return
+        if (wasTile == null || !layout.flexTile.contains(px, py) || shownCard() != wasTile) return
         when (wasTile) {
             FlexSource.WEATHER -> {
                 weatherOpen = false
@@ -3194,7 +3690,7 @@ class Dashboard @JvmOverloads constructor(
             }
         }
         val card = poiCard ?: return
-        if (flexSource(nowMillis) != FlexSource.POI) return
+        if (shownCard() != FlexSource.POI) return
         val button = layout.hitPoiCardButton(px, py)
         if (button != null && button == wasCardButton) {
             when (button) {
@@ -3224,11 +3720,9 @@ class Dashboard @JvmOverloads constructor(
         return WeatherRules.qualifying(reading.data.alerts, nowMillis, alertLevel, dismissedAlerts).firstOrNull()
     }
 
-    /** What the flex tile shows now ([FlexRules.source]). */
-    private fun flexSource(nowMillis: Long = lastNowMillis): FlexSource =
-        FlexRules.source(
-            call, notificationsPaused, notifications.size, weatherOn && weatherOpen, shownAlert(nowMillis) != null, poiCard != null,
-        )
+    /** What the flex tile shows now: the card on it, else the notifications or their quiet state. */
+    private fun flexSource(): FlexSource =
+        shownCard() ?: if (notificationsPaused || notifications.isEmpty()) FlexSource.EMPTY else FlexSource.NOTIFICATIONS
 
     /** The single-pointer form, for a caller that has nothing to pinch with. */
     @Synchronized
@@ -3299,6 +3793,9 @@ class Dashboard @JvmOverloads constructor(
             closePoiCard()
             poiCardTimeouts++
         }
+        settle(nowMillis)
+        drive.advance(nowMillis, guidanceSpeed())
+        val shownPanes = layout.arrangement
         val vehiclePosition = vehicle.position()
         val phonePosition = phone.latitude?.let { lat -> phone.longitude?.let { lat to it } }
         val source = when {
@@ -3323,12 +3820,19 @@ class Dashboard @JvmOverloads constructor(
         if (homeAssistantState != HomeAssistantState.IDLE && nowMillis >= homeAssistantUntil) {
             homeAssistantState = HomeAssistantState.IDLE
         }
-        playerRows = if (idle) minOf(players.size, DashboardLayout.PLAYER_ROWS) else 0
+        playerRows = when {
+            !idle || shownPanes.media == MediaForm.HIDDEN -> 0
+            shownPanes.media == MediaForm.STRIP -> minOf(players.size, 1)
+            else -> minOf(players.size, layout.playerRows)
+        }
         playerRowsMax = maxOf(playerRowsMax, playerRows)
-        val flex = flexSource(nowMillis)
+        val flex = flexSource()
+        val callShown = shownPanes.callPopup || flex == FlexSource.CALL
         if (flashKey != null && nowMillis >= flashUntil) flashKey = null
         val weatherFix = followPosition()
-        val weatherView = if (flex == FlexSource.WEATHER) {
+        val weatherView = if (shownPanes.shows(TileView.WEATHER) && !weatherOn) {
+            WeatherPanel(status = WEATHER_OFF)
+        } else if (flex == FlexSource.WEATHER || shownPanes.shows(TileView.WEATHER)) {
             WeatherDisplay.panel(weatherState, nowMillis, weatherFix, zone, pressedWeatherTile == FlexSource.WEATHER, clockFormat)
         } else {
             null
@@ -3346,8 +3850,8 @@ class Dashboard @JvmOverloads constructor(
         }
         val limit = speedLimit()
         val moving = movingBubbles()
-        val shown = if (flex == FlexSource.NOTIFICATIONS) notifications else emptyList()
-        notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, DashboardLayout.NOTIFICATION_ROWS))
+        val shown = if (notificationsShown()) notifications else emptyList()
+        notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, layout.notificationRowsShown))
         return Snapshot(
             frame = frames,
             clock = clockFormat.clock(nowMillis, zone),
@@ -3394,7 +3898,7 @@ class Dashboard @JvmOverloads constructor(
             players = players,
             mediaIdle = idle,
             mediaAccess = mediaAccess,
-            pressedPlayer = pressedPlayer,
+            pressedPlayer = if (shownPanes.media == MediaForm.EXPANDED) playerList.pressed else pressedPlayer,
             resumePending = resumePending,
             resumeFailed = resumeFailed,
             flex = flex,
@@ -3403,11 +3907,11 @@ class Dashboard @JvmOverloads constructor(
             notificationsScroll = notificationList.scroll,
             pressedNotification = notificationList.pressed,
             flashNotification = flashKey ?: readingKey,
-            call = if (flex == FlexSource.CALL) call else CallState.NONE,
-            callDuration = if (flex == FlexSource.CALL) FlexRules.duration(call, nowMillis) else null,
-            callActions = if (flex == FlexSource.CALL) FlexRules.actions(call) else emptyList(),
+            call = if (callShown) call else CallState.NONE,
+            callDuration = if (callShown) FlexRules.duration(call, nowMillis) else null,
+            callActions = if (callShown) FlexRules.actions(call) else emptyList(),
             pressedCallAction = pressedCallAction,
-            keypadOpen = keypadOpen,
+            keypadOpen = keypadOpen && shownPanes.keypad,
             keypadEcho = keypadEcho.toString(),
             pressedKey = pressedKey,
             pressedKeypadClose = pressedKeypadClose,
@@ -3425,10 +3929,17 @@ class Dashboard @JvmOverloads constructor(
             poiCard = if (flex == FlexSource.POI) poiCardView(nowMillis) else null,
             homeAssistant = if (homeAssistantOn) HomeAssistantButton(pressedHomeAssistant, homeAssistantState) else null,
             voiceButton = if (voiceInputOn) VoiceButton(pressedVoiceInput, voiceContent != null) else null,
-            voicePanel = voiceContent?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
+            voicePanel = voiceContent?.takeIf { shownPanes.voicePanel }?.let { VoicePanelView(it, pressedVoiceRow, pressedVoiceButton) },
             voicePins = moving.voicePins.also { if (it.size > voicePinsMax) voicePinsMax = it.size },
             speedLimit = speedLimitSign(),
             overLimit = limit != null && speed != null && speedLimitSettings.margin.isOver(speedUnit.whole(speed), limit),
+            layout = layout,
+            album = album,
+            playerApp = playerApp,
+            playersScroll = playerList.scroll,
+            drive = if (shownPanes.shows(TileView.DRIVE)) drive.panel(vehicle, speedUnit) else null,
+            pressedExpand = pressedExpand,
+            callReopens = callReopens(),
         )
     }
 
@@ -3454,6 +3965,7 @@ class Dashboard @JvmOverloads constructor(
     @Synchronized
     @JvmOverloads
     fun mapCamera(nowMillis: Long = System.currentTimeMillis()): MapCamera? {
+        settle(nowMillis)
         // Adaptive zoom eases the scale first, so the camera and the marker under it agree.
         mapControl.adapt(adaptiveZoom.level(guidanceSpeed(), nowMillis), adaptiveZoom.settings.glideMillis.toLong(), nowMillis)
         return mapControl.camera(followPosition(), resolvedBearing(), if (turnCard() != null) layout.markerBelow else 0)
@@ -3499,7 +4011,9 @@ class Dashboard @JvmOverloads constructor(
             later = if (arrived || rerouting || searching) {
                 emptyList()
             } else {
-                turn.later.map { TripStep(it.maneuver.type, it.maneuver.exit, speedUnit.distance(it.metres)) }
+                turn.later.take(layout.tripLaterCount).map {
+                    TripStep(it.maneuver.type, it.maneuver.exit, speedUnit.distance(it.metres), it.maneuver.instruction)
+                }
             },
             arrived = arrived,
             rerouting = rerouting,
@@ -3622,6 +4136,14 @@ class Dashboard @JvmOverloads constructor(
             "dashboard_hang_up_presses=$hangUpPresses dashboard_mute_presses=$mutePresses " +
             "dashboard_keypad_opens=$keypadOpens dashboard_keypad_closes=$keypadCloses " +
             "dashboard_keypad_auto_closes=$keypadAutoCloses dashboard_keypad_presses=$keypadPresses\n" +
+            // Which panes the settings and the drive put up and how the expand buttons and the
+            // call pop-up were used; never what any of them showed.
+            "dashboard_pane_share=${panes.mapShare.key} dashboard_pane_tiles=${panes.left.key},${panes.right.key} " +
+            "dashboard_pane_switches=idle:${panes.shrinkIdleMedia},empty:${panes.hideEmptyTiles}," +
+            "route:${panes.growMapOnRoute},call:${panes.callPopup} " +
+            "dashboard_pane_changes=$paneChanges dashboard_presses_held=$guardedPresses " +
+            "dashboard_expand_presses=${Pane.entries.joinToString(",") { "${it.key}:${expandPresses[it.ordinal]}" }} " +
+            "dashboard_call_popups=$callPopups dashboard_call_minimises=$callMinimises dashboard_call_reopens=$callReopens\n" +
             // P9: what traffic put on the dashboard and what the driver did with the offers;
             // counts, minutes and booleans, never a road, a reason or a place.
             "dashboard_traffic_displays=$trafficDisplays dashboard_traffic_runs=${trafficDisplay.traffic?.runs?.size ?: 0} " +
@@ -3684,6 +4206,9 @@ class Dashboard @JvmOverloads constructor(
 
         /** Keys the keypad's strip keeps: more than a PIN or an extension, fewer than would overflow it. */
         const val ECHO_MAX = 24
+
+        /** What a tile set to Weather says while Show weather is off on the phone. */
+        const val WEATHER_OFF = "Weather is off"
 
         /** P11.5: an untouched POI card closes after this long. */
         const val POI_CARD_TIMEOUT_MS = 60_000L

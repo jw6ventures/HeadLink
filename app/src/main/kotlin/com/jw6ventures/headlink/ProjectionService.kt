@@ -50,6 +50,7 @@ private data class NowPlaying(
     val durationMs: Long = -1L,
     /** Wall-clock time [positionMs] was read, so a replay carries it forward. */
     val atMillis: Long = 0L,
+    val album: String = "",
 )
 
 class ProjectionService : Service() {
@@ -369,15 +370,15 @@ class ProjectionService : Service() {
                         this,
                         result.handle,
                         { SessionController.note(it) },
-                    ) { access, state, source, title, artist, art, positionMs, durationMs ->
+                    ) { access, state, source, title, artist, art, positionMs, durationMs, album ->
                         // Read here, on the media thread, so the time the position was
                         // true is not shifted by however long main takes to get to it.
                         val at = System.currentTimeMillis()
                         // Media thread: the pipeline and the scene are owned on main.
                         main.post {
                             if (running === session) {
-                                session.nowPlaying = NowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at)
-                                session.pipeline?.nowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at)
+                                session.nowPlaying = NowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at, album)
+                                session.pipeline?.nowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at, album)
                             }
                         }
                     }
@@ -695,6 +696,8 @@ class ProjectionService : Service() {
                 adaptiveZoom = saved.adaptiveZoom,
                 speedLimit = saved.speedLimit,
                 voiceInput = dashboardScene && VoiceInputPrefs.enabled(this),
+                panes = saved.panes,
+                pressGuardMillis = PaneRules.PRESS_GUARD_MS,
             ),
             dashboardSaves(),
             java.time.ZoneId.systemDefault(),
@@ -775,7 +778,7 @@ class ProjectionService : Service() {
         Guide.attach(session.handle)
         // Whatever was last published, so the first projected frame already shows it.
         session.nowPlaying?.let {
-            pipeline.nowPlaying(it.access, it.state, it.source, it.title, it.artist, it.art, it.positionMs, it.durationMs, it.atMillis)
+            pipeline.nowPlaying(it.access, it.state, it.source, it.title, it.artist, it.art, it.positionMs, it.durationMs, it.atMillis, it.album)
         }
         // The same for anything the sensor channel already reported: it opens before
         // the video start indication, so these normally arrive before this pipeline
