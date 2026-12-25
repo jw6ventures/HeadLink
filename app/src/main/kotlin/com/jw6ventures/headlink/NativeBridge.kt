@@ -225,7 +225,8 @@ object NativeBridge {
      * is what puts a new notification on the wire. The maneuver fields are read only for
      * [GUIDANCE_GUIDING]; [maneuver] is a raw `ManeuverType` value and [exit] a
      * roundabout exit, 0 for none. [onto] is the road the maneuver turns onto and [road]
-     * the one being driven, each empty when unknown. Never throws.
+     * the one being driven, each empty when unknown. [lanes] is [ClusterLanes.packed]'s, sent
+     * only with [SessionSettings.navigationLanes] on. Never throws.
      */
     fun submitGuidance(
         handle: Long,
@@ -240,11 +241,12 @@ object NativeBridge {
         stepSeconds: Int = 0,
         destinationMetres: Double = 0.0,
         destinationSeconds: Int = 0,
+        lanes: ByteArray = ClusterLanes.NONE,
     ): Int =
         if (loadError == null) {
             nativeSubmitGuidance(
                 handle, state, step, maneuver, exit, instruction, onto, road,
-                stepMetres, stepSeconds, destinationMetres, destinationSeconds,
+                stepMetres, stepSeconds, destinationMetres, destinationSeconds, lanes,
             )
         } else {
             NOW_PLAYING_INTERNAL_ERROR
@@ -317,6 +319,7 @@ object NativeBridge {
                         append("navigation_units=${settings.navigationUnits}\n")
                         append("navigation_source=${if (settings.navigationScript) "script" else "route"}\n")
                         if (settings.navigationForce) append("navigation_force=true\n")
+                        if (settings.navigationLanes) append("navigation_lanes=true\n")
                     }
                     if (settings.openAllChannels) append("open_all_channels=true\n")
                     if (!settings.requestFocus) append("request_focus=false\n")
@@ -398,6 +401,7 @@ object NativeBridge {
         stepSeconds: Int,
         destinationMetres: Double,
         destinationSeconds: Int,
+        lanes: ByteArray,
     ): Int
 
     @JvmStatic
@@ -484,6 +488,11 @@ data class SessionSettings(
      * report says that nothing was waited for.
      */
     val navigationForce: Boolean = false,
+    /**
+     * Put the lanes before each maneuver on the cluster (projection only). An experiment, off
+     * by default: what a head unit does with them is not known.
+     */
+    val navigationLanes: Boolean = false,
     /**
      * Which advertised video configuration to take: one of [VIDEO_PREFERENCES]. A head
      * unit can advertise a configuration it will not display while still acknowledging

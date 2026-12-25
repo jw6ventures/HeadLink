@@ -96,6 +96,8 @@ class DashboardLayout @JvmOverloads constructor(
     val offerLayout: OfferLayout = defaultOfferLayout,
     /** Which panes are shown and what each holds; [PaneBoxes] says where that puts them. */
     val arrangement: Arrangement = Arrangement(),
+    /** Whether the turn card has its lane row, which makes it taller ([laneRowHeight]). */
+    val laneRow: Boolean = false,
 ) {
     val margin: Int = maxOf(2, width / 96)
 
@@ -798,18 +800,25 @@ class DashboardLayout @JvmOverloads constructor(
      * length (about 90 px at 1080p, 40 at 800x480) over the street name, and short enough
      * that with the marker moved down under it ([markerBelow]) most of the road ahead
      * still shows. Full width, because the street name is the longest thing on it and is
-     * truncated only when it has to be.
+     * truncated only when it has to be. With a [laneRow] it is that much taller, and what
+     * it says stays where it was, in [turnWords].
      */
-    val turnCard: Box = run {
-        val h = maxOf(24, map.height / 5)
-        Box(map.x + margin, map.y + margin, maxOf(0, map.width - 2 * margin), h)
-    }
+    val turnWords: Box = Box(map.x + margin, map.y + margin, maxOf(0, map.width - 2 * margin), maxOf(24, map.height / 5))
+
+    /** The height of the lane row under [turnWords]: enough for an arrow a glance can tell from its neighbour. */
+    private val laneRowHeight: Int = turnWords.height / 2
+
+    /** What the lane row adds to the card now. */
+    private val laneRowShown: Int = if (laneRow) laneRowHeight else 0
+
+    /** The whole card: [turnWords], and the lane row under it when there is one. */
+    val turnCard: Box = turnWords.copy(height = turnWords.height + laneRowShown)
 
     /** The maneuver icon's square at the card's left, inset by half a margin. */
     val turnIcon: Box = run {
         val inset = maxOf(1, margin / 2)
-        val side = maxOf(0, turnCard.height - 2 * inset)
-        Box(turnCard.x + inset, turnCard.y + inset, side, side)
+        val side = maxOf(0, turnWords.height - 2 * inset)
+        Box(turnWords.x + inset, turnWords.y + inset, side, side)
     }
 
     /**
@@ -1023,19 +1032,20 @@ class DashboardLayout @JvmOverloads constructor(
      * The turn card while an offer is up (P9.6): the whole plate, taller
      * than [turnCard], whose part [offerTurn] keeps the next turn and part [offerPart] holds
      * the offer. Stacked, the turn part *is* [turnCard], so guidance does not move at all;
-     * the offer band under it is three quarters of the card's height, and never less than a
+     * the offer band under it is three quarters of [turnWords]' height, and never less than a
      * map bubble with a margin round it, so Take and Keep are at least a bubble tall.
      * Side by side, the card grows until the offer's two lines and a bubble-tall row of
-     * buttons fit in three fifths of its width.
+     * buttons fit in three fifths of its width. A lane row makes any of them its own height
+     * taller, and the offer's part no larger.
      */
     val offerCard: Box = run {
-        val h = turnCard.height
+        val h = turnWords.height
         val tall = when {
             offerButtonsUnder -> h + bubbleSize + margin
             offerLayout == OfferLayout.STACKED -> h + maxOf(bubbleSize + 2 * margin, h * 3 / 4)
             else -> maxOf(h, margin + h / 2 + bubbleSize + margin)
         }
-        Box(turnCard.x, turnCard.y, turnCard.width, tall)
+        Box(turnCard.x, turnCard.y, turnCard.width, tall + laneRowShown)
     }
 
     /**
@@ -1045,12 +1055,15 @@ class DashboardLayout @JvmOverloads constructor(
      */
     private val offerButtonsUnder: Boolean get() = mapNarrow
 
-    /** The part of the divided card the turn and the words share. */
-    private val offerTop: Int get() = if (offerButtonsUnder) turnCard.height else offerCard.height
+    /** The height the turn and the offer's words share when they are beside each other, over any lane row. */
+    private val offerTop: Int get() = if (offerButtonsUnder) turnWords.height else offerCard.height - laneRowShown
+
+    /** The next turn's part of the divided card, less any lane row: its icon, distance and street. */
+    val offerTurnWords: Box =
+        if (offerTurnWhole()) turnWords else Box(offerCard.x, offerCard.y, offerCard.width * 2 / 5, offerTop)
 
     /** The next turn's part of the divided card. */
-    val offerTurn: Box =
-        if (offerTurnWhole()) turnCard else Box(offerCard.x, offerCard.y, offerCard.width * 2 / 5, offerTop)
+    val offerTurn: Box = offerTurnWords.copy(height = offerTurnWords.height + laneRowShown)
 
     private fun offerTurnWhole(): Boolean = offerLayout == OfferLayout.STACKED && !offerButtonsUnder
 
@@ -1062,7 +1075,7 @@ class DashboardLayout @JvmOverloads constructor(
         turnIcon
     } else {
         val inset = maxOf(1, margin / 2)
-        val side = maxOf(0, minOf(offerTurn.width - 2 * inset, offerTurn.height * 3 / 5))
+        val side = maxOf(0, minOf(offerTurn.width - 2 * inset, offerTurnWords.height * 3 / 5))
         Box(offerTurn.x + (offerTurn.width - side) / 2, offerTurn.y + inset, side, side)
     }
 
@@ -1111,6 +1124,34 @@ class DashboardLayout @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Whether a row of [count] lanes fits the turn card, or the turn's part of the divided
+     * card while an [offer] is up, with no lane narrower than [LANE_MIN_WIDTH_PERCENT] of the
+     * row's height. More lanes than that get no row at all, never arrows too small to read.
+     * Nor does a divided card so tall with one that the place buttons under it would lie over
+     * the map's own bubbles, which a third-width map at 1080p has no room beside.
+     */
+    fun laneRowFits(count: Int, offer: Boolean): Boolean =
+        count > 0 && laneRowWidth(offer) / count >= laneRowHeight * LANE_MIN_WIDTH_PERCENT / 100 && (!offer || laneRowLeavesRoom())
+
+    private fun laneRowLeavesRoom(): Boolean {
+        val bottom = offerCard.bottom - laneRowShown + laneRowHeight
+        return !mapNarrow || bottom + margin + bubbleSize <= leftStackTop()
+    }
+
+    private fun laneRowWidth(offer: Boolean): Int = (if (offer) offerTurn else turnCard).width - 2 * margin
+
+    /**
+     * Lane [index] of [count], from the left, in the lane row: an equal share of the row, and
+     * no wider than it is half again as high, the lanes together in the row's middle.
+     */
+    fun laneCell(index: Int, count: Int, offer: Boolean): Box {
+        val card = if (offer) offerTurn else turnCard
+        val width = minOf(laneRowWidth(offer) / count, laneRowHeight * 3 / 2)
+        val inset = maxOf(1, margin / 2)
+        return Box(card.centerX - width * count / 2 + index * width, card.bottom - laneRowHeight, width, laneRowHeight - inset)
+    }
+
     /** The offer's action at a point, "take" or "keep", or null. */
     fun hitOfferButton(px: Int, py: Int): String? =
         OFFER_ACTIONS.indices.firstOrNull { offerButton(it).contains(px, py) }?.let { OFFER_ACTIONS[it] }
@@ -1157,7 +1198,11 @@ class DashboardLayout @JvmOverloads constructor(
         if (poiColumnFits(top)) {
             Box(map.x + margin, top + index * (bubbleSize + margin), bubbleSize, bubbleSize)
         } else {
-            Box(map.x + margin + index * (bubbleSize + margin), top, bubbleSize, bubbleSize)
+            // Under the tallest card, a stacked offer with a lane row, even one row reaches down
+            // into the bottom-left stack, and starts beside it. On a narrow map it only touches
+            // the stack, and the bubbles on the right leave it no room beside.
+            val beside = if (top + bubbleSize <= leftStackTop()) 0 else 1
+            Box(map.x + margin + (index + beside) * (bubbleSize + margin), top, bubbleSize, bubbleSize)
         }
 
     /**
@@ -1178,9 +1223,11 @@ class DashboardLayout @JvmOverloads constructor(
     private fun poiColumnFits(top: Int): Boolean {
         val n = PoiRules.ORDER.size
         val bottom = top + n * bubbleSize + (n - 1) * margin
-        // [voiceBubble]'s top, computed here so the order the layout's vals are built in never matters.
-        return bottom + margin <= mapBubble(MAP_ACTIONS.size).y
+        return bottom + margin <= leftStackTop()
     }
+
+    /** [voiceBubble]'s top, computed here so the order the layout's vals are built in never matters. */
+    private fun leftStackTop(): Int = mapBubble(MAP_ACTIONS.size).y
 
     /** The button at a point with the column at [top], or null. Square targets, a margin apart. */
     fun hitPoiButton(px: Int, py: Int, top: Int): PoiKind? =
@@ -1249,7 +1296,11 @@ class DashboardLayout @JvmOverloads constructor(
 
     /** The same rectangle with its panes as [next] has them. */
     fun arranged(next: Arrangement): DashboardLayout =
-        if (next == arrangement) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, next)
+        if (next == arrangement) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, next, laneRow)
+
+    /** The same panes, with the turn card's lane row [shown] or not. */
+    fun withLaneRow(shown: Boolean): DashboardLayout =
+        if (shown == laneRow) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, arrangement, shown)
 
     override fun toString(): String =
         "content=$x,$y+${width}x$height header=$header margin=$margin map_on_left=$mapOnLeft " +
@@ -1344,6 +1395,9 @@ class DashboardLayout @JvmOverloads constructor(
         @JvmStatic
         @Volatile
         var defaultOfferLayout: OfferLayout = OfferLayout.SIDE_BY_SIDE
+
+        /** The narrowest a lane is drawn, as a share of the lane row's height, chosen from renders (docs/dashboard.md). */
+        const val LANE_MIN_WIDTH_PERCENT = 60
     }
 }
 
@@ -1457,6 +1511,8 @@ data class TurnCard(
     val distance: String?,
     /** The street turned onto; else the instruction; or `Rerouting…` / `You have arrived`. */
     val line: String,
+    /** The lanes in the card's lane row, or null when it has none. */
+    val lanes: List<Lane>? = null,
 )
 
 /**
@@ -1614,6 +1670,8 @@ data class DashboardChoices @JvmOverloads constructor(
      * written before it press what they have just put up, at one frozen instant.
      */
     val pressGuardMillis: Long = 0,
+    /** Show lane guidance: the turn card's lane row near a maneuver that has lanes. */
+    val laneGuidance: Boolean = true,
 )
 
 /**
@@ -1654,6 +1712,7 @@ class Dashboard @JvmOverloads constructor(
 ) {
 
     private val panes = choices.panes
+    private val laneGuidance = choices.laneGuidance
 
     /**
      * Where everything is now. Changes only between frames and never under a finger
@@ -1666,7 +1725,7 @@ class Dashboard @JvmOverloads constructor(
     /** The head unit moved the content rectangle: the same panes in the new one, at once. */
     @Synchronized
     fun relayout(updated: DashboardLayout) {
-        adopt(updated.arranged(layout.arrangement))
+        adopt(updated.arranged(layout.arrangement).withLaneRow(layout.laneRow))
     }
 
     /** Immutable values for one drawn frame. */
@@ -3494,16 +3553,17 @@ class Dashboard @JvmOverloads constructor(
         // Its list has lost its place, to another card or the trip panel. Under a pane the driver
         // expanded it only waits, for its own time.
         if (next.expanded == null && !next.shows(TileView.NOTIFICATION_CARD)) notificationCard.close()
-        if (next != layout.arrangement) {
-            paneChanges++
-            adopt(layout.arranged(next))
-        }
+        if (next != layout.arrangement) paneChanges++
+        val arranged = layout.arranged(next)
+        val updated = arranged.withLaneRow(lanesFitting(arranged) != null)
+        if (updated !== layout) adopt(updated)
         guard.show(pressRegions(nowMillis), nowMillis)
     }
 
     /** Takes [updated] as the layout, with every list's scroll and a framed map brought to its new size. */
     private fun adopt(updated: DashboardLayout) {
-        val mapMoved = updated.map != layout.map
+        // A framed map is framed under the turn card, so a taller card moves it as well.
+        val mapMoved = updated.map != layout.map || updated.laneRow != layout.laneRow
         layout = updated
         favoriteList.replaced(updated.favoritesMaxScroll(favorites.size))
         notificationList.replaced(updated.notificationsMaxScroll(notifications.size))
@@ -4125,9 +4185,17 @@ class Dashboard @JvmOverloads constructor(
                 TurnCard(turn.maneuver, turn.exit, null, turn.text)
             // The street on its own line, and the instruction when the map
             // names none: "Turn left" says more than an empty line under a left arrow.
-            else -> TurnCard(turn.maneuver, turn.exit, turn.metres?.let { speedUnit.distance(it) }, turn.street ?: turn.text)
+            else -> TurnCard(
+                turn.maneuver, turn.exit, turn.metres?.let { speedUnit.distance(it) }, turn.street ?: turn.text,
+                // Only in the row the layout has made for them: under a finger that waits ([settle]).
+                if (layout.laneRow) lanesFitting(layout) else null,
+            )
         }
     }
+
+    /** The lanes to show on the turn card in [on], or null: none near, the setting off, or too many to read. */
+    private fun lanesFitting(on: DashboardLayout): List<Lane>? =
+        upcomingTurn?.lanes?.takeIf { laneGuidance && on.laneRowFits(it.size, shownOffer() != null) }
 
     /**
      * The trip panel (P7.4), or null with no route. The arrival time is [nowMillis] plus

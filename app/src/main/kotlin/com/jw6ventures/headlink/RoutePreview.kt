@@ -551,7 +551,56 @@ object RoutePreview {
         out.writeDouble(route.timeScale)
         // Version 8: the speed limits, so a restart and a route chosen on the phone keep them.
         writeLimits(out, route.speedLimits)
+        // Version 9: the lanes, for the same.
+        writeLanes(out, route)
     }
+
+    /**
+     * Whether lanes are known; if so, for each maneuver its number of lanes, 0 for none, and
+     * for each lane its number of directions, their codes from the left, and the code of the
+     * one the route takes, 0 for none; then for each point whether its road is a fast one.
+     */
+    private fun writeLanes(out: DataOutputStream, route: Route) {
+        val lanes = route.lanes
+        val known = lanes.maneuvers.size == route.maneuverIndices.size && lanes.fastRoads.size == route.points
+        out.writeBoolean(known)
+        if (!known) return
+        for (maneuver in lanes.maneuvers) {
+            out.writeByte(maneuver?.size ?: 0)
+            for (lane in maneuver.orEmpty()) {
+                out.writeByte(lane.directions.size)
+                for (direction in lane.directions) out.writeByte(direction.code)
+                out.writeByte(lane.taken?.code ?: 0)
+            }
+        }
+        for (fast in lanes.fastRoads) out.writeBoolean(fast)
+    }
+
+    private fun readLanes(input: DataInputStream, maneuvers: Int, points: Int): RouteLanes {
+        if (!input.readBoolean()) return RouteLanes.NONE
+        val lanes = List(maneuvers) {
+            val count = count(input.readUnsignedByte(), RouteLanes.MAX_LANES)
+            if (count == 0) null else readManeuverLanes(input, count)
+        }
+        return RouteLanes(lanes, BooleanArray(points) { input.readBoolean() })
+    }
+
+    private fun readManeuverLanes(input: DataInputStream, count: Int): List<Lane> {
+        val lanes = List(count) {
+            val directions = List(count(input.readUnsignedByte(), Lane.MAX_DIRECTIONS)) { laneDirection(input.readUnsignedByte()) }
+            val taken = input.readUnsignedByte().let { if (it == 0) null else laneDirection(it) }
+            try {
+                Lane(directions, taken)
+            } catch (e: IllegalArgumentException) {
+                throw IOException("route file has a lane that is not one", e)
+            }
+        }
+        if (!RouteLanes.valid(lanes)) throw IOException("route file has lanes the route uses none of")
+        return lanes
+    }
+
+    private fun laneDirection(code: Int): LaneDirection =
+        LaneDirection.of(code) ?: throw IOException("route file lane direction out of range: $code")
 
     /** Each stretch's start and signed number, 0 for no limit, then for a limit whether it is in mph. */
     private fun writeLimits(out: DataOutputStream, limits: RouteLimits) {
@@ -651,10 +700,11 @@ object RoutePreview {
             if (!(scale > 0.0 && scale < 10.0)) throw IOException("route file time scale out of range: $scale")
         }
         val limits = if (version >= 8) readLimits(input, points) else RouteLimits.NONE
+        val lanes = if (version >= 9) readLanes(input, maneuvers, points) else RouteLanes.NONE
         val timed = if (seconds.any { it.isNaN() }) FloatArray(0) else seconds
         return Route(
             latitudes, longitudes, distance, total, indices, exits, commands, timed, starts, names, topSpeed, via,
-            if (shaped) 1 else 0, opened, signs, classes, scale, speedLimits = limits,
+            if (shaped) 1 else 0, opened, signs, classes, scale, speedLimits = limits, lanes = lanes,
         )
     }
 
@@ -772,8 +822,9 @@ object RoutePreview {
      * exit signs. 5: and their pace classes and time scale. 6: a preview request carries
      * one flag fewer; routes are as at 5. 7: a preview request carries the toll saving after
      * the time adjustment; routes are as at 5. 8: routes carry their speed limits.
+     * 9: and their maneuvers' lanes.
      */
-    private const val VERSION = 8
+    private const val VERSION = 9
     /** The oldest still read: 2, written before P9, as when 3 was current. */
     private const val OLDEST_VERSION = 2
 

@@ -106,6 +106,10 @@ data class SavedSettings(
     val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
     /** Settings → Dashboard panes, and Map share: the tiles, the map's share and what moves by itself (docs/dashboard.md, "Panes"). */
     val panes: PaneSettings = PaneSettings(),
+    /** Settings → Dashboard: Show lane guidance (docs/navigation.md, "Lane guidance"). */
+    val laneGuidance: Boolean = true,
+    /** Settings → Cluster: Send lanes to the cluster, an experiment (docs/navigation.md, "Lane guidance"). */
+    val navigationLanes: Boolean = false,
 ) {
     /**
      * This value with every stored choice a list no longer offers put back to its
@@ -174,6 +178,7 @@ data class SavedSettings(
             navigation = navigation && projection,
             navigationUnits = navigationUnits,
             navigationForce = navigationForce && navigation && projection,
+            navigationLanes = navigationLanes && navigation && projection,
             navigationScript = navigationScript && navigation,
             softwareEncoder = softwareEncoder && projection,
             videoPreference = videoPreference,
@@ -209,6 +214,7 @@ data class SavedSettings(
             NAVIGATION to s.navigation,
             NAVIGATION_UNITS to s.navigationUnits,
             NAVIGATION_FORCE to s.navigationForce,
+            NAVIGATION_LANES to s.navigationLanes,
             NAVIGATION_SCRIPT to s.navigationScript,
             SOFTWARE_ENCODER to s.softwareEncoder,
             VIDEO_PREFERENCE to s.videoPreference,
@@ -263,6 +269,7 @@ data class SavedSettings(
             ROUTE_CAPTURE to s.routeCapture,
             SPEED_LIMIT_SHOWN to s.speedLimit.shown,
             OVER_LIMIT_MARGIN to s.speedLimit.margin.key,
+            LANE_GUIDANCE to s.laneGuidance,
             TILE_LEFT to s.panes.left.key,
             TILE_RIGHT to s.panes.right.key,
             MAP_SHARE to s.panes.mapShare.key,
@@ -309,6 +316,7 @@ data class SavedSettings(
                 navigation = flag(NAVIGATION, d.navigation),
                 navigationUnits = text(NAVIGATION_UNITS, d.navigationUnits),
                 navigationForce = flag(NAVIGATION_FORCE, d.navigationForce),
+                navigationLanes = flag(NAVIGATION_LANES, d.navigationLanes),
                 navigationScript = flag(NAVIGATION_SCRIPT, d.navigationScript),
                 softwareEncoder = flag(SOFTWARE_ENCODER, d.softwareEncoder),
                 videoPreference = text(VIDEO_PREFERENCE, d.videoPreference),
@@ -372,6 +380,7 @@ data class SavedSettings(
                     shown = flag(SPEED_LIMIT_SHOWN, d.speedLimit.shown),
                     margin = SpeedLimitMargin.of(stored[OVER_LIMIT_MARGIN] as? String),
                 ),
+                laneGuidance = flag(LANE_GUIDANCE, d.laneGuidance),
                 panes = PaneSettings(
                     left = TileContent.of(stored[TILE_LEFT] as? String, d.panes.left),
                     right = TileContent.of(stored[TILE_RIGHT] as? String, d.panes.right),
@@ -401,6 +410,7 @@ data class SavedSettings(
         private const val NAVIGATION = "navigation"
         private const val NAVIGATION_UNITS = "navigation_units"
         private const val NAVIGATION_FORCE = "navigation_force"
+        private const val NAVIGATION_LANES = "navigation_lanes"
         private const val NAVIGATION_SCRIPT = "navigation_script"
         private const val SOFTWARE_ENCODER = "software_encoder"
         private const val VIDEO_PREFERENCE = "video_preference"
@@ -415,6 +425,7 @@ data class SavedSettings(
         private const val CLOCK_FORMAT = "clock_format"
         private const val DAY_NIGHT = "day_night"
         private const val SPEED_LIMIT_SHOWN = "speed_limit_shown"
+        private const val LANE_GUIDANCE = "lane_guidance"
         private const val OVER_LIMIT_MARGIN = "over_limit_margin"
         private const val TILE_LEFT = "tile_left"
         private const val TILE_RIGHT = "tile_right"

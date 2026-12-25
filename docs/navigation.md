@@ -396,10 +396,10 @@ own files came later and complements shares.
 so the driver stays in the sharing app. The manifest adds no permission for it.
 
 **The destination and route are saved** (`NavigationStore`, `files/navigation/current.bin`,
-the preview's route format, written at version 8; saved routes and preview choices read
-versions 2 to 8, and an earlier build cannot read a version 8 file): the destination, its
-label and source, a chosen via point, and the route itself, plus whether traffic shaped it, its road names and exit
-signs as computed. It is written off the main
+the preview's route format, written at version 9; saved routes and preview choices read
+versions 2 to 9, and an earlier build cannot read a version 9 file): the destination, its
+label and source, a chosen via point, and the route itself, plus whether traffic shaped it, its road names, exit
+signs and lanes as computed. It is written off the main
 thread when the route changes, deleted when the route is cleared or ends, and read when the
 main process starts. The route is kept whole, not as something to recompute, because a
 route set from the couch would not recompute the same from the truck; a restored route is
@@ -525,8 +525,9 @@ direction, the phone fix source and via release are lab or host only.
 (service type 10; channel 11 on Ford), as **semantic messages only**:
 `NavigationState` (0x8003), `NavigationNotification` (0x8006: step, maneuver, road names)
 and `NavigationNextTurnDistanceEvent` (0x8007: step distance, seconds to step and to
-destination, current road). No image bytes, no lanes (not yet carried into `Route`), no arrival-time
-string (the format is unrecorded and the source does not know the car's clock).
+destination, current road). No image bytes and no arrival-time
+string (the format is unrecorded and the source does not know the car's clock). The step
+carries lanes only with an experimental switch on ([below](#lane-guidance)).
 
 **What Ford advertises, and what it needs.** Ford's descriptor says
 `minimum_interval_ms=400`, `type=2` (the schema calls it `NEXT_TURN_IMAGE`) and no image
@@ -575,7 +576,8 @@ step's `road_info`, and the road being driven as `current_road` in 0x8007. Which
 SYNC 4 draws where is unrecorded.
 
 **Settings** (Settings tab → Instrument cluster): Turn-by-turn on the cluster (on), Cluster
-distance units, Send even if the cluster stays silent (on), Demonstration sequence (off;
+distance units, Send even if the cluster stays silent (on), Send lanes to the cluster (off;
+[Lane guidance](#lane-guidance)), Demonstration sequence (off;
 plays a fixed six-leg script instead of the route, for checking the cluster parked). The
 app writes `navigation_source=route` unless the demonstration box is ticked.
 
@@ -674,10 +676,54 @@ from the OsmAnd files' routing sections. Both went with BRouter. Before 0.12
 `OsmAndRouter` could sign a keep that stayed on the motorway with the junction's number;
 it now requires the `*_link` ramp.
 
-**Not done.** Lane guidance is in the same OsmAnd data and still out of scope.
-
 **Verified:** host tests on a synthetic file built from the proto (`OsmAndRoutingTest`).
 Not yet checked against a real OsmAnd file or on the truck.
+
+## Lane guidance
+
+**What.** Near a maneuver the turn card shows the lanes of the road being driven and which of
+them the route uses ([dashboard.md](dashboard.md#map-pane)). The same lanes can go to the
+cluster, off by default. Nothing is spoken, and the trip panel's later steps and the phone's
+preview show none.
+
+**Where it comes from.** `OsmAndLanes` takes the lanes OsmAnd put on the turn while
+`OsmAndRouter` builds the route. Any maneuver can have them, not only exits. OsmAnd also makes
+lanes up: from the number of lanes and the roads that split off where the road has no
+`turn:lanes`, and by carrying on the used lanes of a turn less than 60 m before. So its lanes
+are taken only where their number and directions match the `turn:lanes` tag
+(`turn:lanes:forward` or `:backward` on a two-way road) of the road the vehicle arrives on.
+A lane tagged `none` or left empty has nothing to compare; OsmAnd gives it the directions the
+junction allows. With no tag, no match, or no lane the route uses, the maneuver has no lanes.
+
+- **The model.** `Route.lanes` (`RouteLanes`) holds for each maneuver the lanes from the left
+  to the right, or nothing. A `Lane` has one to three `LaneDirection`s and the one the route
+  takes from it, if it uses the lane. At most 16 lanes. It also holds which stretches are fast
+  roads, for the distance below. Both are kept through scaling, `remainder` and the saved route
+  file, as exit signs are. A route saved by an earlier build has none until the next re-route or
+  new destination.
+- **When they show.** Within 1609 m (a mile) of the maneuver while the road being driven is a
+  motorway, a trunk road or a link of either, and within 402 m (a quarter mile) on any other
+  road (`RouteLanes.SHOWN_FAST_M`, `SHOWN_M`). `RouteFollower` decides, and only on the route:
+  not off it, re-routing, joining it, after arriving, with no map, or where only tracks lead.
+- **The report** says `routing_lane_maneuvers=<with lanes>/<maneuvers>`, never the lanes.
+
+**On the cluster.** *Send lanes to the cluster* (`navigation_lanes`) is an experiment and off by
+default. On, each `NavigationStep` whose maneuver has lanes carries one `NavigationLane` per lane
+and one `NavigationLaneDirection` per direction, with `is_recommended` only on the direction the
+route takes from a lane it uses. `LaneShape` has no keep, so a keep goes out as the slight turn
+to that side. They go with the step whenever the maneuver has them, near or not, because the
+cluster decides what it draws when; nothing is sent more often. Off, the messages are byte for
+byte what they were. The report says `navigation_lanes_on=`. The demonstration sequence has no
+lanes. **What Ford does with them is unverified:** it may draw them, ignore them or misbehave.
+
+**What it does not cover.** Roads with no `turn:lanes`; how much of real driving has it has not
+been measured. Lanes closed or changed since the map was made.
+
+**Verified:** host tests: `OsmAndRoutingTest` over a synthetic file (a motorway exit, a
+junction on a street, and roads with no tag, where OsmAnd made lanes up and none were taken),
+and `LaneGuidanceTest`. The lab receiver, which decodes with another project's reader, read the
+lanes of one fixed maneuver back as sent (`LAB_NAVIGATION_LANES=1`). Not yet checked against a
+real OsmAnd file, in the emulator, or on the truck.
 
 ## Routing on OsmAnd maps
 
@@ -762,13 +808,12 @@ routes ([Route preferences](#route-preferences)).
 
 **What the route carries.** Geometry, per-point times (scaled by the time adjustment),
 maneuvers from OsmAnd's turn types, road names or refs ([Street names](#street-names)),
-and exit signs read straight from the route's own roads ([Exit signs](#exit-signs)).
+and exit signs and lanes read straight from the route's own roads ([Exit signs](#exit-signs),
+[Lane guidance](#lane-guidance)).
 
 **Logging.** OsmAnd prints route details, including road names and coordinates, to the
 console. Those switches are off, and its INFO lines are logged at FINE, which Android
 drops.
-
-**Not done.** Lane guidance (in the same data, not yet carried into `Route`).
 
 **Verified:** host tests on a synthetic file built from the proto (`OsmAndRoutingTest`): the
 exit with its number and signs (and an unsigned exit named by its junction), times,
@@ -1013,8 +1058,8 @@ startup work in `:preview`. The processes share files only: the main process wri
 `files/preview/choice.bin`; `Routing.adopt` takes the choice only if the token still names
 the route on show, so a choice made stale by a re-route is refused. Both files are
 versioned, written to `.part` and renamed, and bounds-checked on read: a preview request
-must be version 8 (seven option flags, then the top speed, time adjustment and toll
-saving), and a choice reads versions 2 to 8.
+must be version 9 (seven option flags, then the top speed, time adjustment and toll
+saving), and a choice reads versions 2 to 9.
 
 **Corridor alternatives** (`AlternativeFinder` in `RoutePreview.kt`). The alternatives are
 meant to be different ways, not variations on the best route's highway. The finder lays a

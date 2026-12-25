@@ -210,6 +210,9 @@ LAB_STOP_AFTER=projection LAB_SCRIPT=navigation ./tools/lab-receiver.sh demo --f
 # LAB_NAVIGATION_FORCE=1 is the other experiment, where it sends regardless and says so.
 LAB_STOP_AFTER=projection LAB_SCRIPT=navigation LAB_NAVIGATION_CLUSTER=none \
     ./tools/lab-receiver.sh demo --fps 10
+# One fixed maneuver with lanes instead of the script, read back lane by lane.
+LAB_STOP_AFTER=projection LAB_SCRIPT=navigation LAB_NAVIGATION_LANES=1 \
+    ./tools/lab-receiver.sh demo --fps 10
 ```
 
 A nonzero exit means a decode, input, or audio check failed.

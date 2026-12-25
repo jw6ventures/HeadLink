@@ -504,6 +504,8 @@ object Routing {
             appendLine("routing_named_roads=${route.roadNames.count { it != null }}/${route.roadStarts.size}")
             // How many stretches had a speed limit, never what it was.
             appendLine("routing_limited_stretches=${route.speedLimits.known}/${route.speedLimits.limits.size}")
+            // How many maneuvers had lanes, never which way they go: a junction's lanes say where.
+            appendLine("routing_lane_maneuvers=${route.lanes.known}/${route.maneuverIndices.size}")
         } else {
             appendLine("routing_error=${result.error}")
         }

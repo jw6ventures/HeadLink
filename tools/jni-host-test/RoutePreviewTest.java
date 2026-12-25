@@ -127,7 +127,7 @@ public final class RoutePreviewTest {
         P.writeRequest(file, request);
         byte[] bytes = Files.readAllBytes(file.toPath());
         java.nio.ByteBuffer raw = java.nio.ByteBuffer.wrap(bytes);
-        check(raw.getInt(0) == 8, "a request is version 8: " + raw.getInt(0));
+        check(raw.getInt(0) == 9, "a request is version 9: " + raw.getInt(0));
         byte[] flags = Arrays.copyOfRange(bytes, 4 + 8 + 5 * 8, 4 + 8 + 5 * 8 + 7);
         check(Arrays.equals(flags, new byte[] {1, 0, 1, 0, 1, 0, 0}) && raw.getInt(4 + 8 + 5 * 8 + 7) == 105
                 && raw.getInt(4 + 8 + 5 * 8 + 11) == 10 && raw.getInt(4 + 8 + 5 * 8 + 15) == 25,
@@ -627,11 +627,11 @@ public final class RoutePreviewTest {
         check(shapedBack.getTrafficShaped() && shapedBack.getClosuresOpened(), "a traffic-shaped route through a closure reads back as one");
         check(!P.readChoice(writeAndRead(file, sample())).getSecond().getTrafficShaped(), "one without reads back without");
         // A version 2 file, written before P9 (the same bytes less the two flags, and less
-        // version 5's road classes flag and time scale, and version 8's count of speed limits),
-        // is still read.
+        // version 5's road classes flag and time scale, version 8's count of speed limits and
+        // version 9's lanes flag), is still read.
         P.writeChoice(file, 9L, shaped);
         byte[] bytes = Files.readAllBytes(file.toPath());
-        byte[] old = Arrays.copyOf(bytes, bytes.length - 2 - 1 - 8 - 4);
+        byte[] old = Arrays.copyOf(bytes, bytes.length - 2 - 1 - 8 - 4 - 1);
         old[3] = 2;
         Files.write(file.toPath(), old);
         Route oldBack = P.readChoice(file).getSecond();

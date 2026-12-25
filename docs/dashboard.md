@@ -141,7 +141,7 @@ With both tiles shown and something playing:
 | | two thirds | 1240x920 | 620x331 | 620x208 over 620x341 | 180x205 | 118 | 232x205 |
 
 The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the turn card 82,
-82 and 184 tall, at every share.
+82 and 184 tall (123, 123 and 276 with its lane row), at every share.
 
 - **Half share is the yardstick.** `PaneMeasures` holds the sizes targets have there, and no
   other arrangement goes under them: a wider map costs text, art and rows in view, never the
@@ -807,6 +807,8 @@ traffic colours and alternatives: [navigation.md](navigation.md).
   - the street, or the instruction if the map names no street;
   - in place of these, `Rerouting…` or `You have arrived`.
 
+  Near a maneuver whose lanes the map has, the card grows by a **lane row** (below).
+
   It is drawn even with no map installed. While it shows, the followed vehicle sits half a
   card lower, in the middle of the uncovered map. When a faster route is offered, the card
   divides (`OfferLayout`).
@@ -817,6 +819,41 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     in the rotation on show and zooms out only, never in. Any drag, pinch, twist, zoom or
     compass press hands the map back to the driver. Take, Keep or recentre returns it to
     following at the old zoom.
+- **Lane row** (`LaneDrawing`, `DashboardLayout.laneCell`). Under the icon, distance and street,
+  which stay as they were, one cell for each lane of the road, from the left. The card grows by
+  half its height for it. Which lanes, and how near the maneuver they show, is in
+  [navigation.md](navigation.md#lane-guidance).
+  - **Drawing.** A lane the route uses has its arrow in the accent colour; the other lanes are dimmed.
+    A lane with several directions has all its arrows, and only the one the route takes is in the
+    accent. The app draws the arrows itself.
+  - **What moves.** Whatever sits under the card goes down with it: the speed limit badge, the POI
+    buttons, the followed vehicle and a framed route. Where the POI buttons are in a row that would
+    then reach the bottom-left bubbles, it starts one bubble further right. On a third-width map at
+    1080p the badge is drawn smaller, to stay clear of the expand button. With no lane row
+    everything is where it was.
+  - **Minimum size.** The cells share the row and shrink with the number of lanes, to no less than
+    60% of the row's height (`LANE_MIN_WIDTH_PERCENT`): 24 px at 726x480 and 800x480, 55 px at
+    1080p. That is from renders of 2 to 10 lanes: at 24 px a lane with two arrows still reads as
+    two. With more lanes than fit there is no row and the card keeps its normal height. The most
+    that fit:
+
+    | Map share | 726x480 | 800x480 | 1920x1080 |
+    | --- | --- | --- | --- |
+    | third | 8 | 9 | 9 |
+    | half | 13 | 14 | 15 |
+    | two thirds | 16 | 16 | 16 |
+    | third, during an offer | 3 | 3 | none |
+    | half, side-by-side offer | 5 | 5 | 5 |
+    | two thirds, side-by-side offer | 7 | 7 | 8 |
+
+    16 is the most a route holds. A stacked offer at half and two thirds takes as many as no offer.
+  - **During a faster-route offer** the row is in the turn's own part of the divided card, in both
+    layouts, and Take and Keep keep their size. On a third-width map at 1080p the divided card
+    already reaches so low that a row would push the POI buttons onto the map's bubbles, so there
+    is none until the offer goes.
+  - **Under a finger.** The card waits to grow or shrink until the finger lifts, like the panes.
+  - **Setting:** *Show lane guidance*, on by default, read when projection starts. Off removes the
+    row and nothing else; the cluster has its own switch.
 - **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). While the vehicle is on a route, a
   badge in the pane's top-right corner shows the limit of the road being driven, under the
   turn card.
@@ -884,7 +921,7 @@ Verified:
 
 - **Truck:** the map, pinch, the turn card, and guidance on the cluster.
 - **Never seen on the truck:** the resize fix, the POI buttons and markers, the
-  divided offer card, adaptive zoom, and the speed limit badge and tint. Whether the badge
+  divided offer card, adaptive zoom, the lane row, and the speed limit badge and tint. Whether the badge
   reads at arm's length on the Ford screen needs a drive.
 - **Lab and host tests only:** the zoom buttons pressed through the lab receiver, and
   marker colours.

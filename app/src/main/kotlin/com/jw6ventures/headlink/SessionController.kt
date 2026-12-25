@@ -107,6 +107,8 @@ data class AttemptSettings(
      * shows what it does when told anyway, and the report says nothing was waited for.
      */
     val navigationForce: Boolean = false,
+    /** Put the lanes before each maneuver on the cluster: [SessionSettings.navigationLanes]. */
+    val navigationLanes: Boolean = false,
     /** Diagnostic comparison; never silently falls back to hardware. */
     val softwareEncoder: Boolean = false,
     /** Which advertised video configuration to take: one of [SessionSettings.VIDEO_PREFERENCES]. */

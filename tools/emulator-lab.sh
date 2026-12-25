@@ -43,6 +43,8 @@
 # unit that advertises the service and never says a cluster is there — so the app must
 # send nothing at all. LAB_NAVIGATION_FORCE=1 ticks the app's own "send regardless" box
 # through the lab intent, which is the pair a vehicle attempt has to choose between.
+# LAB_NAVIGATION_LANES=1 ticks "Send lanes to the cluster" the same way: the receiver then
+# prints the lanes of every step that has some, and without it one step with lanes fails.
 #
 # The track script (P6.1) plays a moving synthetic position into the sensor channel and
 # checks that the projected map pane follows it while the static half of the dashboard
@@ -519,6 +521,7 @@ if [ -n "${LAB_NAVIGATION:-}" ] || [ "$SCRIPT" = navigation ] || [ "$SCRIPT" = g
 # followed route, so that script asks for the demonstration by name.
 if [ "$SCRIPT" = navigation ]; then NAVIGATION_SCRIPT=1; else NAVIGATION_SCRIPT=0; fi
 if [ -n "${LAB_NAVIGATION_FORCE:-}" ]; then NAVIGATION_FORCE=1; else NAVIGATION_FORCE=0; fi
+if [ -n "${LAB_NAVIGATION_LANES:-}" ]; then NAVIGATION_LANES=1; else NAVIGATION_LANES=0; fi
 NAVIGATION_CLUSTER=${LAB_NAVIGATION_CLUSTER:-start}
 case $NAVIGATION_CLUSTER in start|none) ;; *) echo "emulator-lab: LAB_NAVIGATION_CLUSTER is start or none" >&2; exit 1 ;; esac
 # A forced source sends whether or not a cluster was announced, so the receiver expects a
@@ -812,7 +815,7 @@ podman run -d --pod "$pod" --name "$pod-receiver" --security-opt label=disable \
         --script '"$([ "$SCRIPT" = osmand ] && echo none || echo "$SCRIPT")"' --timeout-ms '"$((PROJECTION_MS + 120000))"' --hold-ms 2000 --tolerance 24 \
         --video-config '"${LAB_VIDEO_CONFIG:-800x480}"' \
         '"$([ "$AUDIO" = 1 ] && echo '--audio --audio-out /out/audio.pcm')"' \
-        '"$([ "$NAVIGATION" = 1 ] && echo "--navigation --navigation-cluster $NAVIGATION_CLUSTER --navigation-expect $NAVIGATION_EXPECT")"' \
+        '"$([ "$NAVIGATION" = 1 ] && echo "--navigation --navigation-cluster $NAVIGATION_CLUSTER --navigation-expect $NAVIGATION_EXPECT --navigation-lanes $([ "$NAVIGATION_LANES" = 1 ] && echo any || echo none)")"' \
         '"$([ -n "${LAB_SENSORS:-all}" ] && echo "--sensors ${LAB_SENSORS:-all}")"' \
         '"$([ -n "${LAB_TRACK:-}" ] && echo '--track')"' '"$DRIVE_ARGS"' '"$NIGHT_ARGS"' '"$CALL_ARGS"' \
         '"$TRAFFIC_ARGS"' '"$MARGIN_ARGS"' '"$WEATHER_ARGS"' '"$POSITION_ARGS"' '"$POI_ARGS"' '"$CONGESTION_ARGS"' \
@@ -850,6 +853,7 @@ podman run --rm --pod "$pod" --name "$name" --security-opt label=disable \
   -e ANDROID_EMULATOR_HOME=/cache/avd -e ANDROID_SDK_ROOT=/opt/android-sdk \
   -e PROJECTION_MS="$PROJECTION_MS" -e SOFTWARE_ENCODER="${LAB_SOFTWARE_ENCODER:-false}" \
   -e AUDIO="$AUDIO" -e NAVIGATION="$NAVIGATION" -e NAVIGATION_FORCE="$NAVIGATION_FORCE" \
+  -e NAVIGATION_LANES="$NAVIGATION_LANES" \
   -e NAVIGATION_CLUSTER="$NAVIGATION_CLUSTER" -e REROUTE_MODE="$REROUTE_MODE" -e AFTER_ROUTE="$AFTER_ROUTE" \
   -e LAB_SENSORS="${LAB_SENSORS:-all}" -e SCRIPT="$SCRIPT" -e ROUTE="$ROUTE" -e OSMAND_EXPECT="$OSMAND_EXPECT" \
   -e DESTINATION="$DESTINATION" -e NAVIGATION_SCRIPT="$NAVIGATION_SCRIPT" \
@@ -1175,6 +1179,7 @@ with zipfile.ZipFile(sys.argv[1], \"a\") as apk:
         --ez lab_audio "$([ "$AUDIO" = 1 ] && echo true || echo false)" \
         --ez lab_navigation "$([ "$NAVIGATION" = 1 ] && echo true || echo false)" \
         --ez lab_navigation_force "$([ "$NAVIGATION_FORCE" = 1 ] && echo true || echo false)" \
+        --ez lab_navigation_lanes "$([ "$NAVIGATION_LANES" = 1 ] && echo true || echo false)" \
         --ez lab_navigation_script "$([ "$NAVIGATION_SCRIPT" = 1 ] && echo true || echo false)" \
         --ez lab_congestion_restart "$CONGESTION_RESTART" \
         --es lab_sensors "${LAB_SENSORS:-all}" \

@@ -32,7 +32,7 @@ use crate::{
     input::{Touch, TouchAction, TouchMap, TouchSpace},
     media::{MediaCounters, UnitKind},
     mic::{self, MicFormat, MicReport},
-    navigation::{Guidance, RouteState, Script, Source, Units},
+    navigation::{Guidance, Lane, RouteState, Script, Source, Units},
     now_playing::{NowPlaying, PlaybackState, TransportAction},
     status_name, Category, Marker, Session, ShutdownCause, Stage, FLAG_CATEGORY, FLAG_ENCRYPTED,
 };
@@ -50,11 +50,12 @@ use aap_proto::{
         BindingResponse, ChannelOpenRequest, ChannelOpenResponse, DestinationDistance,
         InputEventIndication, InstrumentClusterStart, InstrumentClusterStop, MediaPlaybackMetadata,
         MediaPlaybackStatus, MediaPlaybackStatusEvent, NavigationFocusRequest,
-        NavigationFocusResponse, NavigationFocusType, NavigationManeuver,
-        NavigationNextTurnDistanceEvent, NavigationNotification, NavigationRoadInfo,
-        NavigationState, NavigationStateType, NavigationStep, NavigationStepDistance,
-        NavigationText, NavigationTurnDistance, SensorError, SensorEventIndication, SensorRequest,
-        SensorStartResponseMessage, VideoFocusIndication, VideoFocusRequest,
+        NavigationFocusResponse, NavigationFocusType, NavigationLane, NavigationLaneDirection,
+        NavigationManeuver, NavigationNextTurnDistanceEvent, NavigationNotification,
+        NavigationRoadInfo, NavigationState, NavigationStateType, NavigationStep,
+        NavigationStepDistance, NavigationText, NavigationTurnDistance, SensorError,
+        SensorEventIndication, SensorRequest, SensorStartResponseMessage, VideoFocusIndication,
+        VideoFocusRequest,
     },
 };
 use aap_wire::Message;
@@ -260,6 +261,11 @@ pub struct ProjectionConfig {
     /// the degraded pass G9 explicitly allows — and the report says in as many words that
     /// nothing was waited for.
     pub navigation_force: bool,
+    /// Put the lanes before each maneuver on the cluster, where the app has them.
+    ///
+    /// An experiment, off by default: what a head unit does with `NavigationStep.lanes` is
+    /// not known, and the maneuver beside them is.
+    pub navigation_lanes: bool,
     /// What to put in field 1 of `AVChannelSetupRequest`.
     ///
     /// The vendored schema calls it `media_codec_type` and this source has always sent the
@@ -428,6 +434,7 @@ impl Default for ProjectionConfig {
             navigation_refresh: Duration::from_secs(5),
             navigation_focus_wait: Duration::from_secs(10),
             navigation_force: false,
+            navigation_lanes: false,
             setup_field: SetupField::default(),
             mic: false,
         }
@@ -1289,6 +1296,8 @@ pub struct ProjectionReport {
     /// ([`ProjectionConfig::navigation_force`]). Recorded because it changes what a
     /// silent cluster means.
     pub navigation_forced: bool,
+    /// [`ProjectionConfig::navigation_lanes`] was on for a cluster that was driven.
+    pub navigation_lanes_on: bool,
     pub navigation_focus_requests: u64,
     pub navigation_focus_responses: u64,
     /// The latest `NavigationFocusType` the head unit sent, and when.
@@ -1758,12 +1767,13 @@ impl fmt::Display for ProjectionReport {
         writeln!(
             f,
             "navigation_cluster_starts={} navigation_cluster_stops={} navigation_cluster_ms={} \
-             navigation_cluster_timeout={} navigation_forced={}",
+             navigation_cluster_timeout={} navigation_forced={} navigation_lanes_on={}",
             self.navigation_cluster_starts,
             self.navigation_cluster_stops,
             ms(self.navigation_cluster_at),
             self.navigation_cluster_timeout,
-            self.navigation_forced
+            self.navigation_forced,
+            self.navigation_lanes_on
         )?;
         writeln!(
             f,
@@ -3552,6 +3562,7 @@ impl Session {
         if forced {
             self.projection_report().navigation_forced = true;
         }
+        self.projection_report().navigation_lanes_on = self.config.projection.navigation_lanes;
         // A script is a route from this instant, so it is active at once. A live source
         // is active only while the app has a route to guide along: focus held with no
         // destination set is a cluster this source may use and has nothing to put on,
@@ -3750,10 +3761,13 @@ impl Session {
 
     /// `NavigationNotification` (0x8006): the modern semantic maneuver.
     ///
-    /// No lanes and no images. `NavigationLane` is in the schema and P6 puts lane
-    /// guidance out of scope — nothing here could fill it from a real route — and the only
-    /// path that ever carried turn images is the deprecated 0x8004.
+    /// The maneuver's lanes only with [`ProjectionConfig::navigation_lanes`], and no images:
+    /// the only path that ever carried those is the deprecated 0x8004.
     fn send_navigation_notification(&mut self, channel: u8, guidance: &Guidance, now: Instant) {
+        let lanes = match self.config.projection.navigation_lanes {
+            true => guidance.lanes.iter().map(lane_message).collect(),
+            false => Vec::new(),
+        };
         let step = NavigationStep {
             maneuver: Some(NavigationManeuver {
                 r#type: Some(guidance.maneuver),
@@ -3765,7 +3779,7 @@ impl Session {
             instruction: Some(NavigationText {
                 text: Some(guidance.instruction.clone()),
             }),
-            lanes: Vec::new(),
+            lanes,
             road_info: Some(NavigationRoadInfo {
                 road_names: guidance.onto.clone(),
             }),
@@ -5372,6 +5386,20 @@ impl Session {
                 report.audio = Some(audio);
             }
         }
+    }
+}
+
+/// One lane as `NavigationStep.lanes` carries it: every arrow, with the route's own marked.
+fn lane_message(lane: &Lane) -> NavigationLane {
+    NavigationLane {
+        directions: lane
+            .directions
+            .iter()
+            .map(|direction| NavigationLaneDirection {
+                shape: Some(direction.shape as i32),
+                is_recommended: Some(direction.recommended),
+            })
+            .collect(),
     }
 }
 

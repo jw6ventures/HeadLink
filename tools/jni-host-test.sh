@@ -157,6 +157,11 @@
 #   badge clear of the cards, buttons, bubbles and credits, with its words and number inside
 #   it, at 1080p, 726x480 and 800x480 both sides; and no badge while an offer is up, the tint
 #   going on and nothing kept clear of where the badge was. Its drawing and its legibility need a screen.
+# * LaneGuidanceTest: lane guidance - the lanes kept by every route made from another and by
+#   the route file, one saved without them and one with impossible ones; what the cluster is
+#   sent; how near a maneuver has to be on each kind of road, and every state that shows none;
+#   and the turn card's lane row, with offers, too many lanes and the setting off. The lanes
+#   read off a map are OsmAndRoutingTest's. Its drawing needs a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
 #   order, the flex tile's notification filter and feed with what a dismissed one comes back
@@ -384,6 +389,7 @@ java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest
+java -cp "$out:$classes:$stdlib:$vtm:$osmand" LaneGuidanceTest
 java -cp "$out:$classes:$stdlib" RouteCaptureTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoutePlannerTest "${OBF_DIR:-}"
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoadAheadTest "${OBF_DIR:-}"
