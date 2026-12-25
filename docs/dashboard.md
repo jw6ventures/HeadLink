@@ -243,7 +243,7 @@ puts the pane back.
   the normal view.
 - **A card or a call that arrives** is shown in the normal view, and the expanded pane is back
   when it has been dealt with. Expanding a pane while a card is up puts it over the card; a
-  second call is a new card.
+  second call is a new card, and so is one that arrives while the expand button is held.
 - **While the call pop-up, the keypad or the voice panel is open** nothing expands, and the
   map's bubble for it is not drawn.
 - **Notifications and Weather do not expand**, and neither does the list of players while the
@@ -271,7 +271,9 @@ The report counts `dashboard_pane_changes`, `dashboard_presses_held`,
 reading:
 
 - **Time** and **Distance** since this projection began, added up from the speed. Only moving
-  time counts (0.5 m/s and over), and a silence of more than 10 s adds nothing.
+  time counts (0.5 m/s and over), and a silence of more than 10 s adds nothing. A reading is a
+  message in which the speed or the position changed: frames, and messages that only repeat the
+  last speed, add nothing. The phone's speed counts once the vehicle's has been silent for 10 s.
 - **Average**, over the moving time.
 - **Altitude** from the head unit, in steps of 10 ft or 5 m. **The scale is a reading of one
   value**: the truck once sent 11490, taken as hundredths of a metre

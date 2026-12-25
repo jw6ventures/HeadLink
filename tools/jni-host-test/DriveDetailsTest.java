@@ -17,7 +17,7 @@ public final class DriveDetailsTest {
         aSteadyDriveAddsUp();
         stopsAreLeftOutOfTheTime();
         aSilenceIsNotDriven();
-        manyFramesASecondAreOneStep();
+        manyReadingsASecondAreTheSameDrive();
         theAltitudeIsReadInMetres();
         theGearIsNamedOrADash();
         System.out.println("jni-host-test: ok " + passed + " drive details checks");
@@ -28,10 +28,6 @@ public final class DriveDetailsTest {
         check(p.getTime().equals(NONE) && p.getDistance().equals(NONE) && p.getAverageSpeed().equals(NONE)
             && p.getAltitude().equals(NONE) && p.getGear().equals(NONE), "no speed, altitude or gear: five dashes");
         check(p.getRows().size() == 5, "time, distance, average, altitude and gear");
-        DriveDetails d = new DriveDetails();
-        d.advance(START, null);
-        d.advance(START + 1_000, null);
-        check(panel(d).getDistance().equals(NONE), "no reading is not a distance of nothing");
     }
 
     private static void aSteadyDriveAddsUp() {
@@ -66,19 +62,16 @@ public final class DriveDetailsTest {
         check(panel(d).getDistance().equals(before), "ten minutes with no reading add nothing");
         d.advance(START, 20.0);
         check(panel(d).getDistance().equals(before), "nor does a clock set back");
-        d.advance(START + 1_000, null);
-        d.advance(START + 2_000, 20.0);
-        check(panel(d).getDistance().equals(before), "nor a second either side of a lost reading");
     }
 
-    private static void manyFramesASecondAreOneStep() {
+    private static void manyReadingsASecondAreTheSameDrive() {
         DriveDetails each = new DriveDetails();
         DriveDetails often = new DriveDetails();
         drive(each, START, 600, 20.0);
         for (long at = START; at <= START + 600_000; at += 33) often.advance(at, 20.0);
         each.advance(START + 602_000, 20.0);
         often.advance(START + 602_000, 20.0);
-        check(panel(each).equals(panel(often)), "thirty frames a second come to the same drive");
+        check(panel(each).equals(panel(often)), "thirty readings a second come to the same drive");
     }
 
     private static void theAltitudeIsReadInMetres() {

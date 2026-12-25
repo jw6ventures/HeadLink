@@ -73,6 +73,10 @@ public final class DashboardPanesTest {
         eachSwitchOffKeepsWhatThereWas();
         aCallOpensThePopUp();
         thePopUpMinimisesAndReopens();
+        aPressIsOnTheCallItBeganOn();
+        aCardUnderAHeldExpandButtonIsStillShown();
+        aSilenceIsNotDriven();
+        thePhoneDrivesOnlyWhenTheVehicleIsSilent();
         aLimitedCallHasOnlyHangUp();
         theKeypadOpensFromThePopUp();
         eachPaneExpandsAndGoesBack();
@@ -447,6 +451,107 @@ public final class DashboardPanesTest {
         check(at(d, NOON + 10 * SEEN).getCallPopup(), "and the next opens it");
         String report = d.report();
         check(report.contains("dashboard_call_popups=3 dashboard_call_minimises=3 dashboard_call_reopens=1"), "counted: " + paneLines(report));
+    }
+
+    private static void aPressIsOnTheCallItBeganOn() {
+        CallState dialing = new CallState(CallPhase.DIALING, CALLER, -1, false, CallSource.TELECOM);
+        for (CallState second : List.of(ringing(), dialing)) {
+            // Minimise or a button of the call itself, held while another call comes.
+            for (int button = -1; button < 3; button++) {
+                Dashboard d = car(new PaneSettings());
+                d.call(active(CallSource.TELECOM));
+                at(d, NOON);
+                Box held = button < 0 ? d.getLayout().getCallPopup().getMinimise() : d.getLayout().getCallPopup().button(button, 3);
+                d.touch("down", held.getCenterX(), held.getCenterY(), NOON + SEEN);
+                d.call(second);
+                d.touch("up", held.getCenterX(), held.getCenterY(), NOON + 2 * SEEN);
+                check(at(d, NOON + 2 * SEEN).getCallPopup(), "the new call's pop-up stays open, button " + button);
+                check(d.takeCallActions().isEmpty(), "and nothing is done to either call, button " + button);
+            }
+        }
+        // The same card on a tile, with Hang up held.
+        Dashboard d = car(new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.HALF, true, true, true, false));
+        d.call(active(CallSource.TELECOM));
+        at(d, NOON);
+        Box hangUp = d.getLayout().callRowButton(2, 3);
+        d.touch("down", hangUp.getCenterX(), hangUp.getCenterY(), NOON + SEEN);
+        d.call(dialing);
+        d.touch("up", hangUp.getCenterX(), hangUp.getCenterY(), NOON + 2 * SEEN);
+        check(d.takeCallActions().isEmpty(), "a held Hang up does not end the next call");
+    }
+
+    /** The driver had not seen it, so expanding does not set it aside. */
+    private static void aCardUnderAHeldExpandButtonIsStillShown() {
+        for (boolean call : new boolean[] {true, false}) {
+            Dashboard d = car(new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.HALF, true, true, true, false));
+            at(d, NOON);
+            Box expand = d.getLayout().getMapExpand();
+            d.touch("down", expand.getCenterX(), expand.getCenterY(), NOON + SEEN);
+            if (call) d.call(ringing()); else d.showPoiCard(card(), NOON + SEEN);
+            d.touch("up", expand.getCenterX(), expand.getCenterY(), NOON + 2 * SEEN);
+            Arrangement a = at(d, NOON + 2 * SEEN);
+            check(a.getExpanded() == null && a.shows(call ? TileView.CALL_CARD : TileView.POI_CARD), "the card is shown, a call: " + call);
+            if (call) d.call(CallState.Companion.getNONE()); else d.closePoiCard();
+            check(at(d, NOON + 3 * SEEN).getExpanded() == Pane.MAP, "and the pane asked for follows it");
+        }
+    }
+
+    // --- the drive ----------------------------------------------------------------------
+
+    private static PhoneSnapshot fix(int battery, double latitude, Double speed) {
+        return new PhoneSnapshot(battery, false, 3, "wifi", latitude, -97.74, null, speed, null, true);
+    }
+
+    private static VehicleReading at20(int latitude, Integer gear) {
+        return new VehicleReading(new Scaled(latitude / 1e7, 1e7, true, latitude), new Scaled(-97.7, 1e7, true, -977_000_000), null, null,
+            new Scaled(20.0, 1000.0, true, 20_000), null, null, gear, null, null, null);
+    }
+
+    private static String distance(Dashboard d, long now) {
+        at(d, now);
+        return d.nextFrame(now).getDrive().getDistance();
+    }
+
+    /** Frames go on through a silence, and so do the phone's battery and the vehicle's gear. */
+    private static void aSilenceIsNotDriven() {
+        String minute = SpeedUnit.MPH.distance(1_200);
+        for (boolean phone : new boolean[] {true, false}) {
+            Dashboard d = car(settings(TileContent.FAVORITES, TileContent.DRIVE, MapShare.HALF));
+            for (int s = 0; s <= 60; s++) {
+                // A steady speed: only the position changes.
+                if (phone) d.phone(fix(60, 30.0 + s * 1e-4, 20.0), NOON + s * 1_000L);
+                else d.vehicle(at20(300_000_000 + s, null), NOON + s * 1_000L);
+                d.nextFrame(NOON + s * 1_000L + 500);
+            }
+            String which = phone ? "the phone's" : "the vehicle's";
+            check(distance(d, NOON + 60_000).equals(minute), which + " minute at 20 m/s: " + distance(d, NOON + 60_000));
+            for (int s = 61; s <= 120; s++) {
+                if (phone) d.phone(fix(s % 100, 30.0 + 60 * 1e-4, 20.0), NOON + s * 1_000L);
+                else d.vehicle(at20(300_000_060, s % 8), NOON + s * 1_000L);
+                for (int f = 0; f < 5; f++) d.nextFrame(NOON + s * 1_000L + f * 200);
+            }
+            check(distance(d, NOON + 121_000).equals(minute), which + " silence adds nothing: " + distance(d, NOON + 121_000));
+            if (phone) d.phone(fix(60, 31.0, 20.0), NOON + 122_000);
+            else d.vehicle(at20(310_000_000, null), NOON + 122_000);
+            check(distance(d, NOON + 122_000).equals(minute), "nor does the reading that ends it");
+            for (int s = 123; s <= 182; s++) {
+                if (phone) d.phone(fix(60, 31.0 + s * 1e-4, 20.0), NOON + s * 1_000L);
+                else d.vehicle(at20(310_000_000 + s, null), NOON + s * 1_000L);
+            }
+            check(distance(d, NOON + 182_000).equals(SpeedUnit.MPH.distance(2_400)), "and the drive goes on from there");
+        }
+    }
+
+    private static void thePhoneDrivesOnlyWhenTheVehicleIsSilent() {
+        Dashboard d = car(settings(TileContent.FAVORITES, TileContent.DRIVE, MapShare.HALF));
+        for (int s = 0; s <= 60; s++) {
+            d.vehicle(at20(300_000_000 + s, null), NOON + s * 1_000L);
+            d.phone(fix(60, 30.0 + s * 1e-4, 40.0), NOON + s * 1_000L + 500);
+        }
+        check(distance(d, NOON + 61_000).equals(SpeedUnit.MPH.distance(1_200)), "the vehicle's speed is the one added up");
+        // It stops sending; ten seconds on the phone's is the only one there is.
+        for (int s = 61; s <= 131; s++) d.phone(fix(60, 30.0 + s * 1e-4, 20.0), NOON + s * 1_000L);
+        check(distance(d, NOON + 131_000).equals(SpeedUnit.MPH.distance(2_400)), "then the phone's: " + distance(d, NOON + 131_000));
     }
 
     private static void aLimitedCallHasOnlyHangUp() {

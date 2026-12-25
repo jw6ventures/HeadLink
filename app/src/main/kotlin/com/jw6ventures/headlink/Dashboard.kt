@@ -1380,7 +1380,12 @@ data class PhoneSnapshot @JvmOverloads constructor(
      * is on wifi, which the header shows instead when it is.
      */
     val cellNetworkType: String = "-",
-)
+) {
+    /** Whether [other] holds this one's location fix, whatever else changed. */
+    fun sameFix(other: PhoneSnapshot): Boolean =
+        latitude == other.latitude && longitude == other.longitude && bearingDegrees == other.bearingDegrees &&
+            speedMetresPerSecond == other.speedMetresPerSecond && accuracyMetres == other.accuracyMetres
+}
 
 /**
  * How the header spells a speed: what to multiply the metres per second every source
@@ -1951,6 +1956,9 @@ class Dashboard @JvmOverloads constructor(
 
     /** The card that was up when the driver expanded a pane over it; a newer one puts the pane back for as long as it is up. */
     private var expandedOver: String? = null
+
+    /** The card there was when the panes last settled: one that comes under a finger is not on the screen yet. */
+    private var settledCard: String? = null
     private var pressedExpand: Pane? = null
     private var callMinimised = false
 
@@ -1961,6 +1969,10 @@ class Dashboard @JvmOverloads constructor(
     private var callGesture = false
     private var pressedCallCard = false
     private val drive = DriveDetails()
+
+    /** The last reading as it was sent, and when one last gave a speed, for [drive]. */
+    private var vehicleSent = VehicleReading()
+    private var vehicleSpeedAt: Long? = null
     private var paneChanges = 0L
     private var guardedPresses = 0L
     private val expandPresses = IntArray(Pane.entries.size)
@@ -2209,15 +2221,29 @@ class Dashboard @JvmOverloads constructor(
     @JvmOverloads
     fun vehicle(reading: VehicleReading, nowMillis: Long = System.currentTimeMillis()) {
         vehicleEvents++
+        // The head unit's last value of every field comes with each change of any of them, so a
+        // new gear or satellite count says nothing about the speed. A new position does, with
+        // the speed unchanged: that is a steady drive.
+        val fresh = !reading.sameMotion(vehicleSent)
+        vehicleSent = reading
         scales = scales.and(reading)
         vehicle = reading.at(scales)
-        // Not only each frame: the drive goes on while the head unit shows something else.
-        drive.advance(nowMillis, guidanceSpeed())
+        val speed = vehicle.speed()
+        if (fresh && speed != null) {
+            vehicleSpeedAt = nowMillis
+            drive.advance(nowMillis, speed)
+        }
     }
 
+    /** A new battery or signal level comes with the last fix as well, so only a changed fix is a reading of the speed. */
     @Synchronized
-    fun phone(snapshot: PhoneSnapshot) {
+    @JvmOverloads
+    fun phone(snapshot: PhoneSnapshot, nowMillis: Long = System.currentTimeMillis()) {
+        val fresh = !snapshot.sameFix(phone)
         phone = snapshot
+        val vehicleSilent = vehicleSpeedAt?.let { nowMillis - it > DriveDetails.GAP_MS } ?: true
+        val speed = snapshot.speedMetresPerSecond
+        if (fresh && speed != null && vehicleSilent) drive.advance(nowMillis, speed)
     }
 
     @Synchronized
@@ -2869,6 +2895,9 @@ class Dashboard @JvmOverloads constructor(
         if (startsAnotherCall(was.phase, state.phase)) {
             callsShown++
             callMinimised = false
+            // A finger on a call's button when another call comes was meant for the one before.
+            pressedCallAction = null
+            pressedCallCard = false
             if (panes.callPopup) callPopups++
         }
         if (was.phase == CallPhase.NONE && state.phase != CallPhase.NONE) {
@@ -3318,7 +3347,7 @@ class Dashboard @JvmOverloads constructor(
                 }
                 val wasExpand = pressedExpand
                 pressedExpand = null
-                if (wasExpand != null && hitExpand(px, py) == wasExpand) expandPress(wasExpand, nowMillis)
+                if (wasExpand != null && hitExpand(px, py) == wasExpand) expandPress(wasExpand)
                 poiUp(px, py, nowMillis)
                 weatherUp(px, py, nowMillis)
                 val wasTile = pressedTile
@@ -3447,6 +3476,7 @@ class Dashboard @JvmOverloads constructor(
     private fun settle(nowMillis: Long) {
         idleSince = if (mediaIdle()) idleSince ?: nowMillis else null
         if (touching) return
+        settledCard = cardKey(nowMillis)
         val next = PaneRules.arrange(
             PaneState(
                 settings = panes,
@@ -3455,7 +3485,7 @@ class Dashboard @JvmOverloads constructor(
                 notificationsEmpty = notificationsPaused || notifications.isEmpty(),
                 mediaIdle = idleSince?.let { nowMillis - it >= PaneRules.IDLE_MS } ?: false,
                 card = wantedCard(nowMillis),
-                expanded = expanded?.takeIf { cardKey(nowMillis).let { key -> key == null || key == expandedOver } },
+                expanded = expanded?.takeIf { settledCard == null || settledCard == expandedOver },
                 callPopup = callPopupWanted(),
                 keypad = keypadOpen,
                 voicePanel = voiceContent != null,
@@ -3560,11 +3590,11 @@ class Dashboard @JvmOverloads constructor(
         }
     }
 
-    /** Expands [pane], over whatever card is up now, or puts it back. */
-    private fun expandPress(pane: Pane, nowMillis: Long) {
+    /** Expands [pane], over the card the driver has seen if there is one, or puts it back. */
+    private fun expandPress(pane: Pane) {
         expandPresses[pane.ordinal]++
         expanded = if (layout.arrangement.expanded == pane) null else pane
-        expandedOver = cardKey(nowMillis)
+        expandedOver = settledCard
     }
 
     /**
@@ -3875,10 +3905,7 @@ class Dashboard @JvmOverloads constructor(
      * supports ([ScaleEvidence]), else the phone's own, else null. Never reported.
      */
     @Synchronized
-    fun guidanceSpeed(): Double? =
-        vehicle.carSpeed?.takeIf { it.validated }?.value
-            ?: vehicle.gpsSpeed?.takeIf { it.validated }?.value
-            ?: phone.speedMetresPerSecond
+    fun guidanceSpeed(): Double? = vehicle.speed() ?: phone.speedMetresPerSecond
 
     /**
      * Resolves the position source and produces the next frame's values.
@@ -3905,7 +3932,6 @@ class Dashboard @JvmOverloads constructor(
         }
         notificationCard.tick(nowMillis)
         settle(nowMillis)
-        drive.advance(nowMillis, guidanceSpeed())
         val shownPanes = layout.arrangement
         val vehiclePosition = vehicle.position()
         val phonePosition = phone.latitude?.let { lat -> phone.longitude?.let { lat to it } }

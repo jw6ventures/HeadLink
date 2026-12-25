@@ -144,6 +144,10 @@ data class VehicleReading(
      */
     fun speed(): Double? = carSpeed?.takeIf { it.validated }?.value ?: gpsSpeed?.takeIf { it.validated }?.value
 
+    /** Whether [other] has this one's speeds and position, whatever else changed. */
+    fun sameMotion(other: VehicleReading): Boolean =
+        carSpeed == other.carSpeed && gpsSpeed == other.gpsSpeed && latitude == other.latitude && longitude == other.longitude
+
     /**
      * The gear's name, or the raw number when it is not one the enum knows.
      *

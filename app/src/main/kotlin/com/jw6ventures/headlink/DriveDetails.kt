@@ -29,22 +29,20 @@ class DriveDetails {
     private var lastSpeed: Double? = null
 
     /** Whether any speed has been read: until then there is nothing to add up, which is not zero. */
-    private var measured = false
+    private val measured: Boolean get() = lastSpeed != null
 
     /**
-     * The speed is [speed] metres a second at [nowMillis], or null with no reading. The time
-     * since the last one is driven at the mean of the two; a longer silence than [GAP_MS] is
-     * not counted, since nothing says what the vehicle did in it.
+     * A new reading of the speed, [speed] metres a second at [nowMillis]: never the last one
+     * again, which would drive on through a silence. The time since the one before is driven at
+     * the mean of the two; a longer silence than [GAP_MS] is not counted, since nothing says
+     * what the vehicle did in it.
      */
-    fun advance(nowMillis: Long, speed: Double?) {
-        val since = nowMillis - lastAt
-        // Every frame asks; a step a second is enough, and a change of reading comes with one.
-        if (since in 0 until STEP_MS && speed != null && lastSpeed != null) return
+    fun advance(nowMillis: Long, speed: Double) {
         val before = lastSpeed
+        val since = nowMillis - lastAt
         lastAt = nowMillis
         lastSpeed = speed
-        if (speed != null) measured = true
-        if (before == null || speed == null || since !in 1..GAP_MS) return
+        if (before == null || since !in 1..GAP_MS) return
         val mean = (before + speed) / 2
         if (mean < MOVING_MPS) return
         drivenMillis += since
@@ -67,8 +65,9 @@ class DriveDetails {
 
     companion object {
         const val NONE = "—"
-        private const val STEP_MS = 1_000L
-        private const val GAP_MS = 10_000L
+
+        /** The longest silence between two readings that is still driven. */
+        const val GAP_MS = 10_000L
 
         /** Under this the vehicle is standing: a parked GPS speed is seldom exactly zero. */
         private const val MOVING_MPS = 0.5
