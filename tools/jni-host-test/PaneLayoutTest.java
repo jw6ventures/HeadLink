@@ -337,8 +337,6 @@ public final class PaneLayoutTest {
     private static void theMapsOwnControlsAreApart(DashboardLayout l, OfferLayout offerLayout, String at) {
         Box map = l.getMap();
         for (int cards = 0; cards < 3; cards++) {
-            // Where there is no room for a lane row under an offer, the dashboard draws none.
-            if (cards == 2 && l.getLaneRow() && !l.laneRowFits(1, true)) continue;
             int top = l.poiButtonsTop(cards >= 1, cards == 2);
             String with = at + (cards == 0 ? "no card" : cards == 1 ? "a turn card" : "an offer " + offerLayout);
             List<Box> controls = new ArrayList<>(l.mapControls(top));
@@ -384,9 +382,7 @@ public final class PaneLayoutTest {
             Box words = offer ? l.getOfferTurnWords() : l.getTurnWords();
             int row = part.getHeight() - words.getHeight();
             check(!l.laneRowFits(0, offer) && !l.laneRowFits(200, offer), at + "no lanes, or far too many: no row");
-            boolean room = !offer || l.getHeight() < 1080 || l.getArrangement().getShare() != MapShare.THIRD
-                || l.getArrangement().getExpanded() == Pane.MAP;
-            check(l.laneRowFits(offer ? 2 : 6, offer) == room, at + (offer ? "two lanes fit beside an offer: " + room : "six lanes fit the card"));
+            check(l.laneRowFits(offer ? 3 : 6, offer), at + (offer ? "three lanes fit beside an offer" : "six lanes fit the card"));
             for (int count = 1; l.laneRowFits(count, offer); count++) {
                 List<Box> cells = new ArrayList<>();
                 for (int i = 0; i < count; i++) cells.add(l.laneCell(i, count, offer));

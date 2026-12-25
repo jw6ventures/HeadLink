@@ -827,8 +827,9 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     A lane with several directions has all its arrows, and only the one the route takes is in the
     accent. The app draws the arrows itself.
   - **What moves.** Whatever sits under the card goes down with it: the speed limit badge, the POI
-    buttons, the followed vehicle and a framed route. Where the POI buttons are in a row that would
-    then reach the bottom-left bubbles, it starts one bubble further right. On a third-width map at
+    buttons, the followed vehicle and a framed route. Where a row of POI buttons would then reach
+    the bottom-left bubbles, under an offer, it starts one bubble further right; on a third-width
+    map at 1080p, too narrow for that, they stand two abreast with the third below. On a third-width map at
     1080p the badge is drawn smaller, to stay clear of the expand button. With no lane row
     everything is where it was.
   - **Minimum size.** The cells share the row and shrink with the number of lanes, to no less than
@@ -842,16 +843,16 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     | third | 8 | 9 | 9 |
     | half | 13 | 14 | 15 |
     | two thirds | 16 | 16 | 16 |
-    | third, during an offer | 3 | 3 | none |
+    | third, during an offer | 3 | 3 | 3 |
     | half, side-by-side offer | 5 | 5 | 5 |
     | two thirds, side-by-side offer | 7 | 7 | 8 |
 
     16 is the most a route holds. A stacked offer at half and two thirds takes as many as no offer.
   - **During a faster-route offer** the row is in the turn's own part of the divided card, in both
-    layouts, and Take and Keep keep their size. On a third-width map at 1080p the divided card
-    already reaches so low that a row would push the POI buttons onto the map's bubbles, so there
-    is none until the offer goes.
-  - **Under a finger.** The card waits to grow or shrink until the finger lifts, like the panes.
+    layouts, and Take and Keep keep their size.
+  - **Under a finger.** The card waits to grow or shrink until the finger lifts, like the panes. A
+    faster-route offer that comes meanwhile waits too, and is put up with the layout made for it.
+    If the maneuver is passed under the finger, its row stays, empty, until the lift.
   - **Setting:** *Show lane guidance*, on by default, read when projection starts. Off removes the
     row and nothing else; the cluster has its own switch.
 - **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). While the vehicle is on a route, a

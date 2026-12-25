@@ -1128,16 +1128,9 @@ class DashboardLayout @JvmOverloads constructor(
      * Whether a row of [count] lanes fits the turn card, or the turn's part of the divided
      * card while an [offer] is up, with no lane narrower than [LANE_MIN_WIDTH_PERCENT] of the
      * row's height. More lanes than that get no row at all, never arrows too small to read.
-     * Nor does a divided card so tall with one that the place buttons under it would lie over
-     * the map's own bubbles, which a third-width map at 1080p has no room beside.
      */
     fun laneRowFits(count: Int, offer: Boolean): Boolean =
-        count > 0 && laneRowWidth(offer) / count >= laneRowHeight * LANE_MIN_WIDTH_PERCENT / 100 && (!offer || laneRowLeavesRoom())
-
-    private fun laneRowLeavesRoom(): Boolean {
-        val bottom = offerCard.bottom - laneRowShown + laneRowHeight
-        return !mapNarrow || bottom + margin + bubbleSize <= leftStackTop()
-    }
+        count > 0 && laneRowWidth(offer) / count >= laneRowHeight * LANE_MIN_WIDTH_PERCENT / 100
 
     private fun laneRowWidth(offer: Boolean): Int = (if (offer) offerTurn else turnCard).width - 2 * margin
 
@@ -1192,18 +1185,21 @@ class DashboardLayout @JvmOverloads constructor(
     /**
      * Button [index] of [PoiRules.ORDER] with the column's top at [top]: a round map bubble
      * holding the kind's marker icon, a margin in from the pane's left edge and a margin
-     * apart, in the left bubbles' own column so the left edge reads as one stack.
+     * apart, in the left bubbles' own column so the left edge reads as one stack. Where they do
+     * not fit there they are a row, and under the tallest card, an offer with a lane row, that
+     * would reach into the bottom-left stack: they go beside it, as a row where the map is wide
+     * enough for one between its stacks, else two abreast and the third under the first.
      */
-    fun poiButton(index: Int, top: Int): Box =
-        if (poiColumnFits(top)) {
-            Box(map.x + margin, top + index * (bubbleSize + margin), bubbleSize, bubbleSize)
-        } else {
-            // Under the tallest card, a stacked offer with a lane row, even one row reaches down
-            // into the bottom-left stack, and starts beside it. On a narrow map it only touches
-            // the stack, and the bubbles on the right leave it no room beside.
-            val beside = if (top + bubbleSize <= leftStackTop()) 0 else 1
-            Box(map.x + margin + (index + beside) * (bubbleSize + margin), top, bubbleSize, bubbleSize)
+    fun poiButton(index: Int, top: Int): Box {
+        val step = bubbleSize + margin
+        val left = map.x + margin
+        return when {
+            poiColumnFits(top) -> Box(left, top + index * step, bubbleSize, bubbleSize)
+            top + bubbleSize <= leftStackTop() -> Box(left + index * step, top, bubbleSize, bubbleSize)
+            mapNarrow -> Box(left + (1 + index % 2) * step, top + index / 2 * step, bubbleSize, bubbleSize)
+            else -> Box(left + (1 + index) * step, top, bubbleSize, bubbleSize)
         }
+    }
 
     /**
      * Everything that has a fixed place over the map under the cards, with the POI buttons at
@@ -1233,11 +1229,12 @@ class DashboardLayout @JvmOverloads constructor(
     fun hitPoiButton(px: Int, py: Int, top: Int): PoiKind? =
         PoiRules.ORDER.indices.firstOrNull { poiButton(it, top).contains(px, py) }?.let { PoiRules.ORDER[it] }
 
-    /** The whole column at [top], for the report and the lab's pixel check. */
+    /** The box round all of them with their top at [top], for the press guard, the report and the lab's pixel check. */
     fun poiButtonRow(top: Int): Box {
-        val first = poiButton(0, top)
-        val last = poiButton(PoiRules.ORDER.size - 1, top)
-        return Box(first.x, first.y, last.right - first.x, last.bottom - first.y)
+        val buttons = PoiRules.ORDER.indices.map { poiButton(it, top) }
+        val x = buttons.minOf { it.x }
+        val y = buttons.minOf { it.y }
+        return Box(x, y, buttons.maxOf { it.right } - x, buttons.maxOf { it.bottom } - y)
     }
 
     /** A marker's drawn diameter: two thirds of a map bubble, so many fit without hiding the roads. */
@@ -2177,6 +2174,12 @@ class Dashboard @JvmOverloads constructor(
      * yet published a display without it, so the card becomes whole the moment it is pressed.
      */
     private var answeredOffer: Long? = null
+
+    /**
+     * The offer that came while a finger was down, hidden until it lifts: the divided card, what
+     * hangs under it and the lane row change together, and not under the finger ([settle]).
+     */
+    private var waitingOffer: Long? = null
     private var pressedOffer: String? = null
     private var pressedOfferId = 0L
     private var offerAnswer: OfferAnswer? = null
@@ -2590,7 +2593,7 @@ class Dashboard @JvmOverloads constructor(
      * [ProjectionPipeline.traffic]; the scene thread reads it back with [trafficDisplay].
      *
      * An offer arriving divides the turn card and, if the map is following the vehicle,
-     * fits the map to both routes. Its going — withdrawn by the loop, replaced by another,
+     * fits the map to both routes; with a finger down it waits for the lift. Its going — withdrawn by the loop, replaced by another,
      * or answered here — makes the card whole and puts the map back on the vehicle, unless
      * the driver has moved the map since ([MapControl.fitted]). A map the driver had
      * already moved when the offer came is left where they put it.
@@ -2601,6 +2604,7 @@ class Dashboard @JvmOverloads constructor(
         val before = shownOffer()
         trafficDisplay = display
         if (display.offer?.id != answeredOffer) answeredOffer = null
+        waitingOffer = display.offer?.id?.takeIf { touching && it != before?.id }
         val after = shownOffer()
         if (after?.id == before?.id) return
         if (before != null) {
@@ -2614,9 +2618,9 @@ class Dashboard @JvmOverloads constructor(
     @Synchronized
     fun trafficDisplay(): TrafficDisplay = trafficDisplay
 
-    /** The offer on show, answered ones excepted: the one the map draws the proposal of. */
+    /** The offer on show, not one answered or still waiting for a finger to lift: the one the map draws the proposal of. */
     @Synchronized
-    fun shownOffer(): TrafficOffer? = trafficDisplay.offer?.takeIf { it.id != answeredOffer }
+    fun shownOffer(): TrafficOffer? = trafficDisplay.offer?.takeIf { it.id != answeredOffer && it.id != waitingOffer }
 
     /**
      * The route the map is drawing ([Routing.line]), from the scene thread when it changes:
@@ -3535,6 +3539,8 @@ class Dashboard @JvmOverloads constructor(
     private fun settle(nowMillis: Long) {
         idleSince = if (mediaIdle()) idleSince ?: nowMillis else null
         if (touching) return
+        val offerWaited = trafficDisplay.offer?.takeIf { it.id == waitingOffer && it.id != answeredOffer }
+        waitingOffer = null
         settledCard = cardKey(nowMillis)
         val next = PaneRules.arrange(
             PaneState(
@@ -3557,6 +3563,7 @@ class Dashboard @JvmOverloads constructor(
         val arranged = layout.arranged(next)
         val updated = arranged.withLaneRow(lanesFitting(arranged) != null)
         if (updated !== layout) adopt(updated)
+        offerWaited?.let(::beginOffer)
         guard.show(pressRegions(nowMillis), nowMillis)
     }
 

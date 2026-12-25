@@ -23,8 +23,10 @@ import com.jw6ventures.headlink.Lane;
 import com.jw6ventures.headlink.LaneDirection;
 import com.jw6ventures.headlink.LiveAlternative;
 import com.jw6ventures.headlink.Maneuvers;
+import com.jw6ventures.headlink.MapShare;
 import com.jw6ventures.headlink.NextStep;
 import com.jw6ventures.headlink.OfferLayout;
+import com.jw6ventures.headlink.PaneSettings;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.Route;
 import com.jw6ventures.headlink.RouteFollower;
@@ -32,6 +34,7 @@ import com.jw6ventures.headlink.RouteLanes;
 import com.jw6ventures.headlink.RouteLimits;
 import com.jw6ventures.headlink.RoutePreview;
 import com.jw6ventures.headlink.SpeedUnit;
+import com.jw6ventures.headlink.TileContent;
 import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficDisplay;
 import com.jw6ventures.headlink.TrafficOffer;
@@ -61,6 +64,10 @@ public final class LaneGuidanceTest {
                 tooManyLanesGetNoRow(layout);
                 theyStayDuringAnOffer(layout);
                 aFingerOnTheGlassHoldsTheRow(layout);
+                for (MapShare share : MapShare.values()) {
+                    anOfferLeavesTheLanes(layout, share);
+                    anOfferUnderAFingerWaits(layout, share);
+                }
             }
         }
         theSettingRemovesTheRow();
@@ -262,10 +269,14 @@ public final class LaneGuidanceTest {
     // --- the dashboard -------------------------------------------------------------------
 
     private static Dashboard dashboard(DashboardLayout layout, boolean shown) {
+        return dashboard(layout, shown, new DashboardChoices().getPanes());
+    }
+
+    private static Dashboard dashboard(DashboardLayout layout, boolean shown, PaneSettings panes) {
         DashboardChoices d = new DashboardChoices();
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
-            d.getAdaptiveZoom(), d.getVoiceInput(), d.getSpeedLimit(), d.getPanes(), d.getPressGuardMillis(), shown);
+            d.getAdaptiveZoom(), d.getVoiceInput(), d.getSpeedLimit(), panes, d.getPressGuardMillis(), shown);
         Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.MPH, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
         dashboard.phone(new PhoneSnapshot(-1, false, -1, "-", LAT, LON, 0.0, 10.0));
@@ -358,6 +369,89 @@ public final class LaneGuidanceTest {
         check(!s.getLayout().getLaneRow() && s.getTurnCard().getLanes() == null, at + "nothing moves under a finger, and no lane is drawn outside a row");
         d.touch("up", map.getCenterX(), map.getCenterY(), 0);
         check(frame(d, turn(TURN)).getLayout().getLaneRow(), at + "the row comes when it lifts");
+    }
+
+    /** A dashboard whose map takes [share] of the width, on a route with a turn coming. */
+    private static Dashboard sharing(DashboardLayout layout, MapShare share) {
+        return dashboard(layout, true, new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, share, false, false, false, false));
+    }
+
+    /** The row, its lanes and everything pressed under it, before an offer, while it is up and after it goes. */
+    private static void anOfferLeavesTheLanes(DashboardLayout layout, MapShare share) {
+        String at = at(layout) + share + ": ";
+        List<Lane> two = wide(2);
+        Dashboard d = sharing(layout, share);
+        Dashboard.Snapshot before = frame(d, turn(two));
+        check(before.getLayout().getArrangement().getShare() == share, at + "the share asked for");
+        Box take = before.getLayout().withLaneRow(false).offerButton(0), keep = before.getLayout().withLaneRow(false).offerButton(1);
+        laned(before, two, false, at + "before an offer");
+        d.traffic(offered());
+        Dashboard.Snapshot during = frame(d, turn(two));
+        laned(during, two, true, at + "during an offer");
+        sameSize(during.getLayout().offerButton(0), take, at + "Take");
+        sameSize(during.getLayout().offerButton(1), keep, at + "Keep");
+        d.traffic(TrafficDisplay.Companion.getEMPTY());
+        Dashboard.Snapshot after = frame(d, turn(two));
+        laned(after, two, false, at + "after an offer");
+        check(after.getPoiButtons().equals(before.getPoiButtons()), at + "and the place buttons are back");
+    }
+
+    /** The lanes are drawn inside the card, and the card and the map's controls under it are apart. */
+    private static void laned(Dashboard.Snapshot s, List<Lane> lanes, boolean offer, String at) {
+        DashboardLayout l = s.getLayout();
+        check((s.getOffer() != null) == offer && l.getLaneRow() && s.getTurnCard().getLanes() == lanes, at + ": the lanes are shown");
+        Box card = offer ? l.getOfferCard() : l.getTurnCard();
+        for (int i = 0; i < lanes.size(); i++) check(within(l.laneCell(i, lanes.size(), offer), card), at + ": lane " + i + " is on the card");
+        apart(l, card, offer, at);
+    }
+
+    private static void apart(DashboardLayout l, Box card, boolean offer, String at) {
+        List<Box> controls = new ArrayList<>(List.of(card, l.getVoiceBubble(), l.getMapExpand()));
+        for (int i = 0; i < 2; i++) controls.addAll(List.of(l.mapBubble(i), l.zoomBubble(i)));
+        for (int i = 0; i < 3; i++) controls.add(l.poiButton(i, l.poiButtonsTop(true, offer)));
+        for (int i = 0; i < controls.size(); i++) {
+            check(within(controls.get(i), l.getMap()), at + ": on the map: " + controls.get(i));
+            for (int j = 0; j < i; j++) check(!controls.get(i).overlaps(controls.get(j)), at + ": apart: " + controls.get(i) + " and " + controls.get(j));
+        }
+    }
+
+    private static boolean within(Box box, Box outer) {
+        return box.getX() >= outer.getX() && box.getY() >= outer.getY() && box.getRight() <= outer.getRight() && box.getBottom() <= outer.getBottom();
+    }
+
+    private static void sameSize(Box now, Box was, String what) {
+        check(now.getWidth() == was.getWidth() && now.getHeight() == was.getHeight(), what + " keeps its size: " + now + ", was " + was);
+    }
+
+    /** An offer that comes while a finger is down is put up with the layout made for it, once the finger lifts. */
+    private static void anOfferUnderAFingerWaits(DashboardLayout layout, MapShare share) {
+        for (int count : new int[] {2, 6, 8}) {
+            String at = at(layout) + share + ", " + count + " lanes: ";
+            Dashboard d = sharing(layout, share);
+            Dashboard.Snapshot before = frame(d, turn(wide(count)));
+            check(before.getLayout().getLaneRow(), at + "a row before");
+            Box map = before.getLayout().getMap();
+            d.touch("down", map.getCenterX(), map.getBottom() - map.getHeight() / 4, 0);
+            d.traffic(offered());
+            Dashboard.Snapshot held = frame(d, turn(wide(count)));
+            check(held.getOffer() == null && d.shownOffer() == null, at + "no offer under a finger");
+            check(held.getLayout().getLaneRow() && held.getTurnCard().getLanes() != null, at + "and no row without its lanes");
+            check(held.getPoiButtons().equals(before.getPoiButtons()), at + "nothing has moved");
+            apart(held.getLayout(), held.getLayout().getTurnCard(), false, at + "held");
+            d.touch("up", map.getCenterX(), map.getBottom() - map.getHeight() / 4, 0);
+            Dashboard.Snapshot lifted = frame(d, turn(wide(count)));
+            check(lifted.getOffer() != null && !lifted.getMapFollowing(), at + "it comes when the finger lifts, with both routes in view");
+            check(lifted.getLayout().getLaneRow() == (lifted.getTurnCard().getLanes() != null), at + "a row only with lanes in it");
+            apart(lifted.getLayout(), lifted.getLayout().getOfferCard(), true, at + "lifted");
+
+            Dashboard gone = sharing(layout, share);
+            frame(gone, turn(wide(count)));
+            gone.touch("down", map.getCenterX(), map.getBottom() - map.getHeight() / 4, 0);
+            gone.traffic(offered());
+            gone.traffic(TrafficDisplay.Companion.getEMPTY());
+            gone.touch("up", map.getCenterX(), map.getBottom() - map.getHeight() / 4, 0);
+            check(frame(gone, turn(wide(count))).getOffer() == null, at + "one withdrawn meanwhile never comes");
+        }
     }
 
     private static void theSettingRemovesTheRow() {
