@@ -851,7 +851,8 @@ traffic colours and alternatives: [navigation.md](navigation.md).
   - **During a faster-route offer** the row is in the turn's own part of the divided card, in both
     layouts, and Take and Keep keep their size.
   - **Under a finger.** The card waits to grow or shrink until the finger lifts, like the panes. A
-    faster-route offer that comes meanwhile waits too, and is put up with the layout made for it.
+    faster-route offer that comes while a row is up waits too, and is put up with the layout made
+    for it. With no row an offer is put up at once.
     If the maneuver is passed under the finger, its row stays, empty, until the lift.
   - **Setting:** *Show lane guidance*, on by default, read when projection starts. Off removes the
     row and nothing else; the cluster has its own switch.

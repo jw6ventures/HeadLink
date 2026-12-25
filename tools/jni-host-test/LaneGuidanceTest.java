@@ -67,6 +67,7 @@ public final class LaneGuidanceTest {
                 for (MapShare share : MapShare.values()) {
                     anOfferLeavesTheLanes(layout, share);
                     anOfferUnderAFingerWaits(layout, share);
+                    withNoRowAnOfferDoesNotWait(layout, share);
                 }
             }
         }
@@ -373,7 +374,11 @@ public final class LaneGuidanceTest {
 
     /** A dashboard whose map takes [share] of the width, on a route with a turn coming. */
     private static Dashboard sharing(DashboardLayout layout, MapShare share) {
-        return dashboard(layout, true, new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, share, false, false, false, false));
+        return sharing(layout, share, true);
+    }
+
+    private static Dashboard sharing(DashboardLayout layout, MapShare share, boolean shown) {
+        return dashboard(layout, shown, new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, share, false, false, false, false));
     }
 
     /** The row, its lanes and everything pressed under it, before an offer, while it is up and after it goes. */
@@ -423,7 +428,27 @@ public final class LaneGuidanceTest {
         check(now.getWidth() == was.getWidth() && now.getHeight() == was.getHeight(), what + " keeps its size: " + now + ", was " + was);
     }
 
-    /** An offer that comes while a finger is down is put up with the layout made for it, once the finger lifts. */
+    /** With the setting off, or no lanes in the map, an offer divides the card and frames both routes at once, finger or not. */
+    private static void withNoRowAnOfferDoesNotWait(DashboardLayout layout, MapShare share) {
+        for (boolean shown : new boolean[] {false, true}) {
+            List<Lane> lanes = shown ? null : TURN;
+            String at = at(layout) + share + (shown ? ", no lanes in the map: " : ", the setting off: ");
+            Dashboard d = sharing(layout, share, shown);
+            Dashboard.Snapshot before = frame(d, turn(lanes));
+            check(!before.getLayout().getLaneRow() && before.getMapFollowing(), at + "no row, and a map that follows");
+            Box map = before.getLayout().getMap();
+            d.touch("down", map.getCenterX(), map.getBottom() - map.getHeight() / 4, 0);
+            d.traffic(offered());
+            Dashboard.Snapshot held = frame(d, turn(lanes));
+            check(held.getOffer() != null && d.shownOffer() != null, at + "the offer is up under the finger");
+            check(!held.getMapFollowing(), at + "with both routes in view");
+            d.traffic(TrafficDisplay.Companion.getEMPTY());
+            Dashboard.Snapshot gone = frame(d, turn(lanes));
+            check(gone.getOffer() == null && gone.getMapFollowing(), at + "and withdrawn under it");
+        }
+    }
+
+    /** With a lane row up, an offer that comes while a finger is down is put up with the layout made for it, once the finger lifts. */
     private static void anOfferUnderAFingerWaits(DashboardLayout layout, MapShare share) {
         for (int count : new int[] {2, 6, 8}) {
             String at = at(layout) + share + ", " + count + " lanes: ";

@@ -304,7 +304,7 @@ Pixel lab. Most features also have host tests for their logic.
 | 12/24-hour clock | Host | not rendered anywhere |
 | Zoom buttons, marker colour | Lab | |
 | Turn card, trip panel, End route | Lab | how SYNC reacts to getting its cluster back mid-session is unseen |
-| Lanes on the turn card | Host | `OsmAndRoutingTest` (synthetic file), `LaneGuidanceTest`, `PaneLayoutTest`; still frames of the real drawing code on a desktop JVM at three displays, by day and night. Not on a real OsmAnd file, in the emulator lab or on the truck |
+| Lanes on the turn card | Host | `OsmAndRoutingTest` (synthetic file), `LaneGuidanceTest`, `PaneLayoutTest`; still frames of the real drawing code on a desktop JVM at three displays, by day and night. 25 Dec 2026: with no lanes, or the setting off, 576 such frames (every map share, side and offer layout, offers under a finger included) were pixel for pixel those of the build before. Not on a real OsmAnd file, in the emulator lab or on the truck |
 | Lanes on the cluster | Host, Lab | off by default. 25 Dec 2026, `tools/lab-receiver.sh`: one fixed maneuver's lanes decoded as `4,1,1+5*,5*`, none with the switch off. Not yet sent from the app in the emulator lab; what Ford does with them is unverified |
 | Street names on maneuvers | Lab | which cluster line Ford shows them on is unknown |
 | Failed re-route recovery | Lab | `LAB_REROUTE=fail` |

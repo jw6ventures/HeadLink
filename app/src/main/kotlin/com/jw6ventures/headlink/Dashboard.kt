@@ -2176,8 +2176,9 @@ class Dashboard @JvmOverloads constructor(
     private var answeredOffer: Long? = null
 
     /**
-     * The offer that came while a finger was down, hidden until it lifts: the divided card, what
-     * hangs under it and the lane row change together, and not under the finger ([settle]).
+     * The offer that came while a finger was down on a dashboard with a lane row, hidden until it
+     * lifts: the row may not fit the divided card, and only [settle] can take it away. With no
+     * row there is nothing to wait for, and an offer is put up at once.
      */
     private var waitingOffer: Long? = null
     private var pressedOffer: String? = null
@@ -2592,11 +2593,12 @@ class Dashboard @JvmOverloads constructor(
      * whenever the traffic, the delay or the offer changes. Main thread, through
      * [ProjectionPipeline.traffic]; the scene thread reads it back with [trafficDisplay].
      *
-     * An offer arriving divides the turn card and, if the map is following the vehicle,
-     * fits the map to both routes; with a finger down it waits for the lift. Its going — withdrawn by the loop, replaced by another,
-     * or answered here — makes the card whole and puts the map back on the vehicle, unless
-     * the driver has moved the map since ([MapControl.fitted]). A map the driver had
-     * already moved when the offer came is left where they put it.
+     * An offer arriving divides the turn card and, if the map is following the vehicle, fits
+     * the map to both routes; with a lane row up and a finger down it waits for the lift. Its
+     * going — withdrawn by the loop, replaced by another, or answered here — makes the card
+     * whole and puts the map back on the vehicle, unless the driver has moved the map since
+     * ([MapControl.fitted]). A map the driver had already moved when the offer came is left
+     * where they put it.
      */
     @Synchronized
     fun traffic(display: TrafficDisplay) {
@@ -2604,7 +2606,7 @@ class Dashboard @JvmOverloads constructor(
         val before = shownOffer()
         trafficDisplay = display
         if (display.offer?.id != answeredOffer) answeredOffer = null
-        waitingOffer = display.offer?.id?.takeIf { touching && it != before?.id }
+        waitingOffer = display.offer?.id?.takeIf { touching && layout.laneRow && it != before?.id }
         val after = shownOffer()
         if (after?.id == before?.id) return
         if (before != null) {
