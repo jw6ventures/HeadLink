@@ -349,7 +349,7 @@ cluster) are enabled only while idle with Stop after = projection.
 | --- | --- | --- |
 | Speed unit | mph | km/h is the other choice. Sets the header speed and the distances shown on the phone. Hidden with the demo scene. |
 | Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. Takes effect at the next projection. |
-| Show speed limit | on | While following a route, the limit of the road being driven on the map, and the header speed tinted when over it. Off removes both. Takes effect at the next projection. |
+| Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. Takes effect at the next projection. |
 | Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect at the next projection. |
 | Map side | map left | Map right is the other choice. Hidden with the demo scene. |
 | Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect at the next projection. |

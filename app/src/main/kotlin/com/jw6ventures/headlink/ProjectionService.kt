@@ -21,6 +21,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
 import android.view.KeyEvent
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -107,6 +109,8 @@ class ProjectionService : Service() {
         var poiExecutor: java.util.concurrent.ExecutorService? = null
         /** P11.5a: search ahead on the route, for the length of the projection. */
         var ahead: AheadSearcher? = null
+        /** The limit of the road under the vehicle, for the length of the projection; null with *Show speed limit* off. */
+        var speedLimits: SpeedLimitLookup? = null
         /**
          * Latest vehicle position and motion, and the latest restriction.
          *
@@ -629,6 +633,7 @@ class ProjectionService : Service() {
                 // supports when a dashboard is keeping that evidence.
                 reading.position()?.let { (lat, lon) ->
                     session.lastPosition = lat to lon
+                    session.speedLimits?.onFix(lat, lon)
                     Guide.onFix(this, lat, lon, "vehicle", session.pipeline?.guidanceSpeed() ?: reading.speed())
                 }
             }
@@ -745,6 +750,7 @@ class ProjectionService : Service() {
             }
             session.poiExecutor = executor
             pipeline.poiFeed = PoiFeed({ ObfLibrary.sources(app) }, { PoiSettings.markersPerKind(app) }, executor)
+            if (saved.speedLimit.shown) session.speedLimits = speedLimitLookup(app).also { pipeline.dashboard?.roadLimit = it::limit }
             session.ahead = AheadSearcher(app, executor, session.attempt.settings.speedUnit, { pipeline.poiFeed }, { pipeline.dashboard })
             // Voice input's assistant, for the length of the projection; its panel is drawn
             // over the media pane and stopped in stopProjection before speech is released.
@@ -826,6 +832,7 @@ class ProjectionService : Service() {
                     val lon = snapshot.longitude
                     if (lat != null && lon != null) {
                         session.lastPosition = lat to lon
+                        session.speedLimits?.onFix(lat, lon)
                         Guide.onFix(this, lat, lon, "phone", session.pipeline?.guidanceSpeed() ?: snapshot.speedMetresPerSecond)
                     }
                 }
@@ -1043,6 +1050,8 @@ class ProjectionService : Service() {
         append(CallControl.report())
         // P11.5a: search ahead, counts and times only.
         session.ahead?.let { append(it.report()) }
+        // Counts and times only.
+        session.speedLimits?.let { append(it.report()) }
         session.dawarich?.let { append(it.report(DawarichPrefs.load(this@ProjectionService).enabled)) }
         // P10: counts only; the report taken as it stopped, once it has.
         append(session.weatherReport ?: Weather.report())
@@ -1171,8 +1180,20 @@ class ProjectionService : Service() {
         }
     }
 
+    /** Looks up the road under the vehicle on a thread of its own, over its own handles on the maps this projection holds. */
+    private fun speedLimitLookup(app: Context): SpeedLimitLookup {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread({
+                // As the routing thread: below the scene's and encoder's, which have frames to meet.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 4 * Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                runnable.run()
+            }, "aap-speed-limit").apply { isDaemon = true }
+        }
+        return SpeedLimitLookup(NearbyRoads { ObfLibrary.routingMaps(app) }, executor, SystemClock::elapsedRealtime)
+    }
+
     /**
-     * Ends the projection's marker queries and search ahead, and lets go of OsmAnd's maps.
+     * Ends the projection's marker queries, search ahead and speed limit lookups, and lets go of OsmAnd's maps.
      * The thread is shut down, never interrupted: an interrupt mid-read closes the file's
      * channel, which the library shares with the connection screen's search, and keeps
      * it cached closed. A query already queued runs out and opens nothing ([ObfLibrary.sources]).
@@ -1182,6 +1203,8 @@ class ProjectionService : Service() {
         session.ahead = null
         session.poiExecutor?.shutdown()
         session.poiExecutor = null
+        session.speedLimits?.stop()
+        session.speedLimits = null
         MapEngine.obfMaps = null
         ObfLibrary.hold(MAPS_HOLDER, false)
     }

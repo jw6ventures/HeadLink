@@ -603,12 +603,13 @@ appears on the cluster; which field it comes from is unknown.
 
 ## Speed limits
 
-**What.** Each stretch of a route carries the signed speed limit of its road. The dashboard
+**What.** Each stretch of a route carries the signed speed limit of its road; with no route,
+or off it, the limit is that of the road the vehicle is found to be on. The dashboard
 shows the one being driven and tints the speed when it is exceeded
 ([dashboard.md](dashboard.md#map-pane)). Nothing is spoken or sent to the cluster.
 
 **Where it comes from.** `OsmAndSpeedLimit` reads the road's own OSM tags from OsmAnd's
-routing data while `OsmAndRouter` builds the route, so nothing is looked up while driving.
+routing data: along a route while `OsmAndRouter` builds it, off one as the vehicle drives.
 
 - **Which tag.** `maxspeed:motorcar` before `maxspeed`, and of either, the `:forward` or
   `:backward` one for the way the route drives the road before the one for both ways.
@@ -622,16 +623,75 @@ route. A route saved by an earlier build has none until the next re-route or new
 destination. The report says `routing_limited_stretches=<with a limit>/<stretches>`, never a
 limit.
 
+**With no route, or off it** (`SpeedLimitLookup`). Whenever guidance is not following the
+route (`UpcomingTurn.onRoute`: no route, joining, off it, re-routing, arrived), the dashboard
+shows the lookup's limit instead. On the route it is always the route's, "none" included.
+
+- **Which roads** (`NearbyRoads`). Every road OsmAnd's car profile may drive, except
+  `highway=service`, within 30 m of the fix and within 45° of the way the vehicle travels,
+  by the profile's own one-way rules.
+- **Being sure** (`SureLimit`). The nearest road's limit is taken only when every nearby road
+  with a different limit, "none" counting as one, is at least 10 m farther; a limit already
+  sure is kept down to 5 m. Otherwise nothing is shown. Roads that share a limit never need
+  telling apart.
+- **Changing road.** The old limit goes at the first fix that is not sure of it. The new one
+  shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
+  two in a row, agree on it.
+- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 2 m/s or
+  more, and kept while it stands still. Shorter or slower, a parked vehicle's wandering fixes
+  put it on the crossing street; longer, a turn is noticed too late. After a turn driven
+  slower than about 13 mph the new limit can take longer than 2 s.
+- **Losing the position.** 10 s after the last fix the limit goes. Only a position that
+  differs from the last counts as a fix, because the head unit's events repeat the last
+  position with every change of speed, in a tunnel too. So a car that sends no new position
+  while it stands still loses the badge after 10 s, until it has driven on.
+- **Threads and memory.** One thread of its own (`aap-speed-limit`), with its own OsmAnd
+  readers on the open maps, never the router's. At most one fix waits, and a newer one
+  replaces it. It keeps the nine zoom 16 tiles round the vehicle, about 1.6 km across in
+  Texas. It runs while a dashboard projects with *Show speed limit* on.
+- **A map that will not read** costs the limit for that fix and nothing else.
+
+The projection's part of the report has `limit_lookup_*`: fixes and the mean time between
+them, lookups, how many showed a limit, were unsure, found no road or failed, tiles read, and
+times with and without reading tiles. Never a place, a road or a limit.
+
+**Measured** with `tools/jni-host-test/SpeedLimitReplay.java` (its header says how to run it),
+which drives routes between random places and scores the lookup by the route's own limits. 20
+routes each on the Austin and Dallas maps, 1,075 km, one fix a second with 3 m of wandering
+GPS noise, on a desktop:
+
+| | Austin | Dallas |
+| --- | --- | --- |
+| Fixes, all looked up | 26,317 | 26,888 |
+| Driven on a road with a limit in the map | 66.6% | 82.0% |
+| Of those, the right limit shown | 81.0% | 80.3% |
+| A wrong limit shown, more than 3 s after a change | 0.00% | 0.00% |
+| A limit shown where the road has none | 0.03% | 0.04% |
+| Unsure which road | 13.3% | 14.4% |
+| No road found | 2.5% | 2.4% |
+| A new limit shown within 2 s of the road changing | 67.7% | 68.9% |
+| Tiles read | 3,647 | 4,395 |
+| Mean time reading no tile | 0.14 ms | 0.10 ms |
+| Mean time reading tiles | 4.8 ms | 4.9 ms |
+
+The slowest, 0.14 and 0.18 s, are far above the mean. With no noise the right limit is shown
+on 83% and 85%, and 73% and 75% of changes show within 2 s; with 5 m of noise 79% and 75%,
+and a wrong one on 0.04% and 0.07%. Requiring only 6 m instead of 10 m (3 m once sure) showed
+the right limit on 89% and 87%, but a wrong one on 0.09% in Austin, so 10 m stands: a missing
+limit is safer than a wrong one. A 15 m margin gave 74% and 67%. The changes that take longer
+than 2 s are mostly where the old road or another runs on beside the new one.
+
 **What it does not cover.**
 
 - Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
   road's class.
 - Conditional limits (school hours, wet roads), variable limits and truck limits.
-- Driving with no route, or off it.
+- Off a route, a road beside others with different limits, or beside one with no tag, such as
+  a motorway's slip road: often no limit there, by choice.
 - A sign changed since the map was made: the limit is the map's, as of its date.
 
-**Verified:** host tests (`SpeedLimitTest`, `OsmAndRoutingTest` over a synthetic file). How
-many real roads carry a limit has not been measured.
+**Verified:** host tests (`SpeedLimitTest`, `SpeedLimitLookupTest`, `OsmAndRoutingTest` over
+synthetic files) and the replay above. Not on the Pixel, in the lab or in the car.
 
 ## Exit signs
 

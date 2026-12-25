@@ -2,7 +2,8 @@
 // direction driven, none, values that are no limit), the number shown in the driver's unit,
 // every margin at its boundary, the limit kept through everything that makes one route from
 // another and through the route file, when the follower gives one, and on the dashboard the
-// badge and the tint, the setting that turns both off, a touch on the badge, what moves with
+// badge and the tint, from the route on it and from the road under the vehicle off it
+// (SpeedLimitLookupTest finds that one), the setting that turns both off, a touch on the badge, what moves with
 // the map (alternatives, voice pins, places) kept from under it and from under each other,
 // the badge gone while an offer is up with the tint going on and nothing kept clear of it,
 // and the badge
@@ -67,6 +68,8 @@ public final class SpeedLimitTest {
         theRouteFileCarriesThem();
         theFollowerGivesOneOnlyOnTheRoute();
         theDashboardShowsAndTints();
+        withNoRouteTheRoadsLimitIsShown();
+        onlyOnTheRouteIsItTheRoutes();
         offRemovesBoth();
         withNoRoomItIsLeftOut();
         aBubblePartlyAboveTheBadgeGoesLevelWithItsTop();
@@ -277,7 +280,7 @@ public final class SpeedLimitTest {
 
     private static UpcomingTurn driving(SpeedLimit limit) {
         return new UpcomingTurn("Turn right onto Main Street", 480.0, Maneuvers.TURN_NORMAL_RIGHT, 0, "Main Street", 4023.0, 600,
-            List.of(), limit);
+            List.of(), limit, true);
     }
 
     /** A frame at [shown] in the dashboard's unit, or with no speed reading. */
@@ -318,6 +321,64 @@ public final class SpeedLimitTest {
         check(at(metric, 111, KMH).getOverLimit(), "111 is over");
         String report = metric.report();
         check(!report.contains("limit") && !report.contains("105") && !report.contains("111"), "nothing of it in the report");
+    }
+
+    /** The lookup's limit is drawn and tinted as the route's is, whenever the route is not being driven. */
+    private static void withNoRouteTheRoadsLimitIsShown() {
+        Dashboard d = dashboard(new DashboardLayout(74, 0, 726, 480, true), MPH, new SpeedLimitSettings());
+        SpeedLimit[] road = {limit(30, MPH)};
+        int[] asked = {0};
+        d.setRoadLimit(() -> {
+            asked[0]++;
+            return road[0];
+        });
+        Dashboard.Snapshot s = at(d, 34, MPH);
+        SpeedLimitSign alone = s.getSpeedLimit();
+        check(alone.getLimit() == 30 && s.getOverLimit() && !at(d, 33, MPH).getOverLimit(), "no route: badge, and tint past the margin");
+        check(asked[0] == 2, "asked once a frame: " + asked[0]);
+        UpcomingTurn joining = new UpcomingTurn("Turn right", 480.0, Maneuvers.TURN_NORMAL_RIGHT);
+        for (UpcomingTurn turn : List.of(joining, new UpcomingTurn(UpcomingTurn.REROUTING, null), new UpcomingTurn(UpcomingTurn.ARRIVED, null),
+            new UpcomingTurn(UpcomingTurn.FINDING, null), new UpcomingTurn(UpcomingTurn.NO_MAP, null))) {
+            d.upcomingTurn(turn);
+            s = at(d, 34, MPH);
+            check(s.getSpeedLimit().getLimit() == 30 && s.getOverLimit(), "off the route, \"" + turn.getText() + "\": the road's");
+        }
+        d.upcomingTurn(driving(limit(65, MPH)));
+        s = at(d, 34, MPH);
+        check(s.getSpeedLimit().getLimit() == 65 && !s.getOverLimit(), "on the route: the route's, whatever the road's");
+        d.upcomingTurn(driving(null));
+        s = at(d, 90, MPH);
+        check(s.getSpeedLimit() == null && !s.getOverLimit(), "on a stretch of the route with none: none");
+        d.upcomingTurn(null);
+        d.traffic(offered(1));
+        s = at(d, 34, MPH);
+        check(s.getOffer() != null && s.getSpeedLimit() == null && s.getOverLimit(), "an offer hides the badge and the tint stays");
+        d.traffic(new TrafficDisplay(null, 0, null));
+        check(alone.equals(at(d, 34, MPH).getSpeedLimit()), "and it is back after");
+        road[0] = null;
+        s = at(d, 90, MPH);
+        check(s.getSpeedLimit() == null && !s.getOverLimit(), "the road's gone: neither");
+        road[0] = limit(100, KMH);
+        check(at(d, 60, MPH).getSpeedLimit().getLimit() == 62, "in the driver's unit");
+        Dashboard off = dashboard(new DashboardLayout(74, 0, 726, 480, true), MPH, new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_0));
+        off.setRoadLimit(() -> limit(30, MPH));
+        s = at(off, 90, MPH);
+        check(s.getSpeedLimit() == null && !s.getOverLimit(), "off: neither");
+    }
+
+    /** What guidance publishes says it is on the route only while the follower does. */
+    private static void onlyOnTheRouteIsItTheRoutes() {
+        RouteFollower f = new RouteFollower(limited(), 1);
+        FollowResult r = f.update(LAT - 0.001, LON, 0);
+        check(!UpcomingTurn.guiding(r.getState(), r.getStep(), 60).getOnRoute(), "joining: not on it");
+        r = f.update(LAT + 0.0035, LON, 1000);
+        UpcomingTurn on = UpcomingTurn.guiding(r.getState(), r.getStep(), 60);
+        check(on.getOnRoute() && limit(45, MPH).equals(on.getLimit()) && on.getDestinationSeconds() == 60, "on it, with its limit");
+        r = f.update(LAT + 0.0045, LON, 2000);
+        on = UpcomingTurn.guiding(r.getState(), r.getStep(), 60);
+        check(on.getOnRoute() && on.getLimit() == null, "on it where it has none");
+        for (int i = 0; i < 6; i++) r = f.update(LAT + 0.0045, LON + 0.002, 4000 + 1000 * i);
+        check(r.getState() == FollowState.OFF_ROUTE && !UpcomingTurn.guiding(r.getState(), r.getStep(), 60).getOnRoute(), "off it: not");
     }
 
     private static void offRemovesBoth() {

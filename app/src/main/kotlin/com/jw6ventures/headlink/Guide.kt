@@ -601,11 +601,7 @@ object Guide {
                 // the card has nothing honest to say.
                 step == null -> UpcomingTurn(UpcomingTurn.WAITING, null)
                 // The cluster's own values: the icon is drawn from the type it is sent.
-                else -> UpcomingTurn(
-                    step.instruction, step.metres, step.maneuver.type, step.maneuver.exit, step.onto,
-                    step.destinationMetres, shown(step.destinationSeconds), step.later,
-                    step.limit,
-                )
+                else -> UpcomingTurn.guiding(result.state, step, shown(step.destinationSeconds))
             },
         )
         // Play what is due before replacing the cache with the upcoming stages.
@@ -731,6 +727,11 @@ class UpcomingTurn @JvmOverloads constructor(
     val later: List<LaterStep> = emptyList(),
     /** The speed limit where the vehicle is on the route, or null when there is none to show. */
     val limit: SpeedLimit? = null,
+    /**
+     * Whether the vehicle is being guided along the route, so [limit] is the one to show even
+     * when it is null. Otherwise the limit is [SpeedLimitLookup]'s.
+     */
+    val onRoute: Boolean = false,
 ) {
     companion object {
         const val REROUTING = "Rerouting…"
@@ -766,6 +767,13 @@ class UpcomingTurn @JvmOverloads constructor(
             trackOnly -> TRACK_ONLY
             else -> null
         }
+
+        /** The followed route's next [step], the vehicle being [state] on it, with [destinationSeconds] to go as shown. */
+        @JvmStatic
+        fun guiding(state: FollowState, step: NextStep, destinationSeconds: Int): UpcomingTurn = UpcomingTurn(
+            step.instruction, step.metres, step.maneuver.type, step.maneuver.exit, step.onto,
+            step.destinationMetres, destinationSeconds, step.later, step.limit, onRoute = state == FollowState.ON_ROUTE,
+        )
 
         /** A route with no fix on it yet. Blank: the card draws nothing for it. */
         const val WAITING = ""
