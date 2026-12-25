@@ -646,7 +646,7 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   - *Crawling* (8 m at under 2 m/s, stops included) counts the metres driven by that same
     speed. 8 m that contradict the old way end it, and no limit shows; 24 m give the new one,
     since the fixes wander more over the longer time. So round a turn in a queue the old limit
-    goes within about 8 m and the new one comes after 18 to 24 m.
+    goes within about 8 m and the new one comes after some 18 to 30 m.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too. So a car that sends no new position
