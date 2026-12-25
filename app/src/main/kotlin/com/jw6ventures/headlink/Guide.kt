@@ -727,7 +727,7 @@ class UpcomingTurn @JvmOverloads constructor(
      * The arrival clock is now plus this.
      */
     val destinationSeconds: Int? = null,
-    /** The maneuvers after this one ([RouteFollower.LATER_STEPS] at most). */
+    /** The maneuvers after this one ([RouteFollower.LATER_STEPS_MOST] at most). */
     val later: List<LaterStep> = emptyList(),
     /** The speed limit where the vehicle is on the route, or null when there is none to show. */
     val limit: SpeedLimit? = null,

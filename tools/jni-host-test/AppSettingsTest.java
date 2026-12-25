@@ -22,7 +22,9 @@ import com.jw6ventures.headlink.AttemptSettings;
 import com.jw6ventures.headlink.AutoStart;
 import com.jw6ventures.headlink.ClockFormat;
 import com.jw6ventures.headlink.DayNightMode;
+import com.jw6ventures.headlink.MapShare;
 import com.jw6ventures.headlink.MarkerColour;
+import com.jw6ventures.headlink.PaneSettings;
 import com.jw6ventures.headlink.PerAttempt;
 import com.jw6ventures.headlink.PromptDetail;
 import com.jw6ventures.headlink.PromptTiming;
@@ -33,6 +35,7 @@ import com.jw6ventures.headlink.SpeedLimitMargin;
 import com.jw6ventures.headlink.SpeedLimitSettings;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.Stage;
+import com.jw6ventures.headlink.TileContent;
 import com.jw6ventures.headlink.VoiceSettings;
 import com.jw6ventures.headlink.WeatherSettings;
 
@@ -50,6 +53,7 @@ public final class AppSettingsTest {
         voiceGuidanceIsStoredWhole();
         weatherIsStoredWhole();
         adaptiveZoomIsStoredWhole();
+        thePanesAreStoredWhole();
         markerColoursHaveStableKeysAndARim();
         clockFormatWritesTimes();
         dayNightCyclesAndResolves();
@@ -169,6 +173,35 @@ public final class AppSettingsTest {
      * and shown from Severe; the three keys round trip, the level by name, and an unknown
      * level or a wrong type reads as the default.
      */
+    private static void thePanesAreStoredWhole() {
+        PaneSettings d = new SavedSettings().getPanes();
+        check(d.equals(new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.HALF, true, true, true, true)),
+                "favourites, notifications, half and every switch on, also for a build that never stored them: " + d);
+        SavedSettings changed = stored("tile_left", "drive", "tile_right", "nothing", "map_share", "two-thirds",
+                "panes_shrink_idle_media", false, "panes_hide_empty_tiles", false, "panes_grow_map_on_route", false,
+                "panes_call_popup", false);
+        check(changed.getPanes().equals(new PaneSettings(TileContent.DRIVE, TileContent.NOTHING, MapShare.TWO_THIRDS, false, false, false, false)),
+                "every pane key read: " + changed.getPanes());
+        Map<String, Object> form = changed.toStored();
+        check("drive".equals(form.get("tile_left")) && "two-thirds".equals(form.get("map_share")), "stored by name");
+        check(SavedSettings.Companion.fromStored(form).equals(changed), "the pane settings read back whole");
+        for (TileContent content : TileContent.values()) {
+            check(stored("tile_left", content.getKey()).getPanes().getLeft() == content
+                    && stored("tile_right", content.getKey()).getPanes().getRight() == content, "each tile takes each: " + content);
+        }
+        for (MapShare share : MapShare.values()) {
+            check(stored("map_share", share.getKey()).getPanes().getMapShare() == share, "the key round-trips: " + share);
+        }
+        // Each switch has a key of its own.
+        for (String key : List.of("panes_shrink_idle_media", "panes_hide_empty_tiles", "panes_grow_map_on_route", "panes_call_popup")) {
+            Map<String, Object> one = stored(key, false).toStored();
+            check(one.values().stream().filter(Boolean.FALSE::equals).count()
+                    == new SavedSettings().toStored().values().stream().filter(Boolean.FALSE::equals).count() + 1, key + " turns off alone");
+        }
+        SavedSettings odd = stored("tile_left", "kitchen", "tile_right", 3, "map_share", "nine tenths", "panes_call_popup", "yes");
+        check(odd.getPanes().equals(new PaneSettings()), "an unknown name or wrong type reads as the default");
+    }
+
     private static void weatherIsStoredWhole() {
         WeatherSettings d = new SavedSettings().getWeather();
         check(d.equals(new WeatherSettings()), "weather: the model's defaults");
@@ -334,7 +367,7 @@ public final class AppSettingsTest {
                 && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5)),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 70, "70 fields stored, one key each: " + form.size());
+        check(form.size() == 77, "77 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }

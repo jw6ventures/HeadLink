@@ -5,10 +5,13 @@ HeadLink does not mirror the phone or project another app. It draws its own pict
 three parts:
 
 - a **header** across the top: clock, speed, compass, weather, two icons, signal and battery;
-- a **map pane** filling one half;
-- the other half: the **media pane** on top, and two **tiles** under it. The left tile holds
-  favourites, or the trip panel during a route. The right tile is the **flex tile**: a call,
-  a POI card, weather, or notifications.
+- a **map pane** filling a third, half or two thirds of the width;
+- beside it: the **media pane** on top, and two **tiles** under it. What each tile holds is
+  chosen on the phone; favourites (the trip panel during a route) and notifications to begin
+  with. A place's card or a weather alert takes a tile over until it is dealt with, and a call
+  opens a pop-up over all of them.
+
+What is shown also depends on what there is to show: see [Panes](#panes).
 
 ![The dashboard at Ford's 726x480 content rectangle, day palette, with the Gas, Food and
 Shop buttons down the map's left edge](images/p11/p11-5-poi-left-day-726x480.png)
@@ -105,25 +108,52 @@ needed is in [protocol.md](protocol.md).
 **Privacy.** Caller names, notification text, player names, keypad digits, POI names and
 positions are drawn and nowhere else. `Snapshot.toString()` prints only the frame number,
 the flex source and whether the keypad is open. Every `report()` line is counts and states.
+The album, the player's name and the drive details (distance, speed, altitude, gear) are held
+to the same rule; the report says only which panes were chosen and how often they changed.
 
 ## Layout
 
-**Where:** `DashboardLayout` in `Dashboard.kt`.
+**Where:** `DashboardLayout` in `Dashboard.kt`; `PaneMeasures`, `PaneBoxes`, `MediaBoxes` and
+`CallPopupBoxes` in `PaneGeometry.kt`.
 
 The scene is laid out in the head unit's **content rectangle**. That is the default
 `scene_area=content`; `frame` uses the whole video frame. Every size is a proportion of
 that rectangle, so one layout serves every screen:
 
 - `margin` = width / 96, `header` = height / 9;
-- two equal panes below the header, each `(width − 3·margin) / 2` wide;
-- the map takes one pane. The other pane is the media pane over two equal tiles.
+- below the header, the map and the **side** share `width − 3·margin` as *Map share* says;
+- the side is the media pane over the tiles. At a third and at half the tiles are beside each
+  other. At two thirds the side is too narrow for that and they are **stacked**, under a media
+  pane reduced to its text and buttons.
 
-| Display | Header | Map pane | Map bubble | Media pane | Each tile | Turn card |
-| --- | --- | --- | --- | --- | --- | --- |
-| Ford 726x480 (800x480, 37 px side insets) | 53 | 352x413 | 44 | 352x203 | 172x203 | 82 tall |
-| 800x480 | 53 | 388x411 | 48 | 388x201 | 190x201 | 82 tall |
-| 1920x1080 | 120 | 930x920 | 115 | 930x450 | 455x450 | 184 tall |
+With both tiles shown and something playing:
 
+| Display | Map share | Map pane | Media pane | Tiles | Media button | Favourite row | End route |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ford 726x480 (800x480, 37 px side insets) | third | 235x413 | 470x203 | 231x203 each | 93x95 | 52 | 87x95 |
+| | **half** | 353x413 | 352x203 | 172x203 each | 66x95 | 52 | 62x95 |
+| | two thirds | 470x413 | 235x146 | 235x102 over 235x151 | 69x95 | 53 | 89x95 |
+| 800x480 | third | 258x411 | 518x201 | 255x202 each | 102x93 | 51 | 97x93 |
+| | **half** | 388x411 | 388x201 | 190x202 each | 73x93 | 51 | 68x93 |
+| | two thirds | 517x411 | 259x147 | 259x98 over 259x150 | 75x93 | 52 | 99x93 |
+| 1920x1080 | third | 620x920 | 1240x450 | 610x450 each | 243x205 | 113 | 228x205 |
+| | **half** | 930x920 | 930x450 | 455x450 each | 173x205 | 113 | 161x205 |
+| | two thirds | 1240x920 | 620x331 | 620x208 over 620x341 | 180x205 | 118 | 232x205 |
+
+The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the turn card 82,
+82 and 184 tall, at every share.
+
+- **Half share is the yardstick.** `PaneMeasures` holds the sizes targets have there, and no
+  other arrangement goes under them: a wider map costs text, art and rows in view, never the
+  size of a button. Map bubbles are the same size at every share, so they do not move under a
+  learned finger. `PaneLayoutTest` checks this for every arrangement there can be. The
+  exceptions are by nature: the idle strip's Resume is one header tall, a player's row is as
+  wide as its pane, and a weather view or an alert, which is closed by touching it anywhere, is
+  as large as its tile.
+- **A narrow map** (a third) has no room for everything along its bottom edge. There the
+  Home Assistant bubble stands above the credits, the traffic credit is on top of the ODbL one
+  with the zoom stack above both, and a faster route's Take and Keep go across the whole
+  card under the turn and the offer.
 - **Tightest case.** The 726x480 rectangle is the one the host tests hold every element
   to: no overlap, nothing cut, at every size, with the map on either side.
 - **Map side.** The map is on the left by default; the *Map on left* setting moves it.
@@ -150,6 +180,116 @@ that rectangle, so one layout serves every screen:
   lifts. The open keypad claims presses first. A finger on a card or button over the map
   is never a pan. Lists (favourites, notifications) use `TouchList` (`FlexTile.kt`): moving
   more than a fifth of a row turns the gesture into a scroll for good.
+
+## Panes
+
+**Where:** `PaneRules`, `PaneSettings` and `PressGuard` in `DashboardPanes.kt` (pure);
+`Dashboard.settle`; the settings are in [phone-app.md](phone-app.md#settings).
+
+`PaneRules.arrange` takes the settings and what there is to show, and returns an
+`Arrangement`: the map's share, the media pane's shape and what each tile holds, with no
+pixels in it. `DashboardLayout` places it. `Dashboard.settle` asks again at the start of
+every frame and of every press, and swaps the layout when the answer differs. Panes change
+in one step: nothing is animated, and a frame on which nothing changed costs one comparison.
+
+### What the tiles hold
+
+*Left tile* and *Right tile* each take Favorites and trip, Notifications, Weather, Drive
+details, or Nothing.
+
+- **The same choice in both** is shown once, across the row.
+- **Nothing** gives its room to the other tile. Nothing in both gives the media pane the side.
+- **The trip panel is always shown while a route exists**, because End route is the only way
+  to cancel from the car. It takes the Favorites tile. With none chosen it takes the left
+  tile, and what was there moves to the right one if that is free.
+- **A tapped notification's card** opens in the tile its list is in, never in another.
+- **Other cards** (a POI card, the tapped weather view, a weather alert, and a call that is not on
+  the pop-up) need no tile of their own. One takes a tile that is showing nothing if there is
+  one, else the right tile, and never the trip panel's. The tile is back when the card has been
+  dealt with. On a stacked side a card has half the height, for its buttons: the other tile
+  gives way to it, or during a route the media pane does.
+
+### What the panes do by themselves
+
+Each has a switch on the phone, all on to begin with. Off, that part of the dashboard stays
+as it was before there were any.
+
+- **Shrink the media pane when idle.** After 5 s with nothing playing or paused, the media
+  pane becomes a strip one header tall: the most recently used player, Resume and the expand
+  button. The tiles get the rest. The 5 s keep a gap between tracks from moving anything.
+  Playing or pausing something brings the pane back at once.
+- **Hide empty tiles.** Favorites with none saved and Notifications with none to show (or
+  paused by Ⓟ) give their place to the other tile. With both empty, the media pane has the
+  whole side, and while idle it keeps its list of players there, four rows of it.
+- **Larger map on a route.** One step: a third becomes half, half becomes two
+  thirds, and two thirds stays. It goes back when the route ends.
+- **Call pop-up.** See [Calls and the keypad](#calls-and-the-keypad).
+
+While the call pop-up, the keypad or the voice panel is open, the map has at most half, so
+their keys and buttons keep their size.
+
+### Expanded by the driver
+
+Three panes have an expand mark, two arrows apart; the same place, with the arrows together,
+puts the pane back.
+
+| Pane | Where to press | What it shows |
+| --- | --- | --- |
+| Map | a bubble above **+** | the map over everything under the header, with its bubbles, the turn card and the speed limit; nothing of the trip panel |
+| Media | the cover art, or the strip's or the narrow pane's right | larger art, title, artist, album and player, and two rows of player apps, which scroll; while idle, the players alone |
+| Favorites or trip | the label strip, or the trip's figures along the top | larger rows of places, five at once; or the trip's figures and the next four maneuvers, each with its instruction |
+
+- **One at a time**, and it stays until it is put back. It is not saved: a session starts in
+  the normal view.
+- **A card or a call that arrives** is shown in the normal view, and the expanded pane is back
+  when it has been dealt with. Expanding a pane while a card is up puts it over the card; a
+  second call is a new card, and so is one that arrives while the expand button is held.
+- **While the call pop-up, the keypad or the voice panel is open** nothing expands, and the
+  map's bubble for it is not drawn.
+- **Notifications and Weather do not expand**, and neither does the list of players while the
+  media pane is idle at its usual size: its rows are targets from edge to edge.
+
+### Nothing moves under a finger
+
+- **While a finger is on the glass** the layout does not change, whatever arrives. It changes
+  on the next frame after the last finger lifts. When the head unit takes the screen or gives
+  it back, a gesture in flight is cancelled (`Dashboard.cancelTouch`), because its lift may
+  never come.
+- **For 300 ms after a target appears or moves** (`PressGuard`) it takes no press, so a press
+  aimed at what was there before does nothing. All of that gesture is dropped, so it does not
+  pan the map either. Each part of the screen is timed by itself: what did not move is pressed
+  at any time.
+- A route that starts under a finger on a favourite, or a call under one on a notification,
+  still cancels that press, as they did before.
+
+The report counts `dashboard_pane_changes`, `dashboard_presses_held`,
+`dashboard_expand_presses` and the pop-up's openings, and says which panes were chosen.
+
+### Drive details
+
+**Where:** `DriveDetails.kt`. The tile shows five figures, each a dash where there is no
+reading:
+
+- **Time** and **Distance** since this projection began, added up from the speed. Only moving
+  time counts (0.5 m/s and over), and a silence of more than 10 s adds nothing. A reading is a
+  message in which the speed or the position changed: frames, and messages that only repeat the
+  last speed, add nothing. The phone's speed counts once the vehicle's has been silent for 10 s.
+- **Average**, over the moving time.
+- **Altitude** from the head unit, in steps of 10 ft or 5 m. **The scale is a reading of one
+  value**: the truck once sent 11490, taken as hundredths of a metre
+  ([references.md](references.md)). A height no road has is a dash. It needs checking against
+  a known height on a drive.
+- **Gear**, by the head unit's own code; one this build does not know is a dash.
+
+Verified: host tests (`PaneLayoutTest`, `DashboardPanesTest`, `DriveDetailsTest`,
+`AppSettingsTest`), and still frames of the real drawing code rendered on a desktop at
+726x480 and 1920x1080, below. **Nothing in this section has been seen in the emulator lab, on
+a phone or on the truck**, including whether the 300 ms and 5 s feel right.
+
+![Each map share and the panes that move by themselves, at 726x480 in an 800x480 frame; the
+map is a stand-in](images/panes/automatic-726x480.png)
+
+![Calls, expanded panes and drive details at 726x480; the map is a stand-in](images/panes/calls-expanded-726x480.png)
 
 ## Header
 
@@ -271,15 +411,18 @@ switching, the switch timings, and the day palette in sunlight are lab-only (emu
 
 ## Media pane
 
-**Where:** `DashboardDrawing.drawMedia`, `drawPlayers`; `MediaControl.kt`,
+**Where:** `MediaDrawing.kt`, `MediaBoxes` in `PaneGeometry.kt`; `MediaControl.kt`,
 `MediaPlayers.kt`, `Player.kt`.
 
-The media pane takes the whole top row of its half. A quarter of the half made the
+The media pane takes the whole top row of the side. A quarter of a half made the
 transport buttons smaller than a fingertip.
 
-- **Now playing.** Cover art at the left, capped at a third of the pane's width. Title and
-  artist on two lines, truncated with an ellipsis. Then three transport buttons: previous,
-  play/pause, next.
+- **Its shapes** (`MediaForm`): full; a strip while idle; compact, text over buttons with no
+  art, on a stacked side with two tiles; the whole side when neither tile has anything to
+  show; and expanded by the driver. See [Panes](#panes).
+- **Now playing.** Cover art at the left, capped at a third of the pane's width. Title,
+  artist, and the album with the player app's name, truncated with an ellipsis. Then three
+  transport buttons: previous, play/pause, next.
   - **Buttons** go through `AudioManager.dispatchMediaKeyEvent` to whatever is playing.
     That needs no permission and always works.
   - **Reading** what plays needs the notification-listener grant
@@ -298,7 +441,9 @@ transport buttons smaller than a fingertip.
     the framework may recycle its own bitmap mid-frame. It is drawn on the dashboard only,
     never sent on `media_info`: the art field is unbounded, and Ford's limit is unknown.
 - **Idle** (nothing playing or paused with a session). The pane lists up to two **player
-  apps**, each row a **Resume** target.
+  apps**, each row a **Resume** target: for good with *Shrink the media pane when idle* off,
+  else for the 5 s before it becomes a strip with the first of them. The expanded pane lists
+  them all, in the same order.
   - **Sources:** apps with a live media session, and apps exporting a
     `MediaBrowserService` that have a launcher activity. The launcher requirement drops
     system services such as Bluetooth.
@@ -319,7 +464,8 @@ player app. The progress row is host-tested only, not yet seen on a phone or hea
 
 **Where:** `DashboardDrawing.drawFavorites`, `drawTrip`; `Favorites.kt`, `Favorite.kt`.
 
-- **Favourites.** The left tile lists saved places, three rows at a time, scrolling.
+- **Favourites.** The tile lists saved places, three rows at a time at half share, scrolling;
+  as many more as fit where it is taller, and two on a stacked side.
   - **Why three rows:** a row is pressed from the driver's seat, so fewer and bigger rows
     beat more and smaller ones. Even so, each is about 50 px tall at 480-line displays,
     the smallest target on the dashboard.
@@ -328,12 +474,14 @@ player app. The progress row is host-tested only, not yet seen on a phone or hea
     occupies one slot that each arrival replaces, and it is never added to the saved list.
   - **Empty:** the tile shows "No favorites yet / Add them on the phone", sized to fit.
   - **Editing:** the list is edited on the phone and reaches a running dashboard live.
-- **Trip panel.** While a route exists, the panel takes this tile's place. The favourites
+- **Trip panel.** While a route exists, the panel takes this tile's place, and has one even
+  where no tile was given to favourites ([Panes](#panes)). The favourites
   keep their scroll position underneath. It shows:
   - the arrival time, large, from the clock plus the route's remaining time, rounded to
     the minute;
   - the time and distance remaining, with "+7 min traffic" when traffic is in the figure;
-  - the next two maneuvers after the current one, each an icon and a distance;
+  - the next two maneuvers after the current one, each an icon and a distance; none where a
+    stacked side is too short for them, and more when the panel is expanded;
   - a bottom row, a media button tall, of three buttons a margin apart:
     - **End route**, the widest (62x95 at 726x480, 161x205 at 1080p), with "End" over
       "route" in bold, which reads larger on two lines than on one now that it shares the
@@ -374,20 +522,20 @@ and End route have not been recorded on the truck.
 
 ## Flex tile
 
-**Where:** `FlexRules` and `FlexSource` in `FlexTile.kt`; `DashboardDrawing.drawFlexTile`.
+**Where:** `FlexRules` and `FlexSource` in `FlexTile.kt`; `DashboardDrawing.drawTile`.
 
-The right tile shows the highest-priority source that has something to say. Its label
-follows what it shows:
+The flex tile is whichever tile a card has taken ([Panes](#panes)): the right one unless the
+left has nothing to show or the trip is on the right. The highest-priority source that has
+something to say wins, and the label follows what is shown:
 
 | Priority | Source | Label |
 | --- | --- | --- |
-| 1 | A call, in any phase | incoming call / calling / call / **Muted** / on hold / call ended |
+| 1 | A call, in any phase; with the call pop-up on, once it is minimised | incoming call / calling / call / **Muted** / on hold / call ended |
 | 2 | A POI card (tapped marker, or search ahead) | gas, food, shop, places, gas ahead… |
 | 3 | The weather view, opened from the header | weather |
 | 4 | A weather alert at or above the chosen level, not dismissed | weather alert |
-| 5 | A tapped notification's card | notifications |
-| 6 | Notifications, when turned on, not paused, and any present | notifications |
-| 7 | Empty: "No notifications" or "Notifications paused" | notifications |
+| 5 | A tapped notification's card, in its list's tile only | notifications |
+| 6 | What the tile was given on the phone. Notifications says "No notifications" or "Notifications paused" where *Hide empty tiles* is off | its own |
 
 - **What wins.** A call outranks everything, because a missed call costs more than a
   missed message. Ⓟ hides neither calls nor alerts: it pauses notifications, not safety
@@ -398,7 +546,10 @@ follows what it shows:
 - **A notification's card gives way to all four sources above it**, and does not come back
   after them.
 - **Auto-close.** An untouched POI card closes after 60 s, an untouched weather view after
-  30 s, and a notification's card 30 s after its notification has been read.
+  30 s, and a notification's card 30 s after its notification has been read. A tile given to
+  Weather is not a card: it shows the same view for good, and while it is on the screen tapping
+  the header's item opens no second one. While something covers that tile, the item opens the
+  card as usual.
 - **The trip panel never displaces the flex tile.** During a route, one tile is the trip
   and the other is whatever is happening.
 
@@ -489,6 +640,17 @@ Back, dismissals, replies started from a card, and dismissed notifications that 
   notification actions give answer, decline and hang up only. This route also covers a
   call already ringing before the companion is bound.
 
+**The pop-up.** With *Call pop-up* on, a call opens over the side beside the map, whatever is
+expanded: what kind of call it is and **Minimise** along the top, the caller large, the running
+time once connected, and the same buttons as below at several times the size. Hang up has the
+whole width.
+
+- **Minimise** goes back to the normal view with the call as a card on a tile, for the rest of
+  that call. The card's mark, or a press anywhere on it but its buttons, opens the pop-up again.
+- **A new call**, ringing during another one included, opens it afresh.
+- **It closes** when the call ends.
+- **Off**, a call is the card it was before there was a pop-up.
+
 On the tile:
 
 - **Ringing:** the caller, then **Answer** (green) and **Decline** (red), each half the
@@ -498,7 +660,7 @@ On the tile:
   **Hang up**. Mute is lit while muted, and the tile label reads "Muted", because a
   forgotten mute is the common mistake. A button that cannot work on this route is not
   drawn.
-- **The keypad** pops up over the whole non-map half; inside the tile the keys would be
+- **The keypad** pops up over the whole side beside the map, the call pop-up included; inside the tile the keys would be
   too small. It has 1–9, *, 0, #, an echo strip, and Close.
   - **Tones:** a tone starts on press and stops on release, so a held key is a held tone.
   - **Closing:** it closes itself when the call can no longer take tones.
@@ -557,7 +719,8 @@ phone's) fix, else the first. Location ids are never saved; Breezy says they can
   - **No reading:** a dimmed `—`.
   - **Alert in force:** a warning mark in the alert's colour.
   - **Units:** Breezy's own, never converted.
-- **Weather view:** tap the header item to open it in the flex tile. During a call the tap
+- **Weather view:** tap the header item to open it in the flex tile, or give it a tile of its
+  own on the phone. A tile too short for the hours leaves them out. During a call the tap
   is counted and does nothing. It shows:
   - now: glyph, temperature, condition, "Feels 84°" when it differs by 3° or more, and
     today's high and low;
@@ -624,6 +787,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     sits a margin above the compass (see "Voice assistant" below).
   - bottom-right: **+** above **−**, above the attribution. Zooming does not stop
     following, but holds adaptive zoom until recentre.
+  - above **+**: the map's **expand** button ([Panes](#panes)).
   - The top of the pane is kept for the turn card.
 - **Heading-up** holds the last heading when the bearing drops out. Spinning the map at a
   junction, where it is being read, is worse than being a few degrees stale.
@@ -743,7 +907,7 @@ conversation itself, the parts and the privacy rules: [audio-and-speech.md](audi
   - **A tap** starts a conversation, ends listening early, or skips a question being
     said, the same as the steering wheel's voice key. The press is taken by the service
     through `takeVoicePress`, once.
-- **Conversation panel.** Over the same half as the keypad (the media pane and both
+- **Conversation panel.** Over the same side as the keypad (the media pane and both
   tiles), so the map and its pins stay in view beside it. Top to bottom:
   - the **title** ("What can I do?", "Which one?", "Send to <name>?");
   - the **status** in the accent: "Getting ready…", "Listening…", "One moment…";

@@ -111,6 +111,10 @@
 # LAB_RECENT="name@lat,lon" (with LAB_FAVORITES) adds the recent destination above them,
 # drawn with its history icon.
 #
+# LAB_PANES=auto leaves the dashboard's panes to move by themselves, as on a new install, for
+# frames of them. By default (still) their four switches are seeded off, because the
+# receiver's presses are aimed at the arrangement that stays put; under auto they may miss.
+#
 # LAB_REORDER=1 (needs LAB_FAVORITES with two places or more) drags the first favorite's
 # handle on the phone's Home tab down one row and checks that the two rows changed places
 # on the screen and that the app said it moved one. It works under any script.
@@ -736,7 +740,9 @@ if [ "$HEARS" = 1 ]; then
     set -- "$@" -v "$(realpath "$model"):/lab-data/whisper-model.bin:ro" -v "$(realpath "$clips"):/lab-data/voice-clips:ro"
 fi
 # P7.2, P7.3: display choices in the app's own settings file, installed before launch.
-if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = card ] \
+PANES=${LAB_PANES:-still}
+case $PANES in still|auto) ;; *) echo "emulator-lab: LAB_PANES is still or auto" >&2; exit 1 ;; esac
+if [ "$PANES" = still ] || [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = calls ] || [ "$SCRIPT" = speech ] || [ "$SCRIPT" = card ] \
     || [ "$SCRIPT" = voice ] || [ "$SCRIPT" = weather ] || [ "$ALTERNATIVES" = off ]; then
     case ${LAB_MARKER:-blue} in blue|white|yellow|orange|green|red|magenta) ;;
         *) echo "emulator-lab: LAB_MARKER is one of blue white yellow orange green red magenta" >&2; exit 1 ;; esac
@@ -745,6 +751,12 @@ if [ -n "${LAB_MARKER:-}" ] || [ -n "${LAB_DIAGNOSTICS:-}" ] || [ "$SCRIPT" = ca
         echo "<map>"
         [ -z "${LAB_MARKER:-}" ] || echo "    <string name=\"marker_colour\">$LAB_MARKER</string>"
         [ -z "${LAB_DIAGNOSTICS:-}" ] || echo "    <boolean name=\"diagnostics\" value=\"true\" />"
+        # The receiver works out where to press from the arrangement with nothing moving by itself.
+        if [ "$PANES" = still ]; then
+            for switch in shrink_idle_media hide_empty_tiles grow_map_on_route call_popup; do
+                echo "    <boolean name=\"panes_$switch\" value=\"false\" />"
+            done
+        fi
         [ "$ALTERNATIVES" = on ] || echo "    <boolean name=\"route_show_alternatives\" value=\"false\" />"
         # P7.8, P7.9: both are off by default and are the operator's to turn on.
         if [ "$SCRIPT" = calls ]; then

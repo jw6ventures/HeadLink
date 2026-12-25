@@ -50,6 +50,7 @@ private data class NowPlaying(
     val durationMs: Long = -1L,
     /** Wall-clock time [positionMs] was read, so a replay carries it forward. */
     val atMillis: Long = 0L,
+    val album: String = "",
 )
 
 class ProjectionService : Service() {
@@ -369,15 +370,15 @@ class ProjectionService : Service() {
                         this,
                         result.handle,
                         { SessionController.note(it) },
-                    ) { access, state, source, title, artist, art, positionMs, durationMs ->
+                    ) { access, state, source, title, artist, art, positionMs, durationMs, album ->
                         // Read here, on the media thread, so the time the position was
                         // true is not shifted by however long main takes to get to it.
                         val at = System.currentTimeMillis()
                         // Media thread: the pipeline and the scene are owned on main.
                         main.post {
                             if (running === session) {
-                                session.nowPlaying = NowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at)
-                                session.pipeline?.nowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at)
+                                session.nowPlaying = NowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at, album)
+                                session.pipeline?.nowPlaying(access, state, source, title, artist, art, positionMs, durationMs, at, album)
                             }
                         }
                     }
@@ -463,7 +464,11 @@ class ProjectionService : Service() {
                 val projected = fields["projected"] == "true"
                 SessionController.note("video focus projected=$projected mode=${fields["mode"]}")
                 session.focused = projected
-                session.pipeline?.setFocused(projected)
+                session.pipeline?.let {
+                    it.setFocused(projected)
+                    // A held keypad key was let go with the screen, and no touch will come to say so.
+                    dispatchCallActions(it)
+                }
                 if (!projected) VoiceAssistant.focusLost()
             }
             NativeBridge.EVENT_TOUCH -> {
@@ -562,22 +567,7 @@ class ProjectionService : Service() {
                 // the panel's rows, pins and buttons answer it. VoiceAssistant notes kinds only.
                 if (pipeline.takeVoicePress()) VoiceAssistant.press()
                 pipeline.takeVoicePanelAction()?.let(VoiceAssistant::panelAction)
-                // P7.9: the call card and the keypad, in the order they were pressed (a
-                // keypad tap is a tone start, then its stop). Every control goes through
-                // CallControl from here, on main, never from the render thread; a key's
-                // note is null, so no digit reaches the event log.
-                for (callAction in pipeline.takeCallActions()) {
-                    callAction.note?.let { SessionController.note(it) }
-                    when (callAction.kind) {
-                        CallActionKind.ANSWER -> CallControl.answer()
-                        CallActionKind.DECLINE -> CallControl.decline()
-                        CallActionKind.HANG_UP -> CallControl.hangUp()
-                        CallActionKind.MUTE -> CallControl.setMuted(true)
-                        CallActionKind.UNMUTE -> CallControl.setMuted(false)
-                        CallActionKind.KEY_DOWN -> CallControl.dtmfDown(callAction.key)
-                        CallActionKind.KEY_UP -> CallControl.dtmfUp()
-                    }
-                }
+                dispatchCallActions(pipeline)
                 // P7.5: a Resume row. The answer comes back on aap-players and is posted,
                 // like everything else the pipeline hears, to main; which app it was is
                 // never noted (Player's KDoc).
@@ -665,6 +655,26 @@ class ProjectionService : Service() {
         }
     }
 
+    /**
+     * P7.9: the call card and the keypad, in the order they were pressed (a keypad tap is a
+     * tone start, then its stop). Every control goes through CallControl from here, on main,
+     * never from the render thread; a key's note is null, so no digit reaches the event log.
+     */
+    private fun dispatchCallActions(pipeline: ProjectionPipeline) {
+        for (callAction in pipeline.takeCallActions()) {
+            callAction.note?.let { SessionController.note(it) }
+            when (callAction.kind) {
+                CallActionKind.ANSWER -> CallControl.answer()
+                CallActionKind.DECLINE -> CallControl.decline()
+                CallActionKind.HANG_UP -> CallControl.hangUp()
+                CallActionKind.MUTE -> CallControl.setMuted(true)
+                CallActionKind.UNMUTE -> CallControl.setMuted(false)
+                CallActionKind.KEY_DOWN -> CallControl.dtmfDown(callAction.key)
+                CallActionKind.KEY_UP -> CallControl.dtmfUp()
+            }
+        }
+    }
+
     private fun startProjection(session: Running, fields: Map<String, String>) {
         if (session.pipeline != null) return
         val params = VideoStartParams.parse(fields)
@@ -709,6 +719,8 @@ class ProjectionService : Service() {
                 adaptiveZoom = saved.adaptiveZoom,
                 speedLimit = saved.speedLimit,
                 voiceInput = dashboardScene && VoiceInputPrefs.enabled(this),
+                panes = saved.panes,
+                pressGuardMillis = PaneRules.PRESS_GUARD_MS,
             ),
             dashboardSaves(),
             java.time.ZoneId.systemDefault(),
@@ -789,7 +801,7 @@ class ProjectionService : Service() {
         Guide.attach(session.handle)
         // Whatever was last published, so the first projected frame already shows it.
         session.nowPlaying?.let {
-            pipeline.nowPlaying(it.access, it.state, it.source, it.title, it.artist, it.art, it.positionMs, it.durationMs, it.atMillis)
+            pipeline.nowPlaying(it.access, it.state, it.source, it.title, it.artist, it.art, it.positionMs, it.durationMs, it.atMillis, it.album)
         }
         // The same for anything the sensor channel already reported: it opens before
         // the video start indication, so these normally arrive before this pipeline

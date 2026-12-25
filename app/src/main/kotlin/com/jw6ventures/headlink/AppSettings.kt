@@ -104,6 +104,8 @@ data class SavedSettings(
     val routeCapture: Boolean = false,
     /** Settings → Dashboard: Show speed limit and Over-limit margin (docs/dashboard.md, "Map pane"). */
     val speedLimit: SpeedLimitSettings = SpeedLimitSettings(),
+    /** Settings → Dashboard panes, and Map share: the tiles, the map's share and what moves by itself (docs/dashboard.md, "Panes"). */
+    val panes: PaneSettings = PaneSettings(),
 ) {
     /**
      * This value with every stored choice a list no longer offers put back to its
@@ -261,6 +263,13 @@ data class SavedSettings(
             ROUTE_CAPTURE to s.routeCapture,
             SPEED_LIMIT_SHOWN to s.speedLimit.shown,
             OVER_LIMIT_MARGIN to s.speedLimit.margin.key,
+            TILE_LEFT to s.panes.left.key,
+            TILE_RIGHT to s.panes.right.key,
+            MAP_SHARE to s.panes.mapShare.key,
+            PANES_SHRINK_IDLE_MEDIA to s.panes.shrinkIdleMedia,
+            PANES_HIDE_EMPTY_TILES to s.panes.hideEmptyTiles,
+            PANES_GROW_MAP_ON_ROUTE to s.panes.growMapOnRoute,
+            PANES_CALL_POPUP to s.panes.callPopup,
         )
     }
 
@@ -363,6 +372,15 @@ data class SavedSettings(
                     shown = flag(SPEED_LIMIT_SHOWN, d.speedLimit.shown),
                     margin = SpeedLimitMargin.of(stored[OVER_LIMIT_MARGIN] as? String),
                 ),
+                panes = PaneSettings(
+                    left = TileContent.of(stored[TILE_LEFT] as? String, d.panes.left),
+                    right = TileContent.of(stored[TILE_RIGHT] as? String, d.panes.right),
+                    mapShare = MapShare.of(stored[MAP_SHARE] as? String),
+                    shrinkIdleMedia = flag(PANES_SHRINK_IDLE_MEDIA, d.panes.shrinkIdleMedia),
+                    hideEmptyTiles = flag(PANES_HIDE_EMPTY_TILES, d.panes.hideEmptyTiles),
+                    growMapOnRoute = flag(PANES_GROW_MAP_ON_ROUTE, d.panes.growMapOnRoute),
+                    callPopup = flag(PANES_CALL_POPUP, d.panes.callPopup),
+                ),
             ).repaired()
         }
 
@@ -398,6 +416,13 @@ data class SavedSettings(
         private const val DAY_NIGHT = "day_night"
         private const val SPEED_LIMIT_SHOWN = "speed_limit_shown"
         private const val OVER_LIMIT_MARGIN = "over_limit_margin"
+        private const val TILE_LEFT = "tile_left"
+        private const val TILE_RIGHT = "tile_right"
+        private const val MAP_SHARE = "map_share"
+        private const val PANES_SHRINK_IDLE_MEDIA = "panes_shrink_idle_media"
+        private const val PANES_HIDE_EMPTY_TILES = "panes_hide_empty_tiles"
+        private const val PANES_GROW_MAP_ON_ROUTE = "panes_grow_map_on_route"
+        private const val PANES_CALL_POPUP = "panes_call_popup"
         private const val NOTIFICATIONS_ON_DASHBOARD = "notifications_on_dashboard"
         private const val NOTIFICATION_EXCLUSIONS = "notification_exclusions"
         private const val NOTIFICATIONS_PAUSED = "notifications_paused"

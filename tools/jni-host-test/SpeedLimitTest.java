@@ -270,7 +270,7 @@ public final class SpeedLimitTest {
         DashboardChoices d = new DashboardChoices();
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
-            d.getAdaptiveZoom(), d.getVoiceInput(), settings);
+            d.getAdaptiveZoom(), d.getVoiceInput(), settings, d.getPanes(), d.getPressGuardMillis());
         return new Dashboard(layout, "t", ZoneId.of("UTC"), unit, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
     }

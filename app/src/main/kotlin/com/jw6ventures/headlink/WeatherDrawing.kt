@@ -23,6 +23,9 @@ object WeatherDrawing {
     private const val ROW_SHARE = 0.3f
     private const val ROW_SHARE_RAIN = 0.36f
 
+    /** Lines of [DashboardLayout.tileLineHeight] a view needs before it has room for its hours. */
+    private const val HOURS_LINES = 3.6f
+
     /** Sun colours: a darker amber on the day tiles, where a bright yellow washes out. */
     private const val SUN_DAY = 0xFFD98200.toInt()
     private const val SUN_NIGHT = 0xFFFFC94D.toInt()
@@ -87,7 +90,10 @@ object WeatherDrawing {
             centredLines(canvas, paint, box, status, layout.emptyFavoritesTextSize, palette.dim)
             return
         }
-        val h = box.height.toFloat()
+        // A tile too short for the hours in type anyone could read leaves them out, and what
+        // is left is sized as in a taller one.
+        val hours = if (box.height >= layout.tileLineHeight * HOURS_LINES) view.hours else emptyList()
+        val h = if (hours.isEmpty() && view.hours.isNotEmpty()) box.height * 1.6f else box.height.toFloat()
         val w = box.width.toFloat()
         val x = box.x.toFloat()
         val main = if (view.dim) palette.dim else palette.text
@@ -101,8 +107,13 @@ object WeatherDrawing {
 
         // The hours: a fixed share of the height, just above the place line.
         val rowBottom = placeTop - h * 0.02f
-        val rowTop = rowBottom - h * (if (view.hours.any { it.rain != null }) ROW_SHARE_RAIN else ROW_SHARE)
-        if (view.hours.isNotEmpty()) drawHours(canvas, paint, view, x, w, rowTop, rowBottom, ground, main, palette)
+        val hoursShare = when {
+            hours.isEmpty() && view.hours.isNotEmpty() -> 0f
+            hours.any { it.rain != null } -> ROW_SHARE_RAIN
+            else -> ROW_SHARE
+        }
+        val rowTop = rowBottom - h * hoursShare
+        if (hours.isNotEmpty()) drawHours(canvas, paint, view, x, w, rowTop, rowBottom, ground, main, palette)
 
         // The strip along the top.
         var y = box.y.toFloat()
