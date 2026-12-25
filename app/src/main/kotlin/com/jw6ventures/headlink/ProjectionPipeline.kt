@@ -417,6 +417,9 @@ class ProjectionPipeline(
      * that is about to be torn down.
      */
     fun setFocused(projected: Boolean) {
+        val changed = synchronized(focusLock) { wantFocus != projected }
+        // Outside the lock, which the dashboard's own must never be taken under.
+        if (changed) dashboard?.cancelTouch()
         synchronized(focusLock) {
             wantFocus = projected
             val handler = handler

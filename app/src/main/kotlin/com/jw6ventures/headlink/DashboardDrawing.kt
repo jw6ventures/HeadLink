@@ -1513,12 +1513,14 @@ object DashboardDrawing {
             if (!layout.homeAssistantInHeader) drawHomeAssistant(canvas, paint, layout.homeAssistantBubble, it, palette, header = false)
         }
         // So is the map's own expand button: a map that fails while expanded can still be put back.
-        val expand = layout.mapExpand
-        drawBubble(canvas, paint, expand, snapshot.pressedExpand == Pane.MAP, palette)
-        drawExpandMark(
-            canvas, paint, expand.centerX.toFloat(), expand.centerY.toFloat(), expand.width * 0.42f,
-            layout.arrangement.expanded == Pane.MAP, palette.text,
-        )
+        if (!layout.arrangement.popup) {
+            val expand = layout.mapExpand
+            drawBubble(canvas, paint, expand, snapshot.pressedExpand == Pane.MAP, palette)
+            drawExpandMark(
+                canvas, paint, expand.centerX.toFloat(), expand.centerY.toFloat(), expand.width * 0.42f,
+                layout.arrangement.expanded == Pane.MAP, palette.text,
+            )
+        }
         // The voice assistant's mic bubble, outside the `ok` branch for the same reason.
         snapshot.voiceButton?.let { drawVoiceBubble(canvas, paint, layout.voiceBubble, it, palette) }
         // The speed limit, outside the `ok` branch as well: it comes from the route.

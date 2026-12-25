@@ -1954,6 +1954,9 @@ class Dashboard @JvmOverloads constructor(
     private var pressedExpand: Pane? = null
     private var callMinimised = false
 
+    /** Calls the driver has been shown, counting one that starts during another, which [calls] does not. */
+    private var callsShown = 0L
+
     /** Whether the finger on the glass came down on the call pop-up, which then owns it. */
     private var callGesture = false
     private var pressedCallCard = false
@@ -2862,10 +2865,11 @@ class Dashboard @JvmOverloads constructor(
     fun call(state: CallState) {
         val was = call
         call = state
-        // Minimised for the rest of that call; a call that starts, or rings during another, is a new one.
-        if (was.phase == CallPhase.NONE || (state.phase == CallPhase.RINGING && was.phase != CallPhase.RINGING)) {
+        // Minimised, or set aside under an expanded pane, for the rest of that call only.
+        if (startsAnotherCall(was.phase, state.phase)) {
+            callsShown++
             callMinimised = false
-            if (panes.callPopup && state.phase != CallPhase.NONE) callPopups++
+            if (panes.callPopup) callPopups++
         }
         if (was.phase == CallPhase.NONE && state.phase != CallPhase.NONE) {
             calls++
@@ -2893,6 +2897,13 @@ class Dashboard @JvmOverloads constructor(
         }
         if (state.phase == CallPhase.NONE || state.phase == CallPhase.ENDED) keypadEcho.setLength(0)
         if (pressedCallAction != DashboardLayout.MINIMISE && pressedCallAction !in FlexRules.actions(state)) pressedCallAction = null
+    }
+
+    /** Whether a call going from [was] to [now] is a new one: the first, or one that rings or is dialled during another. */
+    private fun startsAnotherCall(was: CallPhase, now: CallPhase): Boolean = when (now) {
+        CallPhase.NONE -> false
+        CallPhase.RINGING, CallPhase.DIALING -> was != now
+        else -> was == CallPhase.NONE
     }
 
     /**
@@ -3039,6 +3050,21 @@ class Dashboard @JvmOverloads constructor(
     @JvmOverloads
     fun touch(action: String, pointers: List<TouchPoint>, nowMillis: Long = System.currentTimeMillis()): String? {
         touches++
+        return gesture(action, pointers, nowMillis)
+    }
+
+    /**
+     * Ends the gesture in flight, if there is one, and nothing it had pressed acts. For when the
+     * head unit takes the screen or gives it back: the lift may then never come, and the panes
+     * would wait for it with a call ringing.
+     */
+    @Synchronized
+    @JvmOverloads
+    fun cancelTouch(nowMillis: Long = System.currentTimeMillis()) {
+        if (touching) gesture("cancel", listOf(TouchPoint(0, 0, 0)), nowMillis)
+    }
+
+    private fun gesture(action: String, pointers: List<TouchPoint>, nowMillis: Long): String? {
         lastNowMillis = nowMillis
         val first = pointers.firstOrNull()
         if (action == "down") {
@@ -3469,6 +3495,7 @@ class Dashboard @JvmOverloads constructor(
             shown.keypad -> regions += PressGuard.Region("keypad", layout.keypad)
             shown.callPopup -> regions += PressGuard.Region("call", layout.callPopup.box, FlexRules.actions(call).joinToString())
             else -> {
+                regions += PressGuard.Region("map-expand", layout.mapExpand)
                 regions += PressGuard.Region("media", layout.media, "${shown.media}${mediaIdle()}")
                 shown.tiles.forEachIndexed { index, view ->
                     val key = when (view?.card) {
@@ -3492,16 +3519,14 @@ class Dashboard @JvmOverloads constructor(
         // With the pop-up on, a call is on it until minimised, and one that has ended closes with it.
         val onTile = if (panes.callPopup && !callMinimised) CallState.NONE else call
         return FlexRules.source(
-            onTile, notificationsPaused, notifications.size, weatherOn && weatherOpen && !weatherTile(),
+            onTile, notificationsPaused, notifications.size, weatherOn && weatherOpen,
             shownAlert(nowMillis) != null, poiCard != null, notificationCard.isOpen,
         )
     }
 
-    private fun weatherTile(): Boolean = panes.left == TileContent.WEATHER || panes.right == TileContent.WEATHER
-
     /** Which card [wantedCard] is, so that a new one is told from the one the driver expanded a pane over. */
     private fun cardKey(nowMillis: Long): String? = when (wantedCard(nowMillis)) {
-        TileView.CALL_CARD -> "call $calls"
+        TileView.CALL_CARD -> "call $callsShown"
         TileView.POI_CARD -> "poi $poiCardsShown"
         TileView.WEATHER_CARD -> "weather $weatherOpens"
         TileView.ALERT_CARD -> "alert ${shownAlert(nowMillis)?.id}"
@@ -3525,8 +3550,9 @@ class Dashboard @JvmOverloads constructor(
 
     /** The expand button at a point, by the pane it is on, or null. */
     private fun hitExpand(px: Int, py: Int): Pane? {
-        if (layout.mapExpand.contains(px, py)) return Pane.MAP
+        // A pop-up shows the normal layout, so expanding anything would do nothing until it closed.
         if (layout.arrangement.popup) return null
+        if (layout.mapExpand.contains(px, py)) return Pane.MAP
         return when {
             layout.mediaExpand(mediaIdle())?.contains(px, py) == true -> Pane.MEDIA
             layout.tripExpand(layout.arrangement.shows(TileView.TRIP))?.contains(px, py) == true -> Pane.TRIP
@@ -3711,7 +3737,9 @@ class Dashboard @JvmOverloads constructor(
             } else if (weatherOpen) {
                 weatherOpen = false
                 weatherClosesTap++
-            } else {
+            } else if (!layout.arrangement.shows(TileView.WEATHER) || layout.arrangement.popup) {
+                // A Weather tile on the screen already shows it. One that is chosen but covered, by
+                // the trip panel, a card, a pop-up or an expanded pane, does not.
                 weatherOpen = true
                 weatherOpenedAt = nowMillis
                 weatherOpens++

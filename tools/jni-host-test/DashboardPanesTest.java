@@ -66,6 +66,7 @@ public final class DashboardPanesTest {
         aNotificationsCardStaysInItsListsTile();
         aNotificationsCardGivesWay();
         aWeatherTileIsPermanent();
+        aCoveredWeatherTileOpensAsACard();
         idleMediaShrinksAfterAWhile();
         anEmptyTileGivesItsPlace();
         aRouteGivesTheMapAStep();
@@ -77,9 +78,12 @@ public final class DashboardPanesTest {
         eachPaneExpandsAndGoesBack();
         aNewCardShowsOverAnExpandedPane();
         aCallShowsOverAnExpandedPane();
+        aSecondCallIsShownOverAnExpandedPane();
+        nothingExpandsUnderAPopUp();
         theExpandedPlayersResume();
         nothingMovesUnderAFinger();
         aLostLiftIsOverByTheNextPress();
+        aLostLiftIsOverWhenTheScreenIsTaken();
         whatHasJustMovedTakesNoPress();
         theGuardTimesEachPartItself();
         aRelayoutKeepsThePanes();
@@ -264,6 +268,32 @@ public final class DashboardPanesTest {
         tap(d, item, NOON + SEEN);
         check(at(d, NOON + SEEN).shows(TileView.WEATHER_CARD), "a card without one");
         check(!at(d, NOON + SEEN + 30_000).shows(TileView.WEATHER_CARD), "which closes after 30 s");
+    }
+
+    private static void aCoveredWeatherTileOpensAsACard() {
+        // The trip panel has the Weather tile's place.
+        Dashboard d = car(settings(TileContent.WEATHER, TileContent.NOTIFICATIONS, MapShare.HALF));
+        d.upcomingTurn(turn());
+        Box item = d.getLayout().getHeaderWeather();
+        check(at(d, NOON).getTiles().equals(List.of(TileView.TRIP, TileView.NOTIFICATIONS)), "a route covers the weather");
+        tap(d, item, NOON + SEEN);
+        check(at(d, NOON + SEEN).getTiles().equals(List.of(TileView.TRIP, TileView.WEATHER_CARD)), "so the header opens it as a card");
+        check(at(d, NOON + 20_000).shows(TileView.WEATHER_CARD), "which stays");
+        check(at(d, NOON + SEEN + 30_000).getTiles().equals(List.of(TileView.TRIP, TileView.NOTIFICATIONS)), "for its 30 s");
+        tap(d, item, NOON + 40_000);
+        at(d, NOON + 40_000);
+        d.upcomingTurn(null);
+        check(at(d, NOON + 41_000).getTiles().equals(List.of(TileView.WEATHER_CARD, TileView.NOTIFICATIONS)), "and never beside its own tile");
+
+        // An expanded map covers it too.
+        d = car(settings(TileContent.WEATHER, TileContent.NOTIFICATIONS, MapShare.HALF));
+        at(d, NOON);
+        tap(d, d.getLayout().getMapExpand(), NOON + SEEN);
+        check(at(d, NOON + SEEN).getExpanded() == Pane.MAP, "the map is expanded");
+        tap(d, item, NOON + 2 * SEEN);
+        Arrangement a = at(d, NOON + 2 * SEEN);
+        check(a.getExpanded() == null && a.getTiles().equals(List.of(TileView.WEATHER_CARD, TileView.NOTIFICATIONS)), "the weather shows");
+        check(at(d, NOON + 2 * SEEN + 30_000).getExpanded() == Pane.MAP, "and the map is back after 30 s");
     }
 
     // --- by themselves ----------------------------------------------------
@@ -532,6 +562,54 @@ public final class DashboardPanesTest {
         }
     }
 
+    private static void aSecondCallIsShownOverAnExpandedPane() {
+        PaneSettings noPopup = new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.HALF, true, true, true, false);
+        for (Pane pane : Pane.values()) {
+            for (CallState second : List.of(ringing(), new CallState(CallPhase.DIALING, CALLER, -1, false, CallSource.TELECOM))) {
+                Dashboard d = car(noPopup);
+                d.call(active(CallSource.TELECOM));
+                at(d, NOON);
+                DashboardLayout l = d.getLayout();
+                Box button = switch (pane) {
+                    case MAP -> l.getMapExpand();
+                    case MEDIA -> l.mediaExpand(false);
+                    case TRIP -> l.tripExpand(false);
+                };
+                tap(d, button, NOON + SEEN);
+                check(at(d, NOON + SEEN).getExpanded() == pane, pane + " expands over a call");
+                d.call(second);
+                Arrangement a = at(d, NOON + 2 * SEEN);
+                check(a.getExpanded() == null && a.shows(TileView.CALL_CARD), "another call shows its card over " + pane);
+                d.call(active(CallSource.TELECOM));
+                check(at(d, NOON + 3 * SEEN).shows(TileView.CALL_CARD), "and keeps it once connected");
+            }
+        }
+    }
+
+    private static void nothingExpandsUnderAPopUp() {
+        for (String popup : List.of("call", "keypad", "voice")) {
+            for (boolean expanded : new boolean[] {false, true}) {
+                Dashboard d = car(new PaneSettings());
+                at(d, NOON);
+                if (expanded) tap(d, d.getLayout().getMapExpand(), NOON + SEEN);
+                Arrangement before = at(d, NOON + SEEN);
+                if (popup.equals("voice")) {
+                    d.voicePanel(new VoicePanelContent("Voice", "Listening…"));
+                } else {
+                    d.call(active(CallSource.TELECOM));
+                    at(d, NOON + 2 * SEEN);
+                    if (popup.equals("keypad")) tap(d, d.getLayout().getCallPopup().button(1, 3), NOON + 3 * SEEN);
+                }
+                check(at(d, NOON + 4 * SEEN).getPopup(), popup + " is open");
+                tap(d, d.getLayout().getMapExpand(), NOON + 5 * SEEN);
+                check(at(d, NOON + 5 * SEEN).getPopup(), popup + " stays open");
+                d.voicePanel(null);
+                d.call(CallState.Companion.getNONE());
+                check(at(d, NOON + 6 * SEEN).equals(before), popup + ": the press under it changed nothing, expanded=" + expanded);
+            }
+        }
+    }
+
     private static void theExpandedPlayersResume() {
         Dashboard d = car(new PaneSettings());
         at(d, NOON);
@@ -615,6 +693,41 @@ public final class DashboardPanesTest {
         check(!at(d, NOON + 2 * SEEN).getCallPopup(), "the finger still holds the panes");
         d.touch("down", map.getCenterX(), map.getCenterY(), NOON + 3 * SEEN);
         check(d.getLayout().getArrangement().getCallPopup(), "a new first finger ends the gesture whose lift was lost");
+    }
+
+    /** The video focus goes and comes back with no lift, and nobody touches the screen again. */
+    private static void aLostLiftIsOverWhenTheScreenIsTaken() {
+        Dashboard d = car(new PaneSettings());
+        at(d, NOON);
+        Box map = d.getLayout().getMap();
+        d.touch("down", map.getCenterX(), map.getCenterY(), NOON + SEEN);
+        d.cancelTouch(NOON + 2 * SEEN);
+        d.call(ringing());
+        check(at(d, NOON + 3 * SEEN).getCallPopup(), "a call shows without a touch");
+
+        // A finger lost on one of the pop-up's own buttons: it does not act, and holds nothing.
+        Box answer = d.getLayout().getCallPopup().button(0, 2);
+        d.touch("down", answer.getCenterX(), answer.getCenterY(), NOON + 4 * SEEN);
+        d.cancelTouch(NOON + 5 * SEEN);
+        check(d.takeCallActions().isEmpty(), "a cancelled Answer answers nothing");
+        tap(d, answer, NOON + 6 * SEEN);
+        check(d.takeCallActions().size() == 1, "and the next press works");
+
+        // One lost on a key stops its tone.
+        d.call(active(CallSource.TELECOM));
+        at(d, NOON + 7 * SEEN);
+        tap(d, d.getLayout().getCallPopup().button(1, 3), NOON + 8 * SEEN);
+        at(d, NOON + 8 * SEEN);
+        Box key = d.getLayout().keypadKey(4);
+        d.touch("down", key.getCenterX(), key.getCenterY(), NOON + 9 * SEEN);
+        d.cancelTouch(NOON + 10 * SEEN);
+        List<CallAction> tones = d.takeCallActions();
+        check(tones.size() == 2 && tones.get(1).getKind() == CallActionKind.KEY_UP, "a held tone stops");
+
+        // With no finger down there is nothing to cancel.
+        Arrangement before = at(d, NOON + 11 * SEEN);
+        d.cancelTouch(NOON + 12 * SEEN);
+        check(at(d, NOON + 12 * SEEN).equals(before) && d.takeCallActions().isEmpty(), "and without a finger nothing happens");
     }
 
     private static void whatHasJustMovedTakesNoPress() {

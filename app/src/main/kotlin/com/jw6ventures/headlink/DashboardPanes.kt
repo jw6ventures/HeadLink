@@ -218,12 +218,14 @@ object PaneRules {
 
     /**
      * [card] over a free tile if there is one, else the right one, but never over the trip
-     * panel. A notification's card takes its list's tile, and with no list there is none.
+     * panel. A notification's card takes its list's tile, and with no list there is none. The
+     * weather view takes the Weather tile where there is one, so the weather is never there twice.
      */
     private fun withCard(tiles: List<TileView?>, card: TileView?): List<TileView?> {
         if (card == null) return tiles
         val index = when {
             card == TileView.NOTIFICATION_CARD -> tiles.indexOf(TileView.NOTIFICATIONS)
+            card == TileView.WEATHER_CARD && TileView.WEATHER in tiles -> tiles.indexOf(TileView.WEATHER)
             tiles[1] == null -> 1
             tiles[0] == null -> 0
             tiles[1] == TileView.TRIP -> 0

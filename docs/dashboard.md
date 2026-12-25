@@ -242,14 +242,19 @@ puts the pane back.
 - **One at a time**, and it stays until it is put back. It is not saved: a session starts in
   the normal view.
 - **A card or a call that arrives** is shown in the normal view, and the expanded pane is back
-  when it has been dealt with. Expanding a pane while a card is up puts it over the card.
+  when it has been dealt with. Expanding a pane while a card is up puts it over the card; a
+  second call is a new card.
+- **While the call pop-up, the keypad or the voice panel is open** nothing expands, and the
+  map's bubble for it is not drawn.
 - **Notifications and Weather do not expand**, and neither does the list of players while the
   media pane is idle at its usual size: its rows are targets from edge to edge.
 
 ### Nothing moves under a finger
 
 - **While a finger is on the glass** the layout does not change, whatever arrives. It changes
-  on the next frame after the last finger lifts.
+  on the next frame after the last finger lifts. When the head unit takes the screen or gives
+  it back, a gesture in flight is cancelled (`Dashboard.cancelTouch`), because its lift may
+  never come.
 - **For 300 ms after a target appears or moves** (`PressGuard`) it takes no press, so a press
   aimed at what was there before does nothing. All of that gesture is dropped, so it does not
   pan the map either. Each part of the screen is timed by itself: what did not move is pressed
@@ -540,8 +545,9 @@ something to say wins, and the label follows what is shown:
   after them.
 - **Auto-close.** An untouched POI card closes after 60 s, an untouched weather view after
   30 s, and a notification's card 30 s after its notification has been read. A tile given to
-  Weather is not a card: it shows the same view for good, and tapping the header's item then
-  opens no second one.
+  Weather is not a card: it shows the same view for good, and while it is on the screen tapping
+  the header's item opens no second one. While something covers that tile, the item opens the
+  card as usual.
 - **The trip panel never displaces the flex tile.** During a route, one tile is the trip
   and the other is whatever is happening.
 
