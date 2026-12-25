@@ -1,0 +1,1 @@
+Notifications: tapping one on the dashboard opens its card with Back and Dismiss, and Reply when voice reply is available. Dismiss hides it on the dashboard only; a new alert brings it back. Dawarich drive upload and a US-style speed-limit sign are also included. Not yet tried in a car.
