@@ -633,8 +633,9 @@ class ProjectionService : Service() {
                 // supports when a dashboard is keeping that evidence.
                 reading.position()?.let { (lat, lon) ->
                     session.lastPosition = lat to lon
-                    session.speedLimits?.onFix(lat, lon)
-                    Guide.onFix(this, lat, lon, "vehicle", session.pipeline?.guidanceSpeed() ?: reading.speed())
+                    val speed = session.pipeline?.guidanceSpeed() ?: reading.speed()
+                    session.speedLimits?.onFix(lat, lon, speed)
+                    Guide.onFix(this, lat, lon, "vehicle", speed)
                 }
             }
             NativeBridge.EVENT_RESTRICTION -> {
@@ -832,8 +833,9 @@ class ProjectionService : Service() {
                     val lon = snapshot.longitude
                     if (lat != null && lon != null) {
                         session.lastPosition = lat to lon
-                        session.speedLimits?.onFix(lat, lon)
-                        Guide.onFix(this, lat, lon, "phone", session.pipeline?.guidanceSpeed() ?: snapshot.speedMetresPerSecond)
+                        val speed = session.pipeline?.guidanceSpeed() ?: snapshot.speedMetresPerSecond
+                        session.speedLimits?.onFix(lat, lon, speed)
+                        Guide.onFix(this, lat, lon, "phone", speed)
                     }
                 }
             }

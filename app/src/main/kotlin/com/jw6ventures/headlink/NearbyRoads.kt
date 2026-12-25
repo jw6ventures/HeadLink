@@ -65,7 +65,7 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
     val tilesKept: Int get() = tiles.size
 
     /**
-     * The roads within [SNAP_M] of ([lat], [lon]) that a car may drive within [HEADING_DEG]
+     * The roads within [REACH_M] of ([lat], [lon]) that a car may drive within [HEADING_DEG]
      * of [heading], each at the nearest of its stretches that qualify. Service roads are left
      * out (James, 25 December 2026), and so is a ferry, which the car profile takes but is no
      * road. Throws when a map will not read; the next call starts clean.
@@ -75,7 +75,7 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
         val x = MapUtils.get31TileNumberX(lon)
         val y = MapUtils.get31TileNumberY(lat)
         readBlock(x shr TILE_SHIFT, y shr TILE_SHIFT)
-        val reach = ceil(SNAP_M / (EQUATOR_M * cos(Math.toRadians(lat)) / TILES_31)).toInt() + 1
+        val reach = ceil(REACH_M / (EQUATOR_M * cos(Math.toRadians(lat)) / TILES_31)).toInt() + 1
         // A road that crosses several tiles is found once in each, always the same: nothing
         // here counts roads, and an id would not tell, a way cut where two maps meet having one.
         return tiles.values.asSequence().flatten()
@@ -100,7 +100,7 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
             val bLat = MapUtils.get31LatitudeY(road.data.getPoint31YTile(i + 1))
             val bLon = MapUtils.get31LongitudeX(road.data.getPoint31XTile(i + 1))
             val off = MapUtils.getOrthogonalDistance(lat, lon, aLat, aLon, bLat, bLon)
-            if (off > SNAP_M || off >= nearest) continue
+            if (off > REACH_M || off >= nearest) continue
             val turned = turn(RouteFollower.bearing(aLat, aLon, bLat, bLon), heading)
             if (road.oneway >= 0 && turned <= HEADING_DEG) {
                 nearest = off
@@ -110,7 +110,7 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
                 forward = false
             }
         }
-        return if (nearest <= SNAP_M) NearRoad(nearest, OsmAndSpeedLimit.of(road.data, forward)) else null
+        return if (nearest <= REACH_M) NearRoad(nearest, OsmAndSpeedLimit.of(road.data, forward)) else null
     }
 
     /** Makes [tiles] the block round tile ([x], [y]), reading only what it lacks. */
@@ -166,6 +166,9 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
     companion object {
         /** How far from a road the vehicle may be and still be on it, metres. */
         const val SNAP_M = 30.0
+
+        /** How far roads are looked for: far enough that one clearly farther than a road at [SNAP_M] is known to be. */
+        const val REACH_M = SNAP_M + SureLimit.CLEARLY_FARTHER_M
 
         /** The most a road may differ from the way the vehicle travels, degrees. */
         const val HEADING_DEG = 45.0

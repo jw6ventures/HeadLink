@@ -632,15 +632,17 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   by the profile's own one-way rules.
 - **Being sure** (`SureLimit`). The nearest road's limit is taken only when every nearby road
   with a different limit, "none" counting as one, is at least 10 m farther; a limit already
-  sure is kept down to 5 m. Otherwise nothing is shown. Roads that share a limit never need
+  sure is kept down to 5 m. Roads are compared out to 40 m, so one just past the 30 m still
+  counts against the nearest. Otherwise nothing is shown. Roads that share a limit never need
   telling apart.
 - **Changing road.** The old limit goes at the first fix that is not sure of it. The new one
   shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
   two in a row, agree on it.
-- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 2 m/s or
-  more, and kept while it stands still. Shorter or slower, a parked vehicle's wandering fixes
-  put it on the crossing street; longer, a turn is noticed too late. After a turn driven
-  slower than about 13 mph the new limit can take longer than 2 s.
+- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m, and kept while the
+  vehicle's speed, the one spoken prompts are timed by, is under 2 m/s: a standing vehicle's
+  fixes wander far enough to put it on the crossing street. It is measured afresh from where
+  the vehicle drives off. Over a longer distance a turn is noticed too late; after one driven
+  at about 13 mph or slower the new limit can take a little longer than 2 s.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too. So a car that sends no new position
@@ -656,36 +658,46 @@ them, lookups, how many showed a limit, were unsure, found no road or failed, ti
 times with and without reading tiles. Never a place, a road or a limit.
 
 **Measured** with `tools/jni-host-test/SpeedLimitReplay.java` (its header says how to run it),
-which drives routes between random places and scores the lookup by the route's own limits. 20
-routes each on the Austin and Dallas maps, 1,075 km, one fix a second with 3 m of wandering
-GPS noise, on a desktop:
+which drives routes between random places and scores the lookup by the route's own limits. 40
+routes each on the Austin and Dallas maps, 2,110 km, with 3 m of wandering GPS noise and a 30 s
+stop before every other turn, on a desktop. The truck sends a position every 200 ms (208 in
+40.8 s, `tools/lab-receiver/receiver.cpp`); a phone about once a second:
 
-| | Austin | Dallas |
-| --- | --- | --- |
-| Fixes, all looked up | 26,317 | 26,888 |
-| Driven on a road with a limit in the map | 66.6% | 82.0% |
-| Of those, the right limit shown | 81.0% | 80.3% |
-| A wrong limit shown, more than 3 s after a change | 0.00% | 0.00% |
-| A limit shown where the road has none | 0.03% | 0.04% |
-| Unsure which road | 13.3% | 14.4% |
-| No road found | 2.5% | 2.4% |
-| A new limit shown within 2 s of the road changing | 67.7% | 68.9% |
-| Tiles read | 3,647 | 4,395 |
-| Mean time reading no tile | 0.14 ms | 0.10 ms |
-| Mean time reading tiles | 4.8 ms | 4.9 ms |
+| | Austin, 200 ms | Dallas, 200 ms | Austin, 1 s | Dallas, 1 s |
+| --- | --- | --- | --- | --- |
+| Fixes, all looked up | 287,781 | 288,701 | 57,045 | 57,299 |
+| Driving on a road with a limit in the map | 66.4% | 76.3% | 66.4% | 76.4% |
+| Of those, the right limit shown | 75.5% | 78.0% | 75.3% | 78.6% |
+| A wrong limit shown, more than 3 s after a change | 0.00% | 0.01% | 0.00% | 0.00% |
+| A limit shown where the road has none | 0.03% | 0.04% | 0.02% | 0.04% |
+| A new limit shown within 2 s of the road changing | 56.0% | 62.0% | 64.0% | 67.3% |
+| Stopped: a wrong limit shown | 0.00% | 0.00% | 0.00% | 0.00% |
+| Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.57% | 0.67% |
+| Unsure which road, stopped or not | 15.1% | 14.2% | 15.3% | 14.1% |
+| Tiles read | 7,749 | 8,650 | 7,574 | 8,428 |
+| Mean time reading no tile | 0.13 ms | 0.10 ms | 0.15 ms | 0.11 ms |
+| Mean time reading tiles | 6.1 ms | 5.6 ms | 6.6 ms | 5.9 ms |
 
-The slowest, 0.14 and 0.18 s, are far above the mean. With no noise the right limit is shown
-on 83% and 85%, and 73% and 75% of changes show within 2 s; with 5 m of noise 79% and 75%,
-and a wrong one on 0.04% and 0.07%. Requiring only 6 m instead of 10 m (3 m once sure) showed
-the right limit on 89% and 87%, but a wrong one on 0.09% in Austin, so 10 m stands: a missing
-limit is safer than a wrong one. A 15 m margin gave 74% and 67%. The changes that take longer
-than 2 s are mostly where the old road or another runs on beside the new one.
+The slowest lookup took 1.1 s, reading tiles with eight replays running at once. With 5 m of
+noise the right limit is shown on 73% to 74%, and a wrong one on 0.06% to 0.15%, never while
+stopped.
+
+The 10 m was chosen on 20 routes in each city at one fix a second, without stops, where it
+showed the right limit on 81% and 80%. Requiring only 6 m (3 m once sure) showed it on 89% and
+87%, but a wrong one on 0.09% in Austin, so 10 m stands: a missing limit is safer than a wrong
+one. A 15 m margin gave 74% and 67%. The changes that take longer than 2 s are mostly where the
+old road or another runs on beside the new one.
 
 **What it does not cover.**
 
 - Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
   road's class.
 - Conditional limits (school hours, wet roads), variable limits and truck limits.
+- With no speed from the head unit or the phone, a standing vehicle is told only by its fixes
+  covering the 8 m slower than 2 m/s. With 5 m of noise that often fails, and the crossing
+  road's limit can show.
+- A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
+  before the turn is noticed: the old road's limit can stay until the vehicle drives on.
 - Off a route, a road beside others with different limits, or beside one with no tag, such as
   a motorway's slip road: often no limit there, by choice.
 - A sign changed since the map was made: the limit is the map's, as of its date.

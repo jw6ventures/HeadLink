@@ -21,9 +21,9 @@ class SureLimit {
     var shown: SpeedLimit? = null
         private set
 
-    /** One fix's nearby [roads], which arrived at [atMs]. */
+    /** One fix's nearby [roads], which arrived at [atMs]: only one within [NearbyRoads.SNAP_M] may be the vehicle's, but all count against it. */
     fun onFix(roads: List<NearRoad>, atMs: Long): Verdict {
-        val nearest = roads.minByOrNull { it.distanceM }
+        val nearest = roads.minByOrNull { it.distanceM }?.takeIf { it.distanceM <= NearbyRoads.SNAP_M }
         val before = agreed
         if (nearest == null || !clear(nearest, roads, before != null && before.limit == nearest.limit)) {
             reset()

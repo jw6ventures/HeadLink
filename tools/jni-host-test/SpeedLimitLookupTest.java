@@ -1,9 +1,10 @@
 // The limit of the road under the vehicle with no route to name it, on a desktop JVM: made
 // drives over synthetic maps (SyntheticObf.taggedRoads) through the app's own lookup, one fix
-// a second unless a check says otherwise. A motorway beside a frontage road, both carriageways
-// of a divided road, streets and service roads, limits by direction, a turn, a road in many
-// pieces, a junction, lost and repeated fixes, maps missing, failing and replaced, the cap on
-// the tiles kept over 110 km, and the lookup's thread beside a route search that never ends.
+// a second unless a check says otherwise, and the truck's five where the rate matters. A
+// motorway beside a frontage road, both carriageways of a divided road, streets and service
+// roads, limits by direction, a turn, a road in many pieces, a junction, stops beside one,
+// lost and repeated fixes, maps missing, failing and replaced, the cap on the tiles kept over
+// 110 km, and the lookup's thread beside a route search that never ends.
 // What the dashboard makes of the answer is SpeedLimitTest's.
 import java.io.File;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Random;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -32,11 +34,14 @@ import com.jw6ventures.headlink.SpeedUnit;
 
 public final class SpeedLimitLookupTest {
     private static int passed;
+    /** Milliseconds between fixes: a phone's, and the truck's as it was measured. */
+    private static final int[] FIX_MS = {1000, 200};
     private static final double LAT = 30.0, LON = -97.0;
     private static final double LAT_M = 1 / 111_194.9, LON_M = LAT_M / Math.cos(Math.toRadians(LAT));
 
     public static void main(String[] args) throws Exception {
         besideAFrontageRoad();
+        aRoadOutOfReachStillCounts();
         theOtherCarriagewayIsNeverChosen();
         streetsCountAndServiceRoadsDoNot();
         theLimitIsForTheWayDriven();
@@ -44,6 +49,7 @@ public final class SpeedLimitLookupTest {
         aRoadInPiecesNeverBlinks();
         aCrossingRoadNeverShows();
         norDoesItToAVehicleWaitingBesideIt();
+        norToAVehicleThatHasNotDrivenYet();
         aLostPositionTakesTheLimitAway();
         aPositionSaidAgainIsNoFix();
         onlyTheNewestFixWaits();
@@ -104,6 +110,28 @@ public final class SpeedLimitLookupTest {
         }
     }
 
+    /** 60 m apart, the vehicle midway: the farther road is out of reach, but no less likely to be the one it is on. */
+    private static void aRoadOutOfReachStillCounts() throws Exception {
+        for (double east : new double[] {26, 29, 31, 34}) {
+            try (Drive d = apart()) {
+                for (int i = 0; i < 10; i++) check(d.fix(25 * i, east) == null, east + " m across, nothing");
+            }
+        }
+        try (Drive d = apart()) {
+            shownFrom(d, 0, 24, mph(70), "clearly nearer the motorway");
+            check(d.fix(200, 29) == null, "and gone near the middle");
+        }
+        try (Drive d = apart()) {
+            shownFrom(d, 0, 36, mph(45), "clearly nearer the frontage road");
+        }
+    }
+
+    private static Drive apart() {
+        return new Drive(
+            road(at(0, 0), at(4000, 0), "highway", "motorway", "oneway", "yes", "maxspeed", "70 mph"),
+            road(at(0, 60), at(4000, 60), "highway", "secondary", "oneway", "yes", "maxspeed", "45 mph"));
+    }
+
     private static void theOtherCarriagewayIsNeverChosen() throws Exception {
         for (double east : new double[] {0, 6, 12}) {
             try (Drive d = new Drive(
@@ -152,25 +180,30 @@ public final class SpeedLimitLookupTest {
 
     /** North on a 45 road that goes on past the junction, then east on a 30 road, at speeds a car turns at and drives off at. */
     private static void aTurnChangesTheLimitWithinTwoSeconds() throws Exception {
-        for (double speed : new double[] {6, 8, 10, 13}) {
-            for (double phase = 0; phase < 1; phase += 0.1) {
-                try (Drive d = new Drive(
-                    road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                    road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                    road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
-                    String what = speed + " m/s, " + String.format("%.1f", phase) + " in: ";
-                    double along = 1000 - speed * (20 + phase);
-                    for (; along <= 1000; along += speed) d.fix(along, 0);
-                    check(mph(45).equals(d.shown()), what + "45 up to the turn");
-                    int seconds = 0;
-                    SpeedLimit now = d.fix(1000, along - 1000);
-                    while (!mph(30).equals(now) && seconds < 10) {
-                        check(now == null || mph(45).equals(now), what + "nothing else between");
-                        seconds++;
-                        along += speed;
-                        now = d.fix(1000, along - 1000);
+        for (int every : FIX_MS) {
+            for (double speed : new double[] {6, 8, 10, 13}) {
+                for (double phase = 0; phase < 1; phase += 0.1) {
+                    try (Drive d = new Drive(
+                        road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                        road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                        road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                        d.every = every;
+                        d.speed = speed;
+                        String what = speed + " m/s, a fix every " + every + " ms, " + String.format("%.1f", phase) + " in: ";
+                        double step = speed * every / 1000, along = 1000 - 20 * speed - phase * step;
+                        for (; along <= 1000; along += step) d.fix(along, 0);
+                        check(mph(45).equals(d.shown()), what + "45 up to the turn");
+                        int ms = 0;
+                        SpeedLimit now = d.fix(1000, along - 1000);
+                        while (!mph(30).equals(now) && ms < 10_000) {
+                            check(now == null || mph(45).equals(now), what + "nothing else between");
+                            ms += every;
+                            along += step;
+                            now = d.fix(1000, along - 1000);
+                        }
+                        // Two seconds is asked for at one fix a second. At five, the slowest turn takes one fix more.
+                        check(ms <= (every < 1000 && speed < 8 ? 2000 + every : 2000), what + "30 is shown " + ms + " ms after the first fix on the new road");
                     }
-                    check(seconds <= 2, what + "30 is shown " + seconds + " s after the first fix on the new road");
                 }
             }
         }
@@ -191,35 +224,103 @@ public final class SpeedLimitLookupTest {
     }
 
     private static void aCrossingRoadNeverShows() throws Exception {
-        for (double speed : new double[] {3, 9, 17}) {
-            try (Drive d = new Drive(
-                road(at(0, 0), at(500, 0), "highway", "primary", "maxspeed", "45 mph"),
-                road(at(500, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
-                road(at(500, -500), at(500, 0), "highway", "residential", "maxspeed", "25 mph"),
-                road(at(500, 0), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
-                shownFrom(d, 200, 0, mph(45), "before the junction");
-                for (double north = 400; north < 600; north += speed) {
-                    check(mph(45).equals(d.fix(north, 1)), "straight on at " + speed + " m/s, " + north + " m");
+        for (int every : FIX_MS) {
+            for (double speed : new double[] {3, 9, 17}) {
+                try (Drive d = new Drive(
+                    road(at(0, 0), at(500, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, -500), at(500, 0), "highway", "residential", "maxspeed", "25 mph"),
+                    road(at(500, 0), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+                    shownFrom(d, 200, 0, mph(45), "before the junction");
+                    d.every = every;
+                    d.speed = speed;
+                    for (double north = 400; north < 600; north += speed * every / 1000) {
+                        check(mph(45).equals(d.fix(north, 1)), "straight on at " + speed + " m/s, " + north + " m");
+                    }
                 }
             }
         }
     }
 
-    /** Stopped 6 m short of a junction for ten minutes, its fixes wandering some 3 m each way as a parked receiver's do. */
+    /**
+     * Stopped 6 m short of a junction for two minutes, two hundred times over, its fixes
+     * wandering as a standing receiver's do, then straight on over it: its own road's limit
+     * throughout, never the crossing road's.
+     */
     private static void norDoesItToAVehicleWaitingBesideIt() throws Exception {
-        java.util.Random random = new java.util.Random(54);
-        for (int stop = 0; stop < 10; stop++) {
-            try (Drive d = new Drive(
-                road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
-                road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
-                for (double north = 300; north < 494; north += 10) d.fix(north, 0);
-                double memory = Math.exp(-1 / 20.0), fresh = 3 * Math.sqrt(1 - memory * memory), north = 0, east = 0;
-                for (int s = 0; s < 600; s++) {
-                    north = memory * north + fresh * random.nextGaussian();
-                    east = memory * east + fresh * random.nextGaussian();
-                    check(mph(45).equals(d.fix(494 + north, east)), "stop " + stop + ", waiting " + s + " s: " + d.shown());
+        Random random = new Random(54);
+        for (int every : FIX_MS) {
+            for (double noise : new double[] {3, 5}) {
+                int waiting = 0, driving = 0, stops = 200;
+                try (Drive d = new Drive(
+                    road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+                    d.every = every;
+                    Wander wander = new Wander(random, noise, every);
+                    for (int stop = 0; stop < stops; stop++) {
+                        d.now += 60_000;
+                        d.speed = 10.0;
+                        for (double north = 300; north < 494; north += 10.0 * every / 1000) d.fix(north, 0);
+                        d.speed = 0.0;
+                        boolean left = false;
+                        for (int ms = 0; ms < 120_000; ms += every) {
+                            wander.on();
+                            left |= !mph(45).equals(d.fix(494 + wander.north, wander.east));
+                        }
+                        if (left) waiting++;
+                        left = false;
+                        double pace = 0;
+                        for (double north = 494; north < 560; north += pace * every / 1000) {
+                            pace = Math.min(10, pace + 2.0 * every / 1000);
+                            d.speed = pace;
+                            wander.on();
+                            left |= mph(25).equals(d.fix(north + wander.north, wander.east));
+                        }
+                        if (left) driving++;
+                    }
                 }
+                String what = " of " + stops + " stops, " + noise + " m of wandering, a fix every " + every + " ms";
+                check(waiting == 0, "its own limit is lost while it waits: " + waiting + what);
+                check(driving == 0, "the crossing road's shows as it drives on: " + driving + what);
             }
+        }
+    }
+
+    /** Parked with nothing yet to say which way it goes: no road is chosen by its wandering. */
+    private static void norToAVehicleThatHasNotDrivenYet() throws Exception {
+        for (int every : FIX_MS) {
+            try (Drive d = new Drive(road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"))) {
+                d.every = every;
+                d.speed = 0.0;
+                Wander wander = new Wander(new Random(54), 5, every);
+                for (int ms = 0; ms < 600_000; ms += every) {
+                    wander.on();
+                    check(d.fix(494 + wander.north, wander.east) == null, "nothing before it moves, " + ms + " ms");
+                }
+                d.speed = 10.0;
+                d.every = 1000;
+                SpeedLimit now = null;
+                for (int i = 0; i < 6; i++) now = d.fix(510 + 10 * i, 0);
+                check(mph(45).equals(now), "and its road's once it does");
+            }
+        }
+    }
+
+    /** GPS error that wanders: [noise] m of standard deviation on each axis, remembered for some 20 s. */
+    private static final class Wander {
+        private final Random random;
+        private final double memory, fresh;
+        double north, east;
+
+        Wander(Random random, double noise, int every) {
+            this.random = random;
+            memory = Math.exp(-every / 20_000.0);
+            fresh = noise * Math.sqrt(1 - memory * memory);
+        }
+
+        void on() {
+            north = memory * north + fresh * random.nextGaussian();
+            east = memory * east + fresh * random.nextGaussian();
         }
     }
 
@@ -440,7 +541,7 @@ public final class SpeedLimitLookupTest {
     private static SpeedLimit until(SpeedLimitLookup lookup, SpeedLimit limit, double from) throws Exception {
         for (int i = 0; i < 200 && !limit.equals(lookup.limit()); i++) {
             double[] p = at(from + 5 * i, 0);
-            lookup.onFix(p[0], p[1]);
+            lookup.onFix(p[0], p[1], null);
             Thread.sleep(10);
         }
         return lookup.limit();
@@ -461,13 +562,16 @@ public final class SpeedLimitLookupTest {
         @Override public boolean awaitTermination(long t, TimeUnit u) { return down; }
     }
 
-    /** A drive over a map: fixes a second apart, each answered before the next. */
+    /** A drive over a map: fixes a second apart unless told otherwise, each answered before the next. */
     private static final class Drive implements AutoCloseable {
         private final Path file;
         final Inline executor = new Inline();
         final NearbyRoads roads;
         final SpeedLimitLookup lookup;
         long now = 1_000_000;
+        int every = 1000;
+        /** What the vehicle says its speed is, metres a second, or null when it does not. */
+        Double speed;
 
         Drive(SyntheticObf.TaggedRoad... roads) {
             try {
@@ -486,11 +590,11 @@ public final class SpeedLimitLookupTest {
             lookup = new SpeedLimitLookup(roads, executor, () -> now);
         }
 
-        /** A second later, the vehicle [north] and [east] metres from the origin: what is shown then. */
+        /** The next fix, [every] ms later, the vehicle [north] and [east] metres from the origin: what is shown then. */
         SpeedLimit fix(double north, double east) {
-            now += 1000;
+            now += every;
             double[] p = at(north, east);
-            lookup.onFix(p[0], p[1]);
+            lookup.onFix(p[0], p[1], speed);
             return shown();
         }
 

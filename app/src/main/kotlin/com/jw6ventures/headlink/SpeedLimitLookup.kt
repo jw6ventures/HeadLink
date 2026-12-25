@@ -46,13 +46,13 @@ class SpeedLimitLookup(
 
     private val counts = Counts()
 
-    /** The vehicle is at ([lat], [lon]). Always the same thread; returns at once. */
-    fun onFix(lat: Double, lon: Double) {
+    /** The vehicle is at ([lat], [lon]), at [speedMps] or null when nothing says. Always the same thread; returns at once. */
+    fun onFix(lat: Double, lon: Double, speedMps: Double?) {
         val previous = last
         if (stopped || (previous != null && previous.lat == lat && previous.lon == lon)) return
         val now = clock()
         val gap = previous != null && now - previous.atMs >= LOST_MS
-        heading.onFix(lat, lon, now)
+        heading.onFix(lat, lon, speedMps, now)
         val fix = Fix(lat, lon, heading.degrees, now, gap)
         counts.fix(if (previous == null || gap) null else now - previous.atMs)
         last = fix
