@@ -51,6 +51,7 @@ public final class SpeedLimitLookupTest {
         norDoesTheOldLimitComeBackWithNoise();
         aRoadInPiecesNeverBlinks();
         aCrossingRoadNeverShows();
+        norDoesItOffTheMappedLine();
         norDoesItToAVehicleCrawlingOverIt();
         norDoesItToAVehicleWaitingBesideIt();
         norWhenItsSpeedLagsAsItBrakes();
@@ -358,6 +359,30 @@ public final class SpeedLimitLookupTest {
                     for (double north = 400; north < 600; north += speed * every / 1000) {
                         check(mph(45).equals(d.fix(north, 1)), "straight on at " + speed + " m/s, " + north + " m");
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * The same well off the mapped line, as on a wide road drawn as one: its own limit holds up
+     * to 8 m off. Farther, the crossing road is the nearer one, so its own may go, but the
+     * crossing road's still never shows.
+     */
+    private static void norDoesItOffTheMappedLine() throws Exception {
+        for (int every : FIX_MS) {
+            for (double east : new double[] {5, 8, 11, 14}) {
+                try (Drive d = new Drive(
+                    road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+                    d.every = every;
+                    d.speed = 13.0;
+                    for (double north = 200; north < 800; north += 13.0 * every / 1000) {
+                        SpeedLimit now = d.fix(north, east);
+                        if (north < 300) continue;
+                        check(mph(45).equals(now) || now == null && east > 8, east + " m off the line, " + north + " m: " + now);
+                    }
+                    check(mph(45).equals(d.shown()), east + " m off the line, its own again after the junction");
                 }
             }
         }

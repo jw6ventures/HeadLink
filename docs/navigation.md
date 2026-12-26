@@ -651,7 +651,9 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   speed. 8 m that contradict the old way end it, and no limit shows. The new one takes 24 m
   measured from there on, since the fixes wander more over the longer time and a line from
   before a corner would cut it. So the new road's limit comes some 25 to 30 m after the turn,
-  up to 45 m in stop-and-go at one fix a second.
+  up to 45 m in stop-and-go at one fix a second. With exact positions at one fix a second
+  that is 10 s at 3 m/s (7 mph), 18 s at 1.5 m/s and 26 s at 1 m/s, and the old limit goes
+  after 3, 6 and 9 s. From 3.5 m/s (8 mph) the new one takes 3 to 4 s.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too. So a car that sends no new position
@@ -713,6 +715,9 @@ old road or another runs on beside the new one.
   21 m past the turn. Crawling straight over a junction in a queue, the crossing road's limit
   showed in none of 800 with 3 m and 4 of 800 with 5 m. A queue also loses its own limit at
   times, until 24 m agree again.
+- Driving straight over a junction some 10 m or more off the mapped line, as on a wide road
+  drawn as one, the badge can blink: there the crossing road is the nearer one. With 3 m of
+  GPS noise it can from about 5 m off.
 - Below 0.5 m/s a vehicle counts as standing, so a turn made slower than that is not noticed.
 - Off a route, a road beside others with different limits, or beside one with no tag, such as
   a motorway's slip road: often no limit there, by choice.
