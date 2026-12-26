@@ -631,9 +631,10 @@ class ProjectionService : Service() {
                 // P6.5: every vehicle fix moves guidance along the route, if there is one.
                 // P8.2: with the speed its prompts are timed by, read at the scale the drive
                 // supports when a dashboard is keeping that evidence.
+                val speed = session.pipeline?.guidanceSpeed() ?: reading.speed()
+                session.speedLimits?.onSpeed(speed)
                 reading.position()?.let { (lat, lon) ->
                     session.lastPosition = lat to lon
-                    val speed = session.pipeline?.guidanceSpeed() ?: reading.speed()
                     session.speedLimits?.onFix(lat, lon, speed)
                     Guide.onFix(this, lat, lon, "vehicle", speed)
                 }

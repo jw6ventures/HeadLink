@@ -27,11 +27,11 @@ class TravelHeading {
     var degrees: Double? = null
         private set
 
-    /** The vehicle is at ([lat], [lon]), at [speedMps] or null when nothing says. */
-    fun onFix(lat: Double, lon: Double, speedMps: Double?, atMs: Long) {
+    /** The vehicle is at ([lat], [lon]), at [speedMps] or null when nothing says; [afterGap] when its position was lost before. */
+    fun onFix(lat: Double, lon: Double, speedMps: Double?, atMs: Long, afterGap: Boolean) {
         val last = behind.lastOrNull()
-        if (last != null && atMs - last.atMs >= SpeedLimitLookup.LOST_MS) {
-            // The fixes stopped for a while: a vehicle that has moved since may have turned.
+        if (last != null && afterGap) {
+            // A vehicle that has moved since may have turned.
             if (metres(last, lat, lon) >= BASE_M) degrees = null
             behind.clear()
         }
@@ -42,6 +42,12 @@ class TravelHeading {
         if (behind.lastOrNull()?.drivenM == drivenM) behind.removeLast()
         behind.addLast(now)
         while (drivenM - behind.first().drivenM > KEPT_M) behind.removeFirst()
+    }
+
+    /** The vehicle stands where its last fix was, so the time until the next one is not driven. */
+    fun onStanding() {
+        val last = behind.removeLastOrNull() ?: return
+        behind.addLast(Behind(last.lat, last.lon, last.atMs, 0.0, last.drivenM))
     }
 
     /** Metres driven since [last]: by the lower of the two speeds, so that pulling up or away adds no more than was driven. */

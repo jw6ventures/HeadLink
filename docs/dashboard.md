@@ -839,7 +839,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     that frame.
   - **Hidden** where the map has no limit for the road and, when no route is being followed,
     while the app is not sure which road the vehicle is on or has had no new position for
-    10 s. Where the limit comes from is in
+    10 s. It stays while the vehicle stands, as at a red light. Where the limit comes from is in
     [navigation.md](navigation.md#speed-limits).
   - **Settings:** *Show speed limit*, on by default, removes both the badge and the header's
     tint when off. It and *Over-limit margin* are read when projection starts.

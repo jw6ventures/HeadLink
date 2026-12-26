@@ -3,7 +3,7 @@
 // a second unless a check says otherwise, and the truck's five where the rate matters. A
 // motorway beside a frontage road, both carriageways of a divided road, streets and service
 // roads, limits by direction, a turn, a crawl round one, a road in many pieces, a junction,
-// queues over it and stops beside it, lost and repeated fixes, maps missing, failing and
+// queues over it and stops beside it, a red light, lost and repeated fixes, maps missing, failing and
 // replaced, the cap on the tiles kept over 110 km, and the lookup's thread beside a route
 // search that never ends.
 // What the dashboard makes of the answer is SpeedLimitTest's.
@@ -58,6 +58,10 @@ public final class SpeedLimitLookupTest {
         norToAVehicleThatHasNotDrivenYet();
         aLostPositionTakesTheLimitAway();
         aPositionSaidAgainIsNoFix();
+        aStoppedVehicleKeepsItsLimit();
+        butNotOnceItsPositionIsLost();
+        aSpeedStuckAtNothingIsNotBelieved();
+        aTurnInAQueueThatSendsNothingWhileItStands();
         onlyTheNewestFixWaits();
         aMapThatFailsCostsOnlyTheLimit();
         aReplacedMapIsReadAfresh();
@@ -599,6 +603,105 @@ public final class SpeedLimitLookupTest {
             for (int s = 0; s < 9; s++) check(mph(45).equals(d.fix(400, 0)), "the same position, " + (s + 1) + " s");
             check(d.fix(400, 0) == null, "gone by 10 s though the position is still being said");
             check(d.lookup.report().equals(before), "and nothing was looked up for it");
+        }
+    }
+
+    /** At a red light the car may send nothing at all: its limit stays, and as it drives on. */
+    private static void aStoppedVehicleKeepsItsLimit() throws Exception {
+        for (int every : FIX_MS) {
+            try (Drive d = street()) {
+                d.every = every;
+                d.speed = 10.0;
+                for (double north = 0; north < 400; north += 10.0 * every / 1000) d.fix(north, 0);
+                d.speed = 0.0;
+                check(mph(45).equals(d.fix(400, 0)), "stopping");
+                d.now += 300_000;
+                check(mph(45).equals(d.shown()), "five minutes without a word");
+                d.speed = 1.0;
+                check(mph(45).equals(d.fix(400, 0)), "its speed changes before its position");
+                for (double north = 400; north < 500; north += d.speed * every / 1000) {
+                    d.speed = Math.min(10, d.speed + 2.0 * every / 1000);
+                    check(mph(45).equals(d.fix(north + 0.1, 0)), "driving off, " + north + " m");
+                }
+                d.now += 9_999;
+                check(mph(45).equals(d.shown()), "moving, still there just short of 10 s without a fix");
+                d.now += 1;
+                check(d.shown() == null, "and gone by 10 s");
+            }
+        }
+    }
+
+    private static void butNotOnceItsPositionIsLost() throws Exception {
+        try (Drive d = street()) {
+            d.speed = 20.0;
+            shownFrom(d, 0, 0, mph(45), "before a tunnel");
+            for (int s = 0; s < 11; s++) d.fix(80, 0);
+            check(d.shown() == null, "gone in the tunnel");
+            d.speed = 0.0;
+            check(d.fix(80, 0) == null, "and stopping there does not bring it back");
+            d.now += 60_000;
+            check(d.shown() == null, "nor does waiting");
+        }
+        for (Double after : new Double[] {5.0, null}) {
+            try (Drive d = street()) {
+                d.speed = 20.0;
+                shownFrom(d, 0, 0, mph(45), "before stopping");
+                d.speed = 0.0;
+                d.fix(80, 0);
+                d.now += 60_000;
+                check(mph(45).equals(d.shown()), "while it stands");
+                // Readings with no position in them from here on.
+                d.lookup.onSpeed(after);
+                d.now += 9_999;
+                check(mph(45).equals(d.shown()), "10 s run from when it no longer stands, speed " + after);
+                d.now += 1;
+                check(d.shown() == null, "and then it goes, speed " + after);
+            }
+        }
+    }
+
+    /** A head unit whose speed stays at 0 as it drives on: north on a 45 road, then east on a 30 road. */
+    private static void aSpeedStuckAtNothingIsNotBelieved() throws Exception {
+        for (int every : FIX_MS) {
+            try (Drive d = new Drive(
+                road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                d.every = every;
+                d.speed = 10.0;
+                for (double north = 800; north <= 1000; north += 10.0 * every / 1000) d.fix(north, 0);
+                d.speed = 0.0;
+                for (double east = 0; east < 300; east += 10.0 * every / 1000) {
+                    SpeedLimit now = d.fix(1000, east);
+                    check(east < 60 || mph(30).equals(now), "its fixes are believed by " + east + " m: " + now);
+                }
+            }
+        }
+    }
+
+    /** Round a turn at 1.5 m/s, stopping 20 s every 5 m, with not a word from the car while it stands. */
+    private static void aTurnInAQueueThatSendsNothingWhileItStands() throws Exception {
+        try (Drive d = new Drive(
+            road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+            d.every = 200;
+            d.speed = 10.0;
+            for (double north = 900; north <= 1000; north += 2) d.fix(north, 0);
+            double sinceStop = 0;
+            for (double east = 0.3; east < 60; east += 0.3) {
+                d.speed = 1.5;
+                SpeedLimit now = d.fix(1000, east);
+                check(east < 9 || !mph(45).equals(now), "the old limit " + east + " m on");
+                check(east < 30 || mph(30).equals(now), "the new one by " + east + " m: " + now);
+                sinceStop += 0.3;
+                if (sinceStop < 5) continue;
+                sinceStop = 0;
+                d.speed = 0.0;
+                now = d.shown();
+                d.fix(1000, east);
+                d.now += 20_000;
+                check(Objects.equals(now, d.shown()), "nothing changes while it stands, " + east + " m on");
+            }
         }
     }
 

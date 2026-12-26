@@ -653,11 +653,15 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   before a corner would cut it. So the new road's limit comes some 25 to 30 m after the turn,
   up to 45 m in stop-and-go at one fix a second. With exact positions at one fix a second
   that is 10 s at 3 m/s (7 mph), 18 s at 1.5 m/s and 26 s at 1 m/s, and the old limit goes
-  after 3, 6 and 9 s. From 3.5 m/s (8 mph) the new one takes 3 to 4 s.
+  after 3, 6 and 9 s. From 3.5 m/s (8 mph) the new one takes 3 to 4 s. James accepted this
+  for turns slower than about 8 mph (26 December 2026): the 2 s give way to being sure.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
-  position with every change of speed, in a tunnel too. So a car that sends no new position
-  while it stands still loses the badge after 10 s, until it has driven on.
+  position with every change of speed, in a tunnel too.
+- **Stopped, as at a red light**, the limit stays for as long as the speed says the vehicle
+  stands (James, 26 December 2026), even if the head unit sends nothing meanwhile. The 10 s
+  start when it moves again. A limit already gone, the position lost before the stop, does not
+  come back, and a speed that stays at 0 while the fixes go 30 m away is not believed.
 - **Threads and memory.** One thread of its own (`aap-speed-limit`), with its own OsmAnd
   readers on the open maps, never the router's. At most one fix waits, and a newer one
   replaces it. It keeps the nine zoom 16 tiles round the vehicle, about 1.6 km across in
