@@ -3986,6 +3986,10 @@ class Dashboard @JvmOverloads constructor(
     @Synchronized
     fun guidanceSpeed(): Double? = vehicle.speed() ?: phone.speedMetresPerSecond
 
+    /** The head unit's `car_speed` alone, metres a second at the scale the drive supports, or null. Never reported. */
+    @Synchronized
+    fun carSpeed(): Double? = vehicle.ownSpeed()
+
     /**
      * Resolves the position source and produces the next frame's values.
      *

@@ -16,10 +16,13 @@ import java.util.concurrent.atomic.AtomicReference
  * most one waits, and fixes are answered in the order they came.
  *
  * **Standing still.** A vehicle that stands cannot change road, only its fixes wander. So a fix
- * while its speed says it stands is not looked up: what was shown before stays, nothing too,
- * and for as long as it stands, whether or not fixes come (James, 26 December 2026). The head
- * unit sends only what changes, so at a red light there may be no event at all. A speed that
- * says so while the fixes go [STUCK_M] away is not believed.
+ * while its speed says it stands is not looked up: what was shown before stays, nothing too.
+ * A speed that says so while the fixes go [STUCK_M] away is not believed.
+ *
+ * **How old a fix is** is counted in time the vehicle was not known to stand ([MovingClock]),
+ * so at a red light its limit stays (James, 26 December 2026), though the head unit, which
+ * sends only what changes, may send nothing at all. Only the car's own speed says so here: the
+ * phone's and the GPS's come with a position, and when that is lost their last one stays 0.
  *
  * **What counts as a fix.** Only a position that differs from the last. The head unit's
  * events and the phone's snapshots carry the last position along with every other change,
@@ -31,23 +34,19 @@ class SpeedLimitLookup(
     /** Milliseconds that only ever go forward (`SystemClock.elapsedRealtime`). */
     private val clock: () -> Long,
 ) {
-    private class Fix(val lat: Double, val lon: Double, val heading: Double?, val atMs: Long, val standing: Boolean, val afterGap: Boolean)
+    private class Fix(val lat: Double, val lon: Double, val heading: Double?, val atMs: Long, val movingMs: Long, val standing: Boolean, val afterGap: Boolean)
 
-    private class Answer(val limit: SpeedLimit?, val fixAtMs: Long)
+    private class Answer(val limit: SpeedLimit?, val movingMs: Long)
 
     // The caller's thread.
     private val heading = TravelHeading()
     private var last: Fix? = null
 
-    /** The last fix before the speed said the vehicle stands, while it says so. */
+    /** The first fix whose speed said the vehicle stands, while they say so, and whether the fixes have since gone too far for that. */
     private var stoodAt: Fix? = null
+    private var stuck = false
 
-    /** Whether the limit is kept because the vehicle stands, and when it last was. */
-    @Volatile
-    private var held = false
-
-    @Volatile
-    private var heldUntilMs = Long.MIN_VALUE
+    private val moving = MovingClock(clock)
 
     private val waiting = AtomicReference<Fix?>()
 
@@ -64,51 +63,75 @@ class SpeedLimitLookup(
 
     /** The vehicle is at ([lat], [lon]), at [speedMps] or null when nothing says. Always the same thread; returns at once. */
     fun onFix(lat: Double, lon: Double, speedMps: Double?) {
-        onSpeed(speedMps)
+        if (stopped) return
+        val saysStanding = TravelHeading.standing(speedMps)
+        if (!saysStanding) believeAgain()
         val previous = last
-        if (stopped || (previous != null && previous.lat == lat && previous.lon == lon)) return
+        if (previous != null && previous.lat == lat && previous.lon == lon) {
+            if (saysStanding) heading.onStanding()
+            return
+        }
+        if (stoodAt?.let { RouteFollower.distance(it.lat, it.lon, lat, lon) >= STUCK_M } == true) {
+            stuck = true
+            moving.resume()
+        }
         val now = clock()
-        val gap = previous != null && !held && lost(previous.atMs, now)
-        val stuck = stoodAt?.let { RouteFollower.distance(it.lat, it.lon, lat, lon) >= STUCK_M } ?: false
-        if (stuck) letGo(now)
+        val gap = previous != null && lost(previous.movingMs)
         val speed = if (stuck) null else speedMps
         heading.onFix(lat, lon, speed, now, gap)
-        val fix = Fix(lat, lon, heading.degrees, now, TravelHeading.standing(speed), gap)
+        val fix = Fix(lat, lon, heading.degrees, now, moving.ms(), TravelHeading.standing(speed), gap)
+        if (saysStanding && stoodAt == null) stoodAt = fix
         counts.fix(if (previous == null || gap) null else now - previous.atMs)
         last = fix
         // A fix still waiting is replaced, but not the gap it came after.
-        val replaced = waiting.getAndUpdate { if (it?.afterGap == true) Fix(lat, lon, fix.heading, now, fix.standing, true) else fix }
+        val replaced = waiting.getAndUpdate { if (it?.afterGap == true) Fix(lat, lon, fix.heading, now, fix.movingMs, fix.standing, true) else fix }
         if (replaced == null) executor.execute(::lookUp)
     }
 
     /**
-     * The vehicle's speed is [speedMps], or null when nothing says. [onFix] says so too; this
-     * is for a reading with no position. Same thread as [onFix].
+     * The car's own speed is [speedMps], or null when it says none: with every reading, before
+     * its [onFix] if it has a position. Same thread as [onFix].
      */
-    fun onSpeed(speedMps: Double?) {
-        val now = clock()
-        val at = last
+    fun onCarSpeed(speedMps: Double?) {
         if (!TravelHeading.standing(speedMps)) {
-            stoodAt = null
-            letGo(now)
-        } else if (stoodAt == null && at != null) {
-            stoodAt = at
+            believeAgain()
+            moving.resume()
+        } else if (!stuck) {
             heading.onStanding()
-            // A position lost before the vehicle stopped does not come back by its stopping.
-            held = !lost(at.atMs, now)
+            moving.pause()
         }
     }
 
-    private fun letGo(now: Long) {
-        if (held) heldUntilMs = now
-        held = false
+    private fun believeAgain() {
+        stoodAt = null
+        stuck = false
     }
 
-    /** Whether at [now] too long has passed since a fix at [fixAtMs], not counting while the limit was held. */
-    private fun lost(fixAtMs: Long, now: Long): Boolean = now - maxOf(fixAtMs, heldUntilMs) >= LOST_MS
+    /** Whether a fix that came at [movingMs] is too old to say where the vehicle is. */
+    private fun lost(movingMs: Long): Boolean = moving.ms() - movingMs >= LOST_MS
 
-    /** The limit to show now, or null for none: nothing [LOST_MS] after the last fix, unless the vehicle stands. Any thread; never waits. */
-    fun limit(): SpeedLimit? = answer?.takeIf { !stopped && (held || !lost(it.fixAtMs, clock())) }?.limit
+    /** The limit to show now, or null for none: nothing once [LOST_MS] of moving have passed since the last fix. Any thread; never waits. */
+    fun limit(): SpeedLimit? = answer?.takeIf { !stopped && !lost(it.movingMs) }?.limit
+
+    /** Milliseconds that pass only while the vehicle is not known to stand. Paused and run by one thread, read by any. */
+    private class MovingClock(private val clock: () -> Long) {
+        /** [pausedMs] in all before now, and when it was last paused, or null while it runs. */
+        private class State(val pausedMs: Long, val sinceMs: Long?)
+
+        @Volatile
+        private var state = State(0, null)
+
+        fun ms(): Long = state.let { (it.sinceMs ?: clock()) - it.pausedMs }
+
+        fun pause() {
+            if (state.sinceMs == null) state = State(state.pausedMs, clock())
+        }
+
+        fun resume() {
+            val since = state.sinceMs ?: return
+            state = State(state.pausedMs + clock() - since, null)
+        }
+    }
 
     /** Projection is ending: no more lookups, and the maps are closed once one under way is done. Same thread as [onFix]. */
     fun stop() {
@@ -124,7 +147,7 @@ class SpeedLimitLookup(
         if (fix.afterGap) sure.reset()
         if (fix.standing) {
             counts.standing()
-            answer = Answer(sure.shown, fix.atMs)
+            answer = Answer(sure.shown, fix.movingMs)
             return
         }
         val began = System.nanoTime()
@@ -143,7 +166,7 @@ class SpeedLimitLookup(
             failed()
         }
         counts.lookup(verdict, sure.shown != null, roads.tilesRead - tilesBefore, System.nanoTime() - began)
-        answer = Answer(sure.shown, fix.atMs)
+        answer = Answer(sure.shown, fix.movingMs)
     }
 
     /** A map would not read: no limit now, and the next fix tries again. */
@@ -225,7 +248,7 @@ class SpeedLimitLookup(
     }
 
     companion object {
-        /** How long a limit stays after the last fix: about 10 seconds (James, 25 December 2026). */
+        /** How long the vehicle may move with no fix before the limit goes: about 10 seconds (James, 25 December 2026). */
         const val LOST_MS = 10_000L
 
         /** How far the fixes of a standing vehicle may be from where it stopped, metres: far more than they wander. */

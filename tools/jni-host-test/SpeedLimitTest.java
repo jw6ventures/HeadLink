@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Box;
@@ -49,6 +50,7 @@ import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficDisplay;
 import com.jw6ventures.headlink.TrafficOffer;
 import com.jw6ventures.headlink.UpcomingTurn;
+import com.jw6ventures.headlink.VehicleReading;
 import com.jw6ventures.headlink.VoicePanelAction;
 import com.jw6ventures.headlink.VoicePanelContent;
 import com.jw6ventures.headlink.VoicePin;
@@ -68,6 +70,7 @@ public final class SpeedLimitTest {
         theRouteFileCarriesThem();
         theFollowerGivesOneOnlyOnTheRoute();
         theDashboardShowsAndTints();
+        onlyTheCarsOwnSpeedIsTheCars();
         withNoRouteTheRoadsLimitIsShown();
         onlyOnTheRouteIsItTheRoutes();
         offRemovesBoth();
@@ -288,6 +291,19 @@ public final class SpeedLimitTest {
         Double speed = shown == null ? null : shown / unit.getPerMetrePerSecond();
         d.phone(new PhoneSnapshot(-1, false, -1, "-", LAT, LON, 0.0, speed));
         return d.nextFrame(0);
+    }
+
+    /** The speed that keeps a limit up at a red light: never the GPS's or the phone's, which stop with the position. */
+    private static void onlyTheCarsOwnSpeedIsTheCars() {
+        Dashboard d = dashboard(new DashboardLayout(74, 0, 726, 480, true), MPH, new SpeedLimitSettings());
+        at(d, 0, MPH);
+        check(d.guidanceSpeed() == 0 && d.carSpeed() == null, "the phone's 0 is not the car's");
+        VehicleReading gps = VehicleReading.Companion.parse(Map.of("gps_speed", "0"));
+        d.vehicle(gps, 0);
+        check(d.guidanceSpeed() == 0 && d.carSpeed() == null && gps.ownSpeed() == null, "nor is the GPS's");
+        VehicleReading car = VehicleReading.Companion.parse(Map.of("gps_speed", "0", "car_speed", "0"));
+        d.vehicle(car, 0);
+        check(d.carSpeed() == 0 && car.ownSpeed() == 0, "its own is");
     }
 
     private static void theDashboardShowsAndTints() {

@@ -633,7 +633,7 @@ class ProjectionService : Service() {
                 // P8.2: with the speed its prompts are timed by, read at the scale the drive
                 // supports when a dashboard is keeping that evidence.
                 val speed = session.pipeline?.guidanceSpeed() ?: reading.speed()
-                session.speedLimits?.onSpeed(speed)
+                session.speedLimits?.onCarSpeed(session.pipeline?.carSpeed() ?: reading.ownSpeed())
                 reading.position()?.let { (lat, lon) ->
                     session.lastPosition = lat to lon
                     session.speedLimits?.onFix(lat, lon, speed)

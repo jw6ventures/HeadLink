@@ -660,10 +660,13 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too.
-- **Stopped, as at a red light**, the limit stays for as long as the speed says the vehicle
-  stands (James, 26 December 2026), even if the head unit sends nothing meanwhile. The 10 s
-  start when it moves again. A limit already gone, the position lost before the stop, does not
-  come back, and a speed that stays at 0 while the fixes go 30 m away is not believed.
+- **Stopped, as at a red light**, the limit stays for as long as the car's own speed
+  (`car_speed`) says it stands (James, 26 December 2026), even if the head unit sends nothing
+  meanwhile. The 10 s count only time the car was not known to stand, so standing pauses them
+  and does not start them again: a queue through a tunnel loses the limit after 10 s of
+  moving. The phone's speed and the head unit's GPS speed do not pause them. Those come with a
+  position, and once that is lost their last one would stay at 0 as the car drives on. A
+  speed that stays at 0 while the fixes go 30 m away is not believed.
 - **Threads and memory.** One thread of its own (`aap-speed-limit`), with its own OsmAnd
   readers on the open maps, never the router's. At most one fix waits, and a newer one
   replaces it. It keeps the nine zoom 16 tiles round the vehicle, about 1.6 km across in

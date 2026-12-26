@@ -60,6 +60,8 @@ public final class SpeedLimitLookupTest {
         aPositionSaidAgainIsNoFix();
         aStoppedVehicleKeepsItsLimit();
         butNotOnceItsPositionIsLost();
+        aSpeedThatCameWithThePositionKeepsNothing();
+        standingDoesNotStartTheTenSecondsAgain();
         aSpeedStuckAtNothingIsNotBelieved();
         aTurnInAQueueThatSendsNothingWhileItStands();
         onlyTheNewestFixWaits();
@@ -623,6 +625,12 @@ public final class SpeedLimitLookupTest {
                     d.speed = Math.min(10, d.speed + 2.0 * every / 1000);
                     check(mph(45).equals(d.fix(north + 0.1, 0)), "driving off, " + north + " m");
                 }
+                d.speed = 0.0;
+                d.fix(500, 0);
+                d.now += 300_000;
+                d.speed = 5.0;
+                check(mph(45).equals(d.fix(500, 0)), "and at the next light");
+                // That fix, as those before a tunnel do, came [every] ms after the last new position.
                 d.now += 9_999;
                 check(mph(45).equals(d.shown()), "moving, still there just short of 10 s without a fix");
                 d.now += 1;
@@ -650,13 +658,56 @@ public final class SpeedLimitLookupTest {
                 d.fix(80, 0);
                 d.now += 60_000;
                 check(mph(45).equals(d.shown()), "while it stands");
-                // Readings with no position in them from here on.
-                d.lookup.onSpeed(after);
-                d.now += 9_999;
-                check(mph(45).equals(d.shown()), "10 s run from when it no longer stands, speed " + after);
+                // Readings with no position in them from here on. A second had passed before it stood.
+                d.lookup.onCarSpeed(after);
+                d.now += 8_999;
+                check(mph(45).equals(d.shown()), "10 s of not standing, speed " + after);
                 d.now += 1;
                 check(d.shown() == null, "and then it goes, speed " + after);
             }
+        }
+    }
+
+    /** The phone's speed, and the GPS's, stop with the position: a last 0 of theirs says nothing of what the car does then. */
+    private static void aSpeedThatCameWithThePositionKeepsNothing() throws Exception {
+        try (Drive d = street()) {
+            d.carSays = false;
+            d.speed = 10.0;
+            for (double north = 0; north < 400; north += 10) d.fix(north, 0);
+            d.speed = 0.0;
+            for (int s = 0; s < 120; s++) check(mph(45).equals(d.fix(400 + 0.1 * (s % 2), 0)), "standing, its fixes still coming");
+            d.now += 9_999;
+            check(mph(45).equals(d.shown()), "just short of 10 s of silence");
+            d.now += 1;
+            check(d.shown() == null, "gone by 10 s");
+        }
+    }
+
+    /** A queue through a tunnel, moving 8 s and standing 20 s: the seconds it moves add up. */
+    private static void standingDoesNotStartTheTenSecondsAgain() throws Exception {
+        try (Drive d = street()) {
+            d.speed = 5.0;
+            for (double north = 0; north < 100; north += 5) d.fix(north, 0);
+            int movedMs = 0;
+            for (int queue = 0; queue < 20; queue++) {
+                for (int s = 0; s < 8; s++) {
+                    d.speed = 5.0;
+                    // The position is the last one still, said again with each change of speed.
+                    SpeedLimit now = d.fix(95, 0);
+                    movedMs += 1000;
+                    check(movedMs < 10_000 ? mph(45).equals(now) : now == null, movedMs + " ms moved with no new position: " + now);
+                }
+                d.speed = 0.0;
+                d.now -= 1000;    // the stop is said at once, not a second later
+                d.fix(95, 0);
+                SpeedLimit stopping = d.shown();
+                d.now += 20_000;
+                check(Objects.equals(stopping, d.shown()), "nothing changes while it stands");
+                d.lookup.onCarSpeed(5.0);
+            }
+            d.speed = 10.0;
+            for (double north = 900; north < 1000; north += 10) d.fix(north, 0);
+            check(mph(45).equals(d.shown()), "and out of the tunnel it is found again");
         }
     }
 
@@ -674,6 +725,9 @@ public final class SpeedLimitLookupTest {
                     SpeedLimit now = d.fix(1000, east);
                     check(east < 60 || mph(30).equals(now), "its fixes are believed by " + east + " m: " + now);
                 }
+                for (int s = 0; s < 10_000 / every + 1; s++) d.fix(1000, 300);
+                d.now += 10_000;
+                check(d.shown() == null, "and its standing is not, once they stop");
             }
         }
     }
@@ -908,6 +962,8 @@ public final class SpeedLimitLookupTest {
         int every = 1000;
         /** What the vehicle says its speed is, metres a second, or null when it does not. */
         Double speed;
+        /** Whether that is the car's own, or came with the position from the phone or the GPS. */
+        boolean carSays = true;
 
         Drive(SyntheticObf.TaggedRoad... roads) {
             try {
@@ -930,6 +986,7 @@ public final class SpeedLimitLookupTest {
         SpeedLimit fix(double north, double east) {
             now += every;
             double[] p = at(north, east);
+            if (carSays) lookup.onCarSpeed(speed);
             lookup.onFix(p[0], p[1], speed);
             return shown();
         }

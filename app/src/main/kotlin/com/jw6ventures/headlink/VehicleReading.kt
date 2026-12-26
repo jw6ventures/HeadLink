@@ -142,7 +142,10 @@ data class VehicleReading(
      * brought it into range; else null. Read from this one message: [Dashboard.guidanceSpeed]
      * is the same order at the scale the whole drive supports, and is preferred to this.
      */
-    fun speed(): Double? = carSpeed?.takeIf { it.validated }?.value ?: gpsSpeed?.takeIf { it.validated }?.value
+    fun speed(): Double? = ownSpeed() ?: gpsSpeed?.takeIf { it.validated }?.value
+
+    /** `car_speed` alone, which unlike the others does not go when the position does; read as [speed] is. */
+    fun ownSpeed(): Double? = carSpeed?.takeIf { it.validated }?.value
 
     /** Whether [other] has this one's speeds and position, whatever else changed. */
     fun sameMotion(other: VehicleReading): Boolean =
