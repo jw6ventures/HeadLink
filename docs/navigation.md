@@ -644,8 +644,13 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   nearer than the chosen road (5 m until the limit is sure) makes it uncertain: the vehicle
   has probably turned onto it.
 - **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 3 m/s or
-  more. Over a longer distance a turn is noticed too late; after one driven at about 13 mph or
-  slower the new limit can take a little longer than 2 s.
+  more. Over a longer distance a turn is noticed too late.
+- **A turn at 3.5 m/s (just under 8 mph) or more** is noticed by the last 0.9 s of driving
+  alone, if that differs by more than 55° from the way before: at these speeds the 8 m can
+  reach back before the corner. So the new limit shows within 2 s of the first fix on the new
+  road at one fix a second, and within 2.2 s at five. This does not count while the vehicle
+  brakes (1 m/s lost in that time): its speed can lag, and the noise of a stop would pass for
+  a turn.
 - **Standing** (under 0.5 m/s by the speed spoken prompts are timed by) nothing changes, the
   way it travels or the limit shown: a standing vehicle cannot change road, but its fixes
   wander far enough to put it on the crossing street.
@@ -655,7 +660,7 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   before a corner would cut it. So the new road's limit comes some 25 to 30 m after the turn,
   up to 45 m in stop-and-go at one fix a second. With exact positions at one fix a second
   that is 10 s at 3 m/s (7 mph), 18 s at 1.5 m/s and 26 s at 1 m/s, and the old limit goes
-  after 3, 6 and 9 s. From 3.5 m/s (8 mph) the new one takes 3 to 4 s. James accepted this
+  after 3, 6 and 9 s. James accepted this
   for turns slower than about 8 mph (26 December 2026): the 2 s give way to being sure.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
@@ -688,18 +693,18 @@ stop before every other turn, on a desktop. The truck sends a position every 200
 | Fixes | 287,781 | 288,701 | 57,045 | 57,299 |
 | Looked up, the rest standing | 267,261 | 267,117 | 53,077 | 53,114 |
 | Driving on a road with a limit in the map | 66.4% | 76.3% | 66.4% | 76.4% |
-| Of those, the right limit shown | 75.6% | 78.0% | 75.2% | 78.6% |
+| Of those, the right limit shown | 75.6% | 78.0% | 75.3% | 78.6% |
 | A wrong limit shown, more than 3 s after a change | 0.00% | 0.01% | 0.00% | 0.00% |
 | A limit shown where the road has none | 0.03% | 0.04% | 0.02% | 0.04% |
-| A new limit shown within 2 s of the road changing | 54.8% | 60.7% | 61.6% | 65.3% |
+| A new limit shown within 2 s of the road changing | 57.5% | 64.0% | 65.3% | 68.0% |
 | Stopped: a wrong limit shown | 0.00% | 0.00% | 0.00% | 0.00% |
 | Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.68% | 1.31% |
 | Unsure which road, of those looked up | 15.9% | 14.8% | 16.2% | 14.6% |
 | Tiles read | 7,629 | 8,488 | 7,538 | 8,398 |
 | Mean time reading no tile | 0.14 ms | 0.11 ms | 0.16 ms | 0.13 ms |
-| Mean time reading tiles | 5.7 ms | 6.3 ms | 7.4 ms | 6.9 ms |
+| Mean time reading tiles | 6.6 ms | 5.9 ms | 6.6 ms | 6.6 ms |
 
-The slowest lookup took 1.9 s, reading tiles with eight replays running at once. With 5 m of
+The slowest lookup took 2.0 s, reading tiles with eight replays and other tests running at once. With 5 m of
 noise the right limit is shown on 73% to 74%, and a wrong one on 0.06% to 0.15%, never while
 stopped.
 
@@ -719,8 +724,13 @@ old road or another runs on beside the new one.
   limit show. Nor is a turn made at a crawl noticed.
 - A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
   before the turn is noticed: the old road's limit can stay until the vehicle drives on.
+- A turn of 45° to 55°, or one with the brakes on hard (over about 1 m/s²) past the corner, is
+  noticed by the 8 m only: from 8 to 13 mph the new limit can then take 3 to 4 s.
+- GPS noise just above 8 mph. Driving straight over a junction at 3.6 m/s, the vehicle's own
+  limit showed on 99.8% of fixes or more with 3 m of noise, and on 93% to 95% with 5 m, where
+  the crossing road's showed on up to 0.12%. From 5 m/s it is 99% or more, and never.
 - GPS noise at a crawl. Of 960 test turns for each, the old road's limit came back after it had
-  gone in none with 1 m of noise, 7 with 3 m and 19 with 5 m, and was last seen 10, 16 and
+  gone in none with 1 m of noise, 5 with 3 m and 17 with 5 m, and was last seen 10, 16 and
   21 m past the turn. Crawling straight over a junction in a queue, the crossing road's limit
   showed in none of 800 with 3 m and 4 of 800 with 5 m. A queue also loses its own limit at
   times, until 24 m agree again.

@@ -52,6 +52,7 @@ public final class SpeedLimitLookupTest {
         aRoadInPiecesNeverBlinks();
         aCrossingRoadNeverShows();
         norDoesItOffTheMappedLine();
+        norDoesItToASlowVehicleDrivingOver();
         norDoesItToAVehicleCrawlingOverIt();
         norDoesItToAVehicleWaitingBesideIt();
         norWhenItsSpeedLagsAsItBrakes();
@@ -190,33 +191,93 @@ public final class SpeedLimitLookupTest {
 
     // --- changing road -------------------------------------------------------------------
 
-    /** North on a 45 road that goes on past the junction, then east on a 30 road, at speeds a car turns at and drives off at. */
+    private static SyntheticObf.TaggedRoad[] turnFrom45To30() {
+        return new SyntheticObf.TaggedRoad[] {
+            road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph")};
+    }
+
+    /**
+     * North on a 45 road that goes on past the junction, then east on a 30 road, from 8 mph up,
+     * the corner falling anywhere between two fixes, the turn made at a steady speed or slowed
+     * down for from 10 m/s.
+     */
     private static void aTurnChangesTheLimitWithinTwoSeconds() throws Exception {
         for (int every : FIX_MS) {
-            for (double speed : new double[] {6, 8, 10, 13}) {
-                for (double phase = 0; phase < 1; phase += 0.1) {
-                    try (Drive d = new Drive(
-                        road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                        road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                        road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
-                        d.every = every;
-                        d.speed = speed;
-                        String what = speed + " m/s, a fix every " + every + " ms, " + String.format("%.1f", phase) + " in: ";
-                        double step = speed * every / 1000, along = 1000 - 20 * speed - phase * step;
-                        for (; along <= 1000; along += step) d.fix(along, 0);
-                        check(mph(45).equals(d.shown()), what + "45 up to the turn");
-                        int ms = 0;
-                        SpeedLimit now = d.fix(1000, along - 1000);
-                        while (!mph(30).equals(now) && ms < 10_000) {
-                            check(now == null || mph(45).equals(now), what + "nothing else between");
-                            ms += every;
-                            along += step;
-                            now = d.fix(1000, along - 1000);
+            for (double speed : new double[] {3.6, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 13}) {
+                for (int phase = 0; phase < 20; phase++) {
+                    turnWithinTwoSeconds(every, speed, phase / 20.0, false);
+                    if (speed < 10) turnWithinTwoSeconds(every, speed, phase / 20.0, true);
+                }
+            }
+        }
+    }
+
+    /** One such turn, the last fix before the corner [phase] of a step short of it. */
+    private static void turnWithinTwoSeconds(int every, double speed, double phase, boolean slowing) throws Exception {
+        String what = speed + " m/s" + (slowing ? ", slowing to it" : "") + ", a fix every " + every + " ms, " + phase + " of a step short: ";
+        double seconds = every / 1000.0, step = speed * seconds;
+        // Worked out backwards from the corner: how far north each fix is, and the speed there.
+        ArrayDeque<double[]> before = new ArrayDeque<>();
+        double north = 1000 - phase * step, at = speed;
+        while (north > 850) {
+            before.addFirst(new double[] {north, at});
+            if (slowing) at = Math.min(10, at + 3 * seconds);
+            north -= at * seconds;
+        }
+        try (Drive d = new Drive(turnFrom45To30())) {
+            d.every = every;
+            for (double[] fix : before) {
+                d.speed = fix[1];
+                d.fix(fix[0], 0);
+            }
+            check(mph(45).equals(d.shown()), what + "45 up to the turn");
+            d.speed = speed;
+            int ms = 0;
+            double east = (1 - phase) * step;
+            SpeedLimit now = d.fix(1000, east);
+            while (!mph(30).equals(now) && ms < 10_000) {
+                check(now == null || mph(45).equals(now), what + "nothing else between");
+                ms += every;
+                east += step;
+                now = d.fix(1000, east);
+            }
+            // Two seconds is asked for at one fix a second. At five, a few slow turns take one fix more.
+            check(ms <= (every < 1000 && speed < 6 ? 2000 + every : 2000), what + "30 is shown " + ms + " ms after the first fix on the new road");
+        }
+    }
+
+    /**
+     * Straight on over a junction at the speeds where a second of driving can say that the
+     * vehicle turned, its fixes wandering 3 m: the crossing road's limit is not taken for its
+     * own, and its own hardly ever goes.
+     */
+    private static void norDoesItToASlowVehicleDrivingOver() throws Exception {
+        Random random = new Random(543);
+        for (int every : FIX_MS) {
+            for (double speed : new double[] {3.6, 4, 5}) {
+                int fixes = 0, gone = 0, wrong = 0;
+                try (Drive d = new Drive(
+                    road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+                    road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+                    d.every = every;
+                    d.speed = speed;
+                    Wander wander = new Wander(random, 3, every);
+                    for (int drive = 0; drive < 100; drive++) {
+                        d.now += 60_000;
+                        for (double north = 350; north < 600; north += speed * every / 1000) {
+                            wander.on();
+                            SpeedLimit now = d.fix(north + wander.north, wander.east);
+                            if (north < 400) continue;
+                            fixes++;
+                            if (now == null) gone++;
+                            else if (!mph(45).equals(now)) wrong++;
                         }
-                        // Two seconds is asked for at one fix a second. At five, the slowest turn takes one fix more.
-                        check(ms <= (every < 1000 && speed < 8 ? 2000 + every : 2000), what + "30 is shown " + ms + " ms after the first fix on the new road");
                     }
                 }
+                String what = "driving over at " + speed + " m/s, a fix every " + every + " ms: " + wrong + " wrong and " + gone + " without of " + fixes;
+                check(wrong == 0 && gone <= 0.01 * fixes, what);
             }
         }
     }
@@ -230,10 +291,7 @@ public final class SpeedLimitLookupTest {
         for (int every : FIX_MS) {
             for (double speed : new double[] {0.6, 1, 1.5, 2, 3, 4}) {
                 for (boolean stopping : new boolean[] {false, true}) {
-                    try (Drive d = new Drive(
-                        road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                        road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                        road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                    try (Drive d = new Drive(turnFrom45To30())) {
                         d.every = every;
                         d.speed = 10.0;
                         for (double north = 900; north <= 1000; north += 10.0 * every / 1000) d.fix(north, 0);
@@ -276,10 +334,7 @@ public final class SpeedLimitLookupTest {
             for (int every : FIX_MS) {
                 for (double speed : new double[] {0.6, 1, 1.5, 2, 3, 4}) {
                     for (boolean stopping : new boolean[] {false, true}) {
-                        try (Drive d = new Drive(
-                            road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                            road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
-                            road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                        try (Drive d = new Drive(turnFrom45To30())) {
                             d.every = every;
                             Wander wander = new Wander(random, noise, every);
                             for (int turn = 0; turn < 40; turn++, turns++) {

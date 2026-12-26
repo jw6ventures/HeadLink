@@ -16,6 +16,10 @@ import kotlin.math.min
  * one, measured from there on: a line from before a corner cuts it, and halfway round fits the
  * old road as well as the new. With no speed to go by, only fixes that moved [BASE_M] at [MOVING_MPS] count: enough
  * against 3 m of wandering, but not against 5 m.
+ *
+ * At [TURNING_MPS] to about 9 m/s, [BASE_M] takes more than a second to drive, so just after a
+ * corner it still reaches back before it, and the new road's limit would come a second late.
+ * There the last [TURN_S] alone can say that the vehicle has turned ([turned]).
  */
 class TravelHeading {
     /** A fix, and how far the vehicle had driven by then. */
@@ -58,6 +62,11 @@ class TravelHeading {
     }
 
     private fun measure(now: Behind) {
+        turned(now)?.let {
+            forgetBefore(it.from)
+            degrees = it.degrees
+            return
+        }
         val near = bearing(BASE_M, now) ?: return
         if (near.moving) {
             if (contradicts(near)) forgetBefore(near.from)
@@ -67,6 +76,20 @@ class TravelHeading {
             bearing(CRAWL_BASE_M, now)?.let { degrees = it.degrees }
             endIfContradicted(near)
         }
+    }
+
+    /**
+     * The new way of a vehicle that has just turned, by what it drove in the last [TURN_S], or null.
+     * So short a line strays more, so it must differ by [TURN_DEG]. It says nothing while the
+     * vehicle brakes: its speed can lag, and it may be about to stop and wander.
+     */
+    private fun turned(now: Behind): Bearing? {
+        val speed = now.speedMps ?: return null
+        val was = degrees ?: return null
+        if (speed < TURNING_MPS) return null
+        val last = bearing(min(BASE_M, speed * TURN_S), now) ?: return null
+        val braking = last.from.speedMps == null || last.from.speedMps - speed > BRAKED_MPS
+        return last.takeIf { it.moving && !braking && NearbyRoads.turn(was, it.degrees) > TURN_DEG }
     }
 
     private fun endIfContradicted(near: Bearing) {
@@ -96,7 +119,7 @@ class TravelHeading {
     private fun metres(from: Behind, lat: Double, lon: Double): Double = RouteFollower.distance(from.lat, from.lon, lat, lon)
 
     companion object {
-        /** Metres a heading is measured over. At one fix a second it follows a turn driven at 13 mph within a second. */
+        /** Metres a heading is measured over. */
         const val BASE_M = 8.0
 
         /** Metres a new heading is measured over at a crawl: far enough that 3 m of wandering over a long stop does not turn it. */
@@ -104,6 +127,18 @@ class TravelHeading {
 
         /** Slower than this over [BASE_M], stops included, is a crawl, metres a second. */
         const val MOVING_MPS = 3.0
+
+        /** From this speed a turn is noticed by [TURN_S] alone, metres a second: just under 8 mph, since slower turns may take longer (James, 26 December 2026). */
+        const val TURNING_MPS = 3.5
+
+        /** Seconds of driving that show a turn: one, less room for fixes sent once a second to arrive a little early. */
+        const val TURN_S = 0.9
+
+        /** Degrees by which they must differ from the way before: past [NearbyRoads.HEADING_DEG], for the noise in so short a line. */
+        const val TURN_DEG = 55.0
+
+        /** Speed lost over them by a vehicle that brakes, metres a second. */
+        const val BRAKED_MPS = 1.0
 
         /** A speed below this is a standing vehicle's, metres a second: a phone's is seldom quite 0. */
         const val STANDING_MPS = 0.5
