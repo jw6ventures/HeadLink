@@ -27,6 +27,9 @@ class TravelHeading {
 
     private val behind = ArrayDeque<Behind>()
 
+    /** [Behind.drivenM] where the vehicle last stood, or null when it has not since its position was last lost. */
+    private var stoodM: Double? = null
+
     /** Degrees, or null until the vehicle has moved far enough to say. Kept while it stands still. */
     var degrees: Double? = null
         private set
@@ -38,10 +41,11 @@ class TravelHeading {
             // A vehicle that has moved since may have turned.
             if (metres(last, lat, lon) >= BASE_M) degrees = null
             behind.clear()
+            stoodM = null
         }
         val drivenM = behind.lastOrNull()?.let { it.drivenM + driven(it, lat, lon, speedMps, atMs) } ?: 0.0
         val now = Behind(lat, lon, atMs, speedMps, drivenM)
-        if (!standing(speedMps)) measure(now)
+        if (standing(speedMps)) stoodM = drivenM else measure(now)
         // Standing, only the newest fix is kept, so a long stop fills nothing.
         if (behind.lastOrNull()?.drivenM == drivenM) behind.removeLast()
         behind.addLast(now)
@@ -52,6 +56,7 @@ class TravelHeading {
     fun onStanding() {
         val last = behind.removeLastOrNull() ?: return
         behind.addLast(Behind(last.lat, last.lon, last.atMs, 0.0, last.drivenM))
+        stoodM = last.drivenM
     }
 
     /** Metres driven since [last]: by the lower of the two speeds, so that pulling up or away adds no more than was driven. */
@@ -81,13 +86,17 @@ class TravelHeading {
     /**
      * The new way of a vehicle that has just turned, by what it drove in the last [TURN_S], or null.
      * So short a line strays more, so it must differ by [TURN_DEG]. It says nothing while the
-     * vehicle brakes: its speed can lag, and it may be about to stop and wander.
+     * vehicle brakes, when its speed can lag and it may be about to stop and wander, nor until it
+     * has driven [PULLED_AWAY_M] from a stop: its way is not yet clear of the wandering there.
      */
     private fun turned(now: Behind): Bearing? {
         val speed = now.speedMps ?: return null
         val was = degrees ?: return null
-        if (speed < TURNING_MPS) return null
-        val last = bearing(min(BASE_M, speed * TURN_S), now) ?: return null
+        if (stoodM?.let { now.drivenM - it < PULLED_AWAY_M } == true) return null
+        // By the lower speed, as [driven] counts: a vehicle speeding up out of a turn has not yet driven the newest one's metres.
+        val steady = min(speed, behind.lastOrNull()?.speedMps ?: return null)
+        if (steady < TURNING_MPS) return null
+        val last = bearing(min(BASE_M, steady * TURN_S), now) ?: return null
         val braking = last.from.speedMps == null || last.from.speedMps - speed > BRAKED_MPS
         return last.takeIf { it.moving && !braking && NearbyRoads.turn(was, it.degrees) > TURN_DEG }
     }
@@ -139,6 +148,9 @@ class TravelHeading {
 
         /** Speed lost over them by a vehicle that brakes, metres a second. */
         const val BRAKED_MPS = 1.0
+
+        /** Metres driven from a stop before [TURN_S] alone can show a turn. */
+        const val PULLED_AWAY_M = 12.0
 
         /** A speed below this is a standing vehicle's, metres a second: a phone's is seldom quite 0. */
         const val STANDING_MPS = 0.5

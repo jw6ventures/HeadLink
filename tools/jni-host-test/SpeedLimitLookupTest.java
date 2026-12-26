@@ -200,23 +200,24 @@ public final class SpeedLimitLookupTest {
 
     /**
      * North on a 45 road that goes on past the junction, then east on a 30 road, from 8 mph up,
-     * the corner falling anywhere between two fixes, the turn made at a steady speed or slowed
-     * down for from 10 m/s.
+     * the corner falling anywhere between two fixes, the turn made at a steady speed, slowed down
+     * for from 10 m/s, or sped up out of.
      */
     private static void aTurnChangesTheLimitWithinTwoSeconds() throws Exception {
         for (int every : FIX_MS) {
             for (double speed : new double[] {3.6, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 13}) {
                 for (int phase = 0; phase < 20; phase++) {
-                    turnWithinTwoSeconds(every, speed, phase / 20.0, false);
-                    if (speed < 10) turnWithinTwoSeconds(every, speed, phase / 20.0, true);
+                    turnWithinTwoSeconds(every, speed, phase / 20.0, false, 0);
+                    if (speed < 10) turnWithinTwoSeconds(every, speed, phase / 20.0, true, 0);
+                    for (double pull = 0.5; pull <= 2.5; pull += 0.5) turnWithinTwoSeconds(every, speed, phase / 20.0, false, pull);
                 }
             }
         }
     }
 
-    /** One such turn, the last fix before the corner [phase] of a step short of it. */
-    private static void turnWithinTwoSeconds(int every, double speed, double phase, boolean slowing) throws Exception {
-        String what = speed + " m/s" + (slowing ? ", slowing to it" : "") + ", a fix every " + every + " ms, " + phase + " of a step short: ";
+    /** One such turn, the last fix before the corner [phase] of a step short of it, speeding up from it by [pull] m/s a second. */
+    private static void turnWithinTwoSeconds(int every, double speed, double phase, boolean slowing, double pull) throws Exception {
+        String what = speed + " m/s" + (slowing ? ", slowing to it" : "") + (pull > 0 ? ", speeding up by " + pull : "") + ", a fix every " + every + " ms, " + phase + " of a step short: ";
         double seconds = every / 1000.0, step = speed * seconds;
         // Worked out backwards from the corner: how far north each fix is, and the speed there.
         ArrayDeque<double[]> before = new ArrayDeque<>();
@@ -233,14 +234,17 @@ public final class SpeedLimitLookupTest {
                 d.fix(fix[0], 0);
             }
             check(mph(45).equals(d.shown()), what + "45 up to the turn");
-            d.speed = speed;
+            double pace = speed + pull * seconds;
+            d.speed = pace;
             int ms = 0;
             double east = (1 - phase) * step;
             SpeedLimit now = d.fix(1000, east);
             while (!mph(30).equals(now) && ms < 10_000) {
                 check(now == null || mph(45).equals(now), what + "nothing else between");
                 ms += every;
-                east += step;
+                east += pace * seconds;
+                pace += pull * seconds;
+                d.speed = pace;
                 now = d.fix(1000, east);
             }
             // Two seconds is asked for at one fix a second. At five, a few slow turns take one fix more.
