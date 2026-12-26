@@ -26,7 +26,8 @@ default.
   turn prompts, automatic re-routing, and route preferences (avoid highways, tolls,
   unpaved roads; take a toll road only when it saves a set share of the time). The speed
   limit of the road you are on, with a route or without, where the map has one, with the
-  speed changing colour when you are over it.
+  speed changing colour when you are over it. On a route, the lanes to be in near a turn or an
+  exit where the map has them.
 - **Turn-by-turn on the instrument cluster**, on cars whose cluster shows Android Auto
   directions.
 - **Destinations** shared from OsmAnd or any other app, address search from OsmAnd's map

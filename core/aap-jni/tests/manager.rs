@@ -2,11 +2,17 @@
 //! blocking socket pairs in place of the accessory descriptor. The JNI adapter itself
 //! is exercised on a JVM by tools/jni-host-test.
 use aap_jni::manager::{
-    ensure_identity, parse_config, take_descriptor, EventKind, Events, Manager, START_BUSY,
-    START_IDENTITY_UNAVAILABLE, START_INVALID_CONFIG, START_STALE_IO, SUBMIT_UNKNOWN_HANDLE,
+    ensure_identity, guidance_lanes, parse_config, take_descriptor, EventKind, Events, Manager,
+    START_BUSY, START_IDENTITY_UNAVAILABLE, START_INVALID_CONFIG, START_STALE_IO,
+    SUBMIT_UNKNOWN_HANDLE,
 };
+use aap_proto::enums::lane_shape::Enum as Shape;
 use aap_session::{
-    accessory::Options, media::BufferFlags, projection::SensorSet, KeepaliveProfile,
+    accessory::Options,
+    media::BufferFlags,
+    navigation::{Lane, LaneDirection},
+    projection::SensorSet,
+    KeepaliveProfile,
 };
 use std::{
     io::{Read, Write},
@@ -622,6 +628,7 @@ fn projection_config_keys_are_strict() {
     // descriptor this parser has never seen.
     assert!(!defaults.session.projection.navigation);
     assert!(!defaults.session.projection.navigation_force);
+    assert!(!defaults.session.projection.navigation_lanes);
     assert_eq!(
         defaults.session.projection.navigation_units.name(),
         "imperial"
@@ -634,11 +641,13 @@ fn projection_config_keys_are_strict() {
         1,
         "/d",
         "peer_policy=first-use\nnavigation=true\nnavigation_units=metric\n\
-         navigation_interval_ms=400\nnavigation_focus_wait_ms=20000\nnavigation_force=true\n",
+         navigation_interval_ms=400\nnavigation_focus_wait_ms=20000\nnavigation_force=true\n\
+         navigation_lanes=true\n",
     ))
     .unwrap();
     assert!(nav.session.projection.navigation);
     assert!(nav.session.projection.navigation_force);
+    assert!(nav.session.projection.navigation_lanes);
     assert_eq!(nav.session.projection.navigation_units.name(), "metric");
     assert_eq!(
         nav.session.projection.navigation_interval,
@@ -694,6 +703,8 @@ fn projection_config_keys_are_strict() {
             "peer_policy=first-use\nnavigation_focus_wait_ms=60001\n",
         ),
         projection_config(1, "/d", "peer_policy=first-use\nnavigation_force=maybe\n"),
+        projection_config(1, "/d", "peer_policy=first-use\nnavigation_lanes=2\n"),
+        tls_config(1, "/d", "peer_policy=first-use\nnavigation_lanes=true\n"),
         projection_config(1, "/d", "peer_policy=first-use\nnavigation_source=live\n"),
         tls_config(1, "/d", "peer_policy=first-use\nnavigation_source=route\n"),
         // Cluster keys with another stop stage: there is no channel to open before
@@ -836,4 +847,32 @@ fn projection_session_streams_video_and_delivers_input_events() {
     assert_eq!(hu.media.len(), 4);
     assert!(hu.ids().contains(&aap_proto::ids::av::STOP_INDICATION));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The app's packed lanes: which direction starts a lane, which the route takes, and a shape
+/// the schema does not have sent as unknown rather than dropped.
+#[test]
+fn packed_lanes_are_unpacked_in_order() {
+    let direction = |shape, recommended| LaneDirection { shape, recommended };
+    let lane = |directions: &[LaneDirection]| Lane {
+        directions: directions.to_vec(),
+    };
+    assert_eq!(guidance_lanes(&[]), vec![]);
+    assert_eq!(
+        guidance_lanes(&[0x24, 0x21, 0x15, 0x37, 0x2f]),
+        vec![
+            lane(&[direction(Shape::NormalLeft, false)]),
+            lane(&[
+                direction(Shape::Straight, false),
+                direction(Shape::NormalRight, true)
+            ]),
+            lane(&[direction(Shape::SharpRight, true)]),
+            lane(&[direction(Shape::Unknown, false)]),
+        ]
+    );
+    // A first byte with no start mark is still a lane's first direction.
+    assert_eq!(
+        guidance_lanes(&[0x01]),
+        vec![lane(&[direction(Shape::Straight, false)])]
+    );
 }

@@ -49,6 +49,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import com.jw6ventures.headlink.ExitSign;
+import com.jw6ventures.headlink.Lane;
+import com.jw6ventures.headlink.LaneDirection;
 import com.jw6ventures.headlink.Maneuver;
 import com.jw6ventures.headlink.Maneuvers;
 import com.jw6ventures.headlink.NextStep;
@@ -130,6 +132,7 @@ public final class OsmAndRoutingTest {
         aBrokenTownListLeavesRoutingAlone();
         anUnsignedExitIsNamedByItsJunction();
         aPlaceNoRoadButATrackIsNearIsRefused();
+        theLanesAreTheRoadsOwn();
         aTollRoadSavingTooLittleIsLeft();
         theRoadAheadGoesOnlyWhereACarMay();
         theLimitsAreTheRoadsOwnForTheWayDriven();
@@ -1101,6 +1104,56 @@ public final class OsmAndRoutingTest {
             check(java.util.Objects.equals(expected[i], step.getLimit()),
                 way + " on piece " + i + ": " + step.getLimit() + ", expected " + expected[i]);
         }
+    }
+
+    /**
+     * The lanes of a maneuver are the road's own turn:lanes with the route's marked: at a
+     * motorway exit and at a street's turn. A maneuver whose road has no turn:lanes has none,
+     * though OsmAnd makes some up from the number of lanes.
+     */
+    private static void theLanesAreTheRoadsOwn() throws Exception {
+        LaneDirection left = LaneDirection.LEFT, through = LaneDirection.STRAIGHT, right = LaneDirection.RIGHT, slight = LaneDirection.SLIGHT_RIGHT;
+        Path file = Files.createTempFile("osmand-lanes", ".obf");
+        try {
+            Files.write(file, SyntheticObf.lanedRoads());
+            OsmAndRouter router = new OsmAndRouter(() -> List.of(OsmAndRouter.MapFile.of(file.toFile())));
+            try {
+                double[] start = {SyntheticObf.LANED_START[0] + 0.001, LON}, end = SyntheticObf.LANED_END, far = SyntheticObf.UNLANED_END;
+                Route turned = route(router, new RouteRequest(start[0], start[1], end[0] - 0.001, end[1]));
+                List<Lane> exit = lanesNear(turned, SyntheticObf.LANED_EXIT);
+                check(List.of(new Lane(List.of(through), null), new Lane(List.of(through, slight), slight), new Lane(List.of(slight), slight))
+                    .equals(exit), "the exit's three lanes, the last two for it: " + exit);
+                List<Lane> turn = lanesNear(turned, SyntheticObf.LANED_JUNCTION);
+                check(List.of(new Lane(List.of(left), left), new Lane(List.of(left, through), left), new Lane(List.of(right), null))
+                    .equals(turn), "the street's three, the first two for the left turn: " + turn);
+                check(turned.getManeuverIndices().length == 3 && turned.getLanes().getKnown() == 2,
+                    "the ramp's end has no turn:lanes, and no lanes: " + turned.getLanes().getKnown() + "/" + turned.getManeuverIndices().length);
+                boolean[] fast = turned.getLanes().getFastRoads();
+                int offRamp = turned.getManeuverIndices()[1];
+                check(fast.length == turned.getPoints() && fast[0] && fast[offRamp - 1] && !fast[offRamp],
+                    "the motorway and its link are fast roads, the street is not");
+                Route untagged = route(router, new RouteRequest(start[0], start[1], far[0], far[1] - 0.001));
+                check(at(untagged, SyntheticObf.UNLANED_EXIT) >= 0 && lanesNear(untagged, SyntheticObf.UNLANED_EXIT) == null,
+                    "an exit with a lane count and no turn:lanes has none: " + lanesNear(untagged, SyntheticObf.UNLANED_EXIT));
+            } finally {
+                router.close();
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /** The position of the maneuver within 20 m of [place], or -1. */
+    private static int at(Route route, double[] place) {
+        for (int k = 0; k < route.getManeuverIndices().length; k++) {
+            int i = route.getManeuverIndices()[k];
+            if (RouteFollower.Companion.distance(route.getLatitudes()[i], route.getLongitudes()[i], place[0], place[1]) < 20) return k;
+        }
+        return -1;
+    }
+
+    private static List<Lane> lanesNear(Route route, double[] place) {
+        return route.getLanes().at(at(route, place));
     }
 
     /**

@@ -231,15 +231,15 @@ public final class SpeedLimitTest {
             RoutePreview.INSTANCE.writeChoice(file, 1L, limited());
             sameLimits(RoutePreview.INSTANCE.readChoice(file).getSecond(), 0, "read back");
             // A version 7 file is the same bytes less the limits: a count, three starts and
-            // numbers, and a unit for each of the two that have one.
+            // numbers, a unit for each of the two that have one, and version 9's lanes: none, in a byte.
             byte[] bytes = Files.readAllBytes(file.toPath());
-            byte[] old = Arrays.copyOf(bytes, bytes.length - (4 + 3 * 8 + 2));
+            byte[] old = Arrays.copyOf(bytes, bytes.length - (4 + 3 * 8 + 2 + 1));
             old[3] = 7;
             Files.write(file.toPath(), old);
             Route restored = RoutePreview.INSTANCE.readChoice(file).getSecond();
             check(restored.getPoints() == 11 && restored.getSpeedLimits().at(0) == null, "a route saved before reads back with none");
             byte[] odd = bytes.clone();
-            odd[bytes.length - (3 * 8 + 2) + 6] = 100;
+            odd[bytes.length - (3 * 8 + 2 + 1) + 6] = 100;
             Files.write(file.toPath(), odd);
             try {
                 RoutePreview.INSTANCE.readChoice(file);
@@ -273,14 +273,14 @@ public final class SpeedLimitTest {
         DashboardChoices d = new DashboardChoices();
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
-            d.getAdaptiveZoom(), d.getVoiceInput(), settings, d.getPanes(), d.getPressGuardMillis());
+            d.getAdaptiveZoom(), d.getVoiceInput(), settings, d.getPanes(), d.getPressGuardMillis(), d.getLaneGuidance());
         return new Dashboard(layout, "t", ZoneId.of("UTC"), unit, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
     }
 
     private static UpcomingTurn driving(SpeedLimit limit) {
         return new UpcomingTurn("Turn right onto Main Street", 480.0, Maneuvers.TURN_NORMAL_RIGHT, 0, "Main Street", 4023.0, 600,
-            List.of(), limit, true);
+            List.of(), limit, null, true);
     }
 
     /** A frame at [shown] in the dashboard's unit, or with no speed reading. */

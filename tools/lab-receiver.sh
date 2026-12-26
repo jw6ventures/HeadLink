@@ -39,6 +39,10 @@
 # LAB_NAVIGATION_CLUSTER=none makes the receiver never announce a cluster, which is what
 # Prodigy does unaided and may be what the vehicle does; the source then sends nothing
 # unless LAB_NAVIGATION_FORCE=1.
+# LAB_NAVIGATION_LANES=1 has the source send one fixed maneuver with lanes instead of the
+# script, which has none. The receiver prints each step's lanes as LaneShape numbers, a
+# lane's own joined by "+" and a recommended one marked "*", and wants at least one step
+# with lanes. Without it a step with lanes is a failure.
 #
 # LAB_AUDIO=1 opens one PCM MEDIA audio channel and streams the lab tone on it; the
 # received PCM is written to $OPENAUTO_CACHE/receiver/audio.pcm. LAB_UNDERFLOW_AFTER=N
@@ -121,6 +125,7 @@ demo)
         -e LAB_NAVIGATION="${LAB_NAVIGATION:-}" \
         -e LAB_NAVIGATION_CLUSTER="${LAB_NAVIGATION_CLUSTER:-start}" \
         -e LAB_NAVIGATION_FORCE="${LAB_NAVIGATION_FORCE:-}" \
+        -e LAB_NAVIGATION_LANES="${LAB_NAVIGATION_LANES:-}" \
         -e LAB_SENSOR_LOCATION="${LAB_SENSOR_LOCATION:-}" \
         -e LAB_PROJECTION_MS="${LAB_PROJECTION_MS:-20000}" \
         "$RECEIVER_IMAGE" sh -c '
@@ -153,6 +158,7 @@ demo)
             if [ -n "$LAB_NAVIGATION" ] || [ "$LAB_SCRIPT" = navigation ]; then
                 set -- "$@" --navigation
                 [ -n "$LAB_NAVIGATION_FORCE" ] && set -- "$@" --navigation-force
+                [ -n "$LAB_NAVIGATION_LANES" ] && set -- "$@" --navigation-lanes
             fi
         elif [ "$LAB_STOP_AFTER" != version ]; then
             set -- "$@" --hold-ms "$LAB_HOLD_MS"
@@ -191,6 +197,7 @@ demo)
                 # Forcing is the source being told to send regardless, so the receiver
                 # expects a sequence even with no cluster announced.
                 [ -n "$LAB_NAVIGATION_FORCE" ] && receiver_args="$receiver_args --navigation-expect sequence"
+                [ -n "$LAB_NAVIGATION_LANES" ] && receiver_args="$receiver_args --navigation-lanes some"
             fi
         fi
         # shellcheck disable=SC2086 # deliberate word splitting of the built argument list

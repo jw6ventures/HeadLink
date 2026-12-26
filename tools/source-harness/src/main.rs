@@ -12,7 +12,7 @@ use aap_session::{
     discovery::VideoPreference,
     input::TouchSpace,
     media::MediaLink,
-    navigation::Units,
+    navigation::{Source, Units},
     now_playing::NowPlayingLink,
     projection::{SensorSet, SetupField},
     transport::{run_with_progress, Cancellation},
@@ -33,6 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod lanes;
 mod scene;
 mod tone;
 
@@ -93,6 +94,8 @@ projection options (--stop-after projection):
                                                 (default imperial)
   --navigation-force                            send the sequence even when the head unit
                                                 announces no cluster and grants no focus
+  --navigation-lanes                            send one fixed maneuver with lanes instead
+                                                of the scripted sequence, which has none
   --navigation-interval-ms N                    shortest gap between cluster updates
                                                 (default 1000; raised to the head unit's
                                                 advertised minimum_interval_ms)
@@ -224,6 +227,12 @@ fn parse_options(args: &[String]) -> Result<Options, Box<dyn Error>> {
         }
         if flag == "--navigation-force" {
             o.config.projection.navigation_force = true;
+            continue;
+        }
+        if flag == "--navigation-lanes" {
+            o.config.projection.navigation_lanes = true;
+            o.config.projection.navigation_source = Source::Route;
+            o.config.guidance = Some(Arc::new(lanes::guidance()));
             continue;
         }
         if flag == "--open-all-channels" {

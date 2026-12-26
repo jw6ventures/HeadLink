@@ -79,11 +79,14 @@ data class SpeedLimitSign(val limit: Int, val unit: SpeedUnit, val box: Box) {
         /**
          * The badge in the map pane's top-right corner with its top edge at [top], which is
          * under the turn card while one is drawn. Half as tall again as a map bubble: larger
-         * than a control, because it is read and not pressed.
+         * than a control, because it is read and not pressed. Smaller where, under a lane
+         * row, that would reach into the bubbles on the right: on a third-width map at 1080p.
          */
         fun of(layout: DashboardLayout, limit: Int, unit: SpeedUnit, top: Int): SpeedLimitSign {
-            val height = layout.bubbleSize * 3 / 2
-            val width = if (unit == SpeedUnit.MPH) layout.bubbleSize * 5 / 4 else height
+            val full = layout.bubbleSize * 3 / 2
+            val fits = !layout.laneRow || top + full <= layout.mapExpand.y
+            val height = if (fits) full else maxOf(layout.bubbleSize * 3 / 4, layout.mapExpand.y - layout.margin - top)
+            val width = if (unit == SpeedUnit.MPH) layout.bubbleSize * 5 / 4 * height / full else height
             return SpeedLimitSign(limit, unit, Box(layout.map.right - layout.margin - width, top, width, height))
         }
     }

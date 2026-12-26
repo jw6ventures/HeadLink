@@ -21,8 +21,9 @@
 //
 // And files of other roads alone (network): a toll shortcut beside a slightly longer free
 // detour (tollShortcut), and primary roads whose direction only the car profile's own rules
-// tell (onewayRules), one road in pieces with different speed limits (limitedRoads), and any
-// roads with any tags (taggedRoads), for SpeedLimitLookupTest.
+// tell (onewayRules), one road in pieces with different speed limits (limitedRoads), a
+// motorway and a street whose junctions have turn:lanes or none (lanedRoads), and any roads
+// with any tags (taggedRoads), for SpeedLimitLookupTest.
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -219,6 +220,41 @@ final class SyntheticObf {
         {"maxspeed", "100"},
         {"maxspeed", "100", "maxspeed:motorcar", "80"},
     };
+
+    /** Where [lanedRoads]' tagged exit, untagged exit and street junction are, and where the trips end. */
+    static final double[] LANED_START = {LAT, LON}, LANED_EXIT = {LAT + 0.02, LON}, UNLANED_EXIT = {LAT + 0.04, LON},
+        LANED_JUNCTION = {LAT + 0.025, LON + 0.02}, LANED_END = {LAT + 0.035, LON + 0.02}, UNLANED_END = {LAT + 0.045, LON + 0.03};
+
+    /**
+     * A three-lane motorway north from LANED_START, turn:lanes through|through;slight_right|slight_right
+     * up to LANED_EXIT, and three lanes with no turn:lanes on to UNLANED_EXIT and past it. The
+     * first exit ends at a two-way street with none; that runs east, turn:lanes:forward
+     * left|left;through|right (and :backward through|through, for the other way), to
+     * LANED_JUNCTION, where a street crosses it. The second exit runs on to UNLANED_END.
+     */
+    static byte[] lanedRoads() throws IOException {
+        ByteArrayOutputStream head = head();
+        int exitLanes = ONEWAY_MOTORCAR_NO + 1, streetLanes = exitLanes + 1, otherWay = exitLanes + 2, threeLanes = exitLanes + 3,
+            twoLanes = exitLanes + 4;
+        rule(head, "turn:lanes", "through|through;slight_right|slight_right");
+        rule(head, "turn:lanes:forward", "left|left;through|right");
+        rule(head, "turn:lanes:backward", "through|through");
+        rule(head, "lanes", "3");
+        rule(head, "lanes", "2");
+        double[] ramp = {LAT + 0.025, LON + 0.005};
+        return network(head,
+            new Road(line(LANED_START[0], LON, LANED_EXIT[0], LON, 8), MOTORWAY, ONEWAY, threeLanes, exitLanes),
+            new Road(line(LANED_EXIT[0], LON, UNLANED_EXIT[0], LON, 8), MOTORWAY, ONEWAY, threeLanes),
+            new Road(line(UNLANED_EXIT[0], LON, LAT + 0.06, LON, 8), MOTORWAY, ONEWAY, twoLanes),
+            new Road(new double[][] {LANED_EXIT, {LAT + 0.021, LON + 0.001}, {LAT + 0.022, LON + 0.005}, ramp}, LINK, ONEWAY, twoLanes),
+            new Road(line(LAT + 0.025, LON + 0.002, ramp[0], ramp[1], 2), PRIMARY),
+            new Road(line(ramp[0], ramp[1], LANED_JUNCTION[0], LANED_JUNCTION[1], 6), PRIMARY, streetLanes, otherWay),
+            new Road(line(LANED_JUNCTION[0], LANED_JUNCTION[1], LANED_JUNCTION[0], LON + 0.03, 4), PRIMARY),
+            new Road(line(LANED_JUNCTION[0], LANED_JUNCTION[1], LANED_END[0], LANED_END[1], 4), PRIMARY),
+            new Road(line(LAT + 0.015, LANED_JUNCTION[1], LANED_JUNCTION[0], LANED_JUNCTION[1], 4), PRIMARY),
+            new Road(new double[][] {UNLANED_EXIT, {LAT + 0.042, LON + 0.001}, {LAT + 0.044, LON + 0.003}, {LAT + 0.045, LON + 0.005}, UNLANED_END},
+                LINK, ONEWAY, twoLanes));
+    }
 
     /** One straight primary road east from LAT, LON in pieces, each with [LIMITED_ROADS]' tags. */
     static byte[] limitedRoads() throws IOException {

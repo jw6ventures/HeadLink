@@ -1053,7 +1053,7 @@ class OsmAndRouter(
          * [segments] as a [Route]: the geometry point by point, each point's time spread
          * along its segment by distance, a maneuver wherever OsmAnd put a turn after the
          * first segment, the road each stretch drives, the speed limits, and the exit sign
-         * at a junction that has one. [hierarchyCost] is the highway hierarchy's whole cost of a route it found,
+         * and the lanes at a junction that has them. [hierarchyCost] is the highway hierarchy's whole cost of a route it found,
          * else null: the segments' own costs are summed.
          */
         @JvmStatic
@@ -1065,6 +1065,8 @@ class OsmAndRouter(
             val exits = ArrayList<Int>()
             val commands = ArrayList<Int>()
             val signs = ArrayList<ExitSign?>()
+            val lanes = ArrayList<List<Lane>?>()
+            val fastRoads = ArrayList<Boolean>()
             val roadStarts = ArrayList<Int>()
             val roadNames = ArrayList<String?>()
             val limitStarts = ArrayList<Int>()
@@ -1102,6 +1104,7 @@ class OsmAndRouter(
                 val shared = first > 0
                 val seconds = segment.segmentTime.toDouble()
                 val roadClass = PaceRoad.roadOf(road.highway)
+                val fast = OsmAndLanes.isFast(road.highway)
                 var walked = 0.0
                 point = segment.startPointIndex
                 var k = -1
@@ -1116,10 +1119,12 @@ class OsmAndRouter(
                         lons += lon
                         times += (clock + if (lengths > 0) seconds * walked / lengths else 0.0).toFloat()
                         classes += roadClass
+                        fastRoads += fast
                         junctions += joined == true
                     } else {
                         // The shared point starts this segment's stretch, and is a junction if either side says so.
                         classes[classes.size - 1] = roadClass
+                        fastRoads[fastRoads.size - 1] = fast
                         if (joined == true) junctions[junctions.size - 1] = true
                     }
                     if (point == segment.endPointIndex) break
@@ -1146,6 +1151,7 @@ class OsmAndRouter(
                     exits += if (turn!!.isRoundAbout) turn.exitOut else 0
                     commands += command
                     signs += exitSign(segments, s)
+                    lanes += OsmAndLanes.of(turn, segments.getOrNull(s - 1))
                 }
             }
             if (lats.size < 2) throw RoutingException("no route found")
@@ -1174,6 +1180,7 @@ class OsmAndRouter(
                 paceClasses,
                 searchCost = if (weighed > 0.0) weighed else total,
                 speedLimits = RouteLimits(limitStarts.toIntArray(), limits.toTypedArray()),
+                lanes = RouteLanes(lanes, fastRoads.toBooleanArray()),
             ).withTimeScale(options.timeFactor)
         }
 

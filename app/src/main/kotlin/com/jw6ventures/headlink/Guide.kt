@@ -645,6 +645,7 @@ object Guide {
                 stepSeconds = step.seconds,
                 destinationMetres = step.destinationMetres,
                 destinationSeconds = shown(step.destinationSeconds),
+                lanes = ClusterLanes.packed(step.lanes),
             )
         }
         if (code == NativeBridge.NOW_PLAYING_CHANGED) published++
@@ -727,6 +728,8 @@ class UpcomingTurn @JvmOverloads constructor(
     val later: List<LaterStep> = emptyList(),
     /** The speed limit where the vehicle is on the route, or null when there is none to show. */
     val limit: SpeedLimit? = null,
+    /** The lanes before the maneuver, once it is near enough to show them ([NextStep.lanesNear]), or null. */
+    val lanes: List<Lane>? = null,
     /**
      * Whether the vehicle is being guided along the route, so [limit] is the one to show even
      * when it is null. Otherwise the limit is [SpeedLimitLookup]'s.
@@ -772,7 +775,8 @@ class UpcomingTurn @JvmOverloads constructor(
         @JvmStatic
         fun guiding(state: FollowState, step: NextStep, destinationSeconds: Int): UpcomingTurn = UpcomingTurn(
             step.instruction, step.metres, step.maneuver.type, step.maneuver.exit, step.onto,
-            step.destinationMetres, destinationSeconds, step.later, step.limit, onRoute = state == FollowState.ON_ROUTE,
+            step.destinationMetres, destinationSeconds, step.later, step.limit, step.lanesNear,
+            onRoute = state == FollowState.ON_ROUTE,
         )
 
         /** A route with no fix on it yet. Blank: the card draws nothing for it. */

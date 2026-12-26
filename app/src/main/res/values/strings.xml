@@ -41,6 +41,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="navigation_cluster_help">Turn-by-turn on the vehicle\'s own cluster: send the next maneuver of the route being followed to the instrument display behind the wheel. Needs no permission; the cluster shows nothing until a destination is set, and the head unit may show nothing at all, which affects nothing else.</string>
     <string name="navigation_script_help">Play the fixed demonstration sequence on the cluster instead of the route — for checking the cluster without a destination or a drive.</string>
     <string name="navigation_force_help">Send the maneuvers even if the vehicle never offers its cluster: some head units advertise the service and then stay silent, and this turns one drive into two answers — whether it offers the cluster, and what it shows when told regardless. The report records that nothing was waited for.</string>
+    <string name="navigation_lanes_help">An experiment: also send the vehicle\'s cluster the lanes before each maneuver and which ones the route uses. It is not known whether any head unit shows them, or what else it does with them; turn this off if the cluster misbehaves. The dashboard\'s own lanes do not depend on it.</string>
     <string name="audio_out_help">Audio out over USB: send this app\'s own audio (a test tone) to the vehicle speakers. Needs no permission — the audio is generated here, not captured from another app — and the head unit may refuse it, which affects nothing else.</string>
     <string name="media_access_label">Now-playing access</string>
     <string name="media_info_help">Media controls: let the head unit\'s transport buttons control whatever is playing on this phone, and tell it what is playing</string>
@@ -131,6 +132,8 @@ Incomplete from a previous run: %3$s</string>
     <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts. Takes effect when projection next starts.</string>
     <string name="over_limit_margin_label">Over-limit margin</string>
     <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone. Takes effect when projection next starts.</string>
+    <string name="lane_guidance_label">Show lane guidance</string>
+    <string name="lane_guidance_help">Near a turn or an exit, the turn card shows the lanes of the road you are on and which of them your route uses, where the map has them: within a mile on motorways and trunk roads, a quarter of a mile on other roads. The lanes are the map\'s and can be out of date: the road\'s own markings are the ones that count. Takes effect when projection next starts.</string>
     <string name="day_night_label">Day/night</string>
     <string name="notifications_on_dashboard">Notifications on the dashboard</string>
     <string name="call_controls">Call controls</string>
@@ -199,6 +202,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="navigation_cluster_label">Turn-by-turn on the cluster</string>
     <string name="navigation_units_label">Cluster distance units</string>
     <string name="navigation_force_label">Send even if the cluster stays silent</string>
+    <string name="navigation_lanes_label">Send lanes to the cluster</string>
     <string name="navigation_script_label">Demonstration sequence</string>
     <string name="notifications_on_dashboard_help">Shows alerting notifications in the dashboard\'s second tile: the app, the sender or title, and one line of text. Needs notification access. They are held in memory for the drive only, and never saved or reported. Turned off, no notification is read.</string>
     <string name="notification_exclusions_label">Hidden apps</string>

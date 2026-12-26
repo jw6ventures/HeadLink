@@ -351,6 +351,7 @@ cluster) are enabled only while idle with Stop after = projection.
 | Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. Takes effect at the next projection. |
 | Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. Takes effect at the next projection. |
 | Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect at the next projection. |
+| Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. Takes effect at the next projection. |
 | Map side | map left | Map right is the other choice. Hidden with the demo scene. |
 | Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect at the next projection. |
 | Vehicle marker colour | blue | White, yellow, orange, green, red or magenta |
@@ -402,8 +403,9 @@ See [connecting.md](connecting.md) for the start rules, standby and the loop gua
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Turn-by-turn on the cluster | on | Sends the followed route's next maneuver to the cluster |
-| Cluster distance units | imperial | Metric is the other choice. Shown only with turn-by-turn on, as are the next two. |
+| Cluster distance units | imperial | Metric is the other choice. Shown only with turn-by-turn on, as are the next three. |
 | Send even if the cluster stays silent | on | Sends without waiting for the head unit to offer the cluster. Required for Ford SYNC 4, which never offers one ([navigation.md](navigation.md)). |
+| Send lanes to the cluster | off | An experiment: sends the lanes before each maneuver too. What Ford does with them is unknown ([navigation.md](navigation.md#lane-guidance)). |
 | Demonstration sequence | off | Plays a fixed maneuver script instead of the route |
 
 **Notifications and calls**

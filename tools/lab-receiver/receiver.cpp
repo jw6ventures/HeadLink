@@ -1363,6 +1363,9 @@ struct Capabilities {
     /// unit that never announces one — and is overridable, because a source told to send
     /// regardless is the other half of that experiment.
     bool navigationExpectSequence = true;
+    /// Whether steps may carry lanes (none, any), or at least one has to (some). The app
+    /// sends them only with its own switch on.
+    QString navigationLanes = "none";
     /// Advertise one PCM MEDIA audio channel on ChannelId::MediaAudio (4), at the
     /// conventional 48000/16/2 (P5.3).
     bool audio = false;
@@ -1492,6 +1495,20 @@ void addChannels(oaa::SessionConfig& config, const Capabilities& caps)
 
 } // namespace
 
+/// The lanes of one step from the left: a lane's `LaneShape` numbers joined by "+", each
+/// recommended one marked "*", as "4,1,1+5*,5*"; or "-" with no lanes.
+static QString describeLanes(const oaa::hu::NavigationLaneGuidance& lanes)
+{
+    QStringList described;
+    for (const auto& lane : lanes) {
+        QStringList shapes;
+        for (const auto& direction : lane.directions)
+            shapes << QString::number(direction.shape) + (direction.recommended ? "*" : "");
+        described << shapes.join('+');
+    }
+    return described.isEmpty() ? QString("-") : described.join(',');
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -1530,6 +1547,10 @@ int main(int argc, char** argv)
                                               "silence, or auto (sequence when a cluster is "
                                               "announced, silence when it is not).",
                                               "what", "auto");
+    QCommandLineOption navigationLanesOption("navigation-lanes",
+                                             "Lanes in the maneuver steps: none, any (allowed), "
+                                             "or some (at least one step has them).",
+                                             "what", "none");
     QCommandLineOption underflowOption("underflow-after",
                                        "Send 0x800B AUDIO_UNDERFLOW after this many audio buffers "
                                        "(0 never). No open-source head unit sends it.", "n", "0");
@@ -1639,7 +1660,7 @@ int main(int argc, char** argv)
                        toleranceOption, trackOption, trackIntervalOption, trackFileOption,
                        trackSpeedOption, mapSideOption, nightOption, callControlsOption,
                        navigationOption, navigationClusterOption, navigationIntervalOption,
-                       navigationExpectOption, trafficModeOption, offerLayoutOption, etaOutOption,
+                       navigationExpectOption, navigationLanesOption, trafficModeOption, offerLayoutOption, etaOutOption,
                        weatherModeOption, weatherDirOption, positionOption, poiOption, poiAheadOption,
                        congestionKbpsOption, congestionFrameMsOption, congestionSlowOption,
                        congestionNormalOption, congestionExpectOption});
@@ -1875,6 +1896,11 @@ int main(int argc, char** argv)
         QTextStream(stderr) << "invalid --navigation-expect\n";
         return 1;
     }
+    caps.navigationLanes = parser.value(navigationLanesOption);
+    if (!QStringList{"none", "any", "some"}.contains(caps.navigationLanes)) {
+        QTextStream(stderr) << "invalid --navigation-lanes\n";
+        return 1;
+    }
     caps.navigationExpectSequence = navigationExpect == "sequence"
                                     || (navigationExpect == "auto" && caps.navigationCluster);
     if (script == "navigation" && !projection) {
@@ -2038,6 +2064,8 @@ int main(int argc, char** argv)
     int navStepUnit = -1, navStepValue = 0;
     qint64 navTimeToStep = -1, navTimeToArrival = -1;
     int navLanes = 0, navDestinations = 0;
+    // Steps that carried lanes, and those of them that recommended none.
+    int navLaneSteps = 0, navLaneStepsUnmarked = 0;
     bool navEtaString = false;
     // P9.4: the cluster's time to the destination as it changed, with the first rise and the
     // largest one while the cluster's state held, which is live traffic's delay arriving.
@@ -2152,12 +2180,19 @@ int main(int argc, char** argv)
                                 guideNamedSteps++;
                         }
                         navLanes = snapshot.lanes.size();
+                        const QString laneShapes = describeLanes(snapshot.lanes);
+                        if (navLanes > 0) {
+                            navLaneSteps++;
+                            if (!laneShapes.contains('*'))
+                                navLaneStepsUnmarked++;
+                        }
                         navDestinations = snapshot.destinations.size();
                         // The road name and the instruction are not printed: they are
                         // scripted here, and the rule they would establish is not
                         // (spec §10). The maneuver and the counts are the evidence.
                         out << "receiver_navigation_step=maneuver=" << navManeuver
                             << " steps=" << snapshot.stepCount << " lanes=" << navLanes
+                            << " lane_shapes=" << laneShapes
                             << " destinations=" << navDestinations << "\n";
                         out.flush();
                     });
@@ -5441,9 +5476,16 @@ int main(int argc, char** argv)
                 check(navigation->states > 0, "the cluster was never told a navigation state");
                 check(navigation->notifications > 0, "no maneuver arrived on the cluster channel");
                 check(navigation->distances > 0, "no distance arrived on the cluster channel");
-                // Semantic, not pictorial, and no lanes this project could
-                // fill from a real route.
-                check(navLanes == 0, QString("%1 lane groups were sent").arg(navLanes));
+                // Lanes only from an app told to send them, and always with the
+                // route's own marked.
+                if (caps.navigationLanes == "none")
+                    check(navLaneSteps == 0,
+                          QString("%1 steps carried lanes nobody asked for").arg(navLaneSteps));
+                if (caps.navigationLanes == "some")
+                    check(navLaneSteps > 0, "no step carried lanes");
+                check(navLaneStepsUnmarked == 0,
+                      QString("%1 steps carried lanes with none recommended")
+                          .arg(navLaneStepsUnmarked));
                 // The clock format is unrecorded and the source does not know the
                 // vehicle's.
                 check(!navEtaString, "an estimated time of arrival string was sent");
@@ -5467,6 +5509,7 @@ int main(int argc, char** argv)
                 << " updates=" << navigation->updates
                 << " cluster=" << (navigation->announceCluster() ? "announced" : "none")
                 << " maneuver=" << navManeuver << " lanes=" << navLanes
+                << " lane_steps=" << navLaneSteps
                 << " destinations=" << navDestinations
                 << " expect=" << (caps.navigationExpectSequence ? "sequence" : "silence")
                 << " unit=" << navStepUnit << " value=" << navStepValue

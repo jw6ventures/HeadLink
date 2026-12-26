@@ -164,6 +164,11 @@
 #   tiles kept at most over 110 km, and its thread beside a search that holds the router's.
 #   SpeedLimitReplay scores it over a real map and is run by hand (docs/navigation.md,
 #   "Speed limits").
+# * LaneGuidanceTest: lane guidance - the lanes kept by every route made from another and by
+#   the route file, one saved without them and one with impossible ones; what the cluster is
+#   sent; how near a maneuver has to be on each kind of road, and every state that shows none;
+#   and the turn card's lane row, with offers, too many lanes and the setting off. The lanes
+#   read off a map are OsmAndRoutingTest's. Its drawing needs a screen.
 # * SimSignalTest, PlayersTest, NotificationFeedTest and CallStateTest: P7's phone-side
 #   backends — the multi-SIM signal rows and network label, the idle media pane's player
 #   order, the flex tile's notification filter and feed with what a dismissed one comes back
@@ -392,6 +397,7 @@ java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" SpeedLimitLookupTest
+java -cp "$out:$classes:$stdlib:$vtm:$osmand" LaneGuidanceTest
 java -cp "$out:$classes:$stdlib" RouteCaptureTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoutePlannerTest "${OBF_DIR:-}"
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoadAheadTest "${OBF_DIR:-}"

@@ -1558,7 +1558,14 @@ object DashboardDrawing {
         val box = layout.turnCard
         if (box.width <= 0 || box.height <= 0) return
         drawCardPlate(canvas, paint, box, palette)
-        drawTurn(canvas, paint, layout, card, box, layout.turnIcon, palette)
+        drawTurn(canvas, paint, layout, card, layout.turnWords, layout.turnIcon, palette)
+        drawLanes(canvas, paint, layout, card, false, palette)
+    }
+
+    /** The lane row along the bottom of the turn card, or of the turn's part while an [offer] is up. */
+    private fun drawLanes(canvas: Canvas, paint: Paint, layout: DashboardLayout, card: TurnCard, offer: Boolean, palette: DashboardPalette) {
+        val lanes = card.lanes ?: return
+        LaneDrawing.draw(canvas, paint, lanes, lanes.indices.map { layout.laneCell(it, lanes.size, offer) }, palette)
     }
 
     /** The turn card's solid plate and rim. */
@@ -1630,13 +1637,13 @@ object DashboardDrawing {
         val box = layout.offerCard
         if (box.width <= 0 || box.height <= 0) return
         drawCardPlate(canvas, paint, box, palette)
-        val turn = layout.offerTurn
         if (card != null) {
             if (layout.offerTurnStreet) {
-                drawTurn(canvas, paint, layout, card, turn, layout.offerTurnIcon, palette)
+                drawTurn(canvas, paint, layout, card, layout.offerTurnWords, layout.offerTurnIcon, palette)
             } else {
                 drawTurnUnderIcon(canvas, paint, layout, card, palette)
             }
+            drawLanes(canvas, paint, layout, card, true, palette)
         }
         // The line between the two parts, in the rim's colour.
         val part = layout.offerPart
@@ -1645,7 +1652,7 @@ object DashboardDrawing {
         if (layout.offerTurnStreet) {
             canvas.drawRect(part.x + layout.margin.toFloat(), part.y.toFloat(), part.right - layout.margin.toFloat(), part.y + hair, paint)
         } else {
-            canvas.drawRect(part.x.toFloat(), part.y + layout.margin.toFloat(), part.x + hair, part.bottom - layout.margin.toFloat(), paint)
+            canvas.drawRect(part.x.toFloat(), part.y + layout.margin.toFloat(), part.x + hair, layout.offerTurn.bottom - layout.margin.toFloat(), paint)
         }
 
         val text = layout.offerText
@@ -1688,7 +1695,7 @@ object DashboardDrawing {
         card: TurnCard,
         palette: DashboardPalette,
     ) {
-        val part = layout.offerTurn
+        val part = layout.offerTurnWords
         val icon = layout.offerTurnIcon
         drawManeuver(canvas, paint, Maneuvers.glyph(card.maneuver, card.exit), icon, palette.accent, palette.dim, palette.tile)
         val inset = maxOf(1, layout.margin / 2).toFloat()
