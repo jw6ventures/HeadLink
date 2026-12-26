@@ -157,6 +157,9 @@ Ford's nine sensor types and fills seven of them.
 - **It never sends `InstrumentClusterStart`**, unless the lab adds one. Ford doesn't send
   it either, which is why the app's "send regardless" box is on by default.
   `LAB_NAVIGATION_CLUSTER=none` reproduces Ford; `LAB_NAVIGATION_FORCE=1` ticks the box.
+  `LAB_NAVIGATION_LANES=1` has the source send lanes: `source-harness` one fixed maneuver, the
+  app those of its route. The receiver prints each step's `lane_shapes`, `LaneShape` numbers from
+  the left with the recommended ones starred. Without it, a step with lanes fails the run.
 - It hardcodes the navigation channel as 9 (Ford uses 11, `hu-sim` 11), which usefully
   catches a source that hardcodes either.
 - Its `upcomingRoad` field actually holds the instruction text, and road names land in
@@ -198,6 +201,7 @@ position), `guidance`, `daynight`, `controls`, `endroute`, `calls`, `speech`, `c
 | `LAB_FAVORITES`, `LAB_RECENT`, `LAB_REORDER=1` | seed the favorites tile and the recent slot; drag a row on the phone |
 | `LAB_NIGHT`, `LAB_MARKER`, `LAB_DIAGNOSTICS` | day/night signal and seeded display settings |
 | `LAB_NAVIGATION`, `LAB_NAVIGATION_CLUSTER`, `LAB_NAVIGATION_FORCE` | the cluster channel and Ford's no-announcement behaviour |
+| `LAB_NAVIGATION_LANES=1` | turns on *Send lanes to the cluster*; the receiver prints the lanes of each step that has some, and fails on a step whose lanes have none recommended. Not yet run |
 | `LAB_AUDIO=1` | adds the USB audio channel to any script |
 | `LAB_TRAFFIC=offer\|closure\|off\|drive\|render` | live traffic against the HERE stand-in (`tools/here-standin/`, scenarios written by `LabTraffic.java`). Every run, pass or fail, keeps the whole logcat, `top.txt` and the adb server's transport trace (`adb.*.log`, copied by the one exit trap that also stops the sampler, the stand-in and the emulator). `offer` and `render` also check, apart from its saving, that the first offer came from the way round of a look before that look ended. 24 Nov 2026 with the second traffic review's fixes, all five passed: `offer` `20261124T222653Z` (first offer 19 s after the traffic arrived, 5 min against the host's 5; the a2 update stopped look 1 within 140 ms of being laid on the route, and look 2's way round was taken at 14 min against the host's 13 to 16), `closure` `20261124T221147Z` (one re-route round the closure 30–130 m ahead, not through it), `off` `20261124T221442Z`, `drive` `20261124T221828Z`, `render` `20261124T222503Z`. The render failure just before (`20261124T222243Z`) was the first form of the offer-order check, which wanted the look's end in the report although render saves it while look 1 still searches. The earlier `offer` failure (`20261124T194609Z`) was the emulator's adb link dropping (adbd "host-17: connection terminated: write failed" at the same millisecond as the app's IO_EOF), not the app |
 | `LAB_TRAFFIC_SELECTION=here\|tomtom\|here_tomtom\|tomtom_here`, `LAB_TRAFFIC_TANDEM=combined\|failover` | which provider the `LAB_TRAFFIC` run uses (default `here`, `combined`). The stand-in serves TomTom tiles and incidents converted from the same scenarios, with its own key. Every run checks `traffic_selection`; `off` expects zero connections. The other runs check the stand-in's counts: `tomtom_tiles` and `tomtom_incidents` at least 1 when TomTom is held, else 0, and HERE `flow` at least 1 when HERE is, else 0. `offer` and `render` also check `traffic_providers_held`: `HERE+TomTom` for Combined; for Failover the first provider, because the stand-in always answers it. 25 Nov 2026, all five passed: `LAB_TRAFFIC=offer LAB_TRAFFIC_SELECTION=tomtom` `20261125T045011Z` (delay 646 s, host 646 s; 18 tiles and 2 incident requests; first offer 5 min, taken 14 min, host 13 to 16), `LAB_TRAFFIC=closure LAB_TRAFFIC_SELECTION=here_tomtom` `20261125T045309Z` (one closure re-route, held `HERE+TomTom`, 24 requests, none after off), `LAB_TRAFFIC=offer LAB_TRAFFIC_SELECTION=here_tomtom LAB_TRAFFIC_TANDEM=failover` `20261125T050550Z` (held `HERE`, no TomTom request), `LAB_TRAFFIC=off LAB_TRAFFIC_SELECTION=here_tomtom` `20261125T050841Z` (no connection) and the default `LAB_TRAFFIC=offer` `20261125T051228Z` (HERE unchanged, no TomTom request) |
@@ -300,6 +304,8 @@ Pixel lab. Most features also have host tests for their logic.
 | 12/24-hour clock | Host | not rendered anywhere |
 | Zoom buttons, marker colour | Lab | |
 | Turn card, trip panel, End route | Lab | how SYNC reacts to getting its cluster back mid-session is unseen |
+| Lanes on the turn card | Host | `OsmAndRoutingTest` (synthetic file), `LaneGuidanceTest`, `PaneLayoutTest`; still frames of the real drawing code on a desktop JVM at three displays, by day and night. 25 Dec 2026: with no lanes, or the setting off, 576 such frames (every map share, side and offer layout, offers under a finger included) were pixel for pixel those of the build before. Not on a real OsmAnd file, in the emulator lab or on the truck |
+| Lanes on the cluster | Host, Lab | off by default. 25 Dec 2026, `tools/lab-receiver.sh`: one fixed maneuver's lanes decoded as `4,1,1+5*,5*`, none with the switch off. Not yet sent from the app in the emulator lab; what Ford does with them is unverified |
 | Street names on maneuvers | Lab | which cluster line Ford shows them on is unknown |
 | Failed re-route recovery | Lab | `LAB_REROUTE=fail` |
 | Re-route avoids an instant U-turn | Host | OsmAnd's car profile charges 300 s for setting off backwards; until 0.12 BRouter's 180 s no-go circle, a guess to tune |
@@ -387,6 +393,8 @@ Known unknowns:
 
 - Whether Ford's cluster icon matches the maneuver sent, whether it reads tenths of a mile,
   what it shows at a route's end, and which line carries the street name.
+- Whether Ford's cluster draws lanes, ignores them or misbehaves when they are sent, and how
+  many real maneuvers have `turn:lanes` in the map.
 - Whether Ford sends a second night signal mid-session.
 - Whether Ford keeps sending fixes while the vehicle is stopped. The route is held as
   "followed" while projecting for that reason.

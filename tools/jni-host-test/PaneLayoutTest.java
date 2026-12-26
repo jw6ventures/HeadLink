@@ -324,21 +324,74 @@ public final class PaneLayoutTest {
 
     private static void theMapsOwnControlsAreApart(DashboardLayout base, String at) {
         for (OfferLayout offerLayout : OfferLayout.values()) {
-            DashboardLayout l = new DashboardLayout(base.getX(), base.getY(), base.getWidth(), base.getHeight(), base.getMapOnLeft(),
+            DashboardLayout bare = new DashboardLayout(base.getX(), base.getY(), base.getWidth(), base.getHeight(), base.getMapOnLeft(),
                 offerLayout, base.getArrangement());
-            Box map = l.getMap();
-            for (int cards = 0; cards < 3; cards++) {
-                int top = l.poiButtonsTop(cards >= 1, cards == 2);
-                String with = at + (cards == 0 ? "no card" : cards == 1 ? "a turn card" : "an offer " + offerLayout);
-                List<Box> controls = new ArrayList<>(l.mapControls(top));
-                // The last is the whole line the ODbL credit is on; the credit is at its right.
-                controls.set(controls.size() - 1, openStreetMapCredit(l));
-                if (cards == 1) controls.add(l.getTurnCard());
-                if (cards == 2) controls.add(l.getOfferCard());
-                for (Box control : controls) check(inside(control, map), with + ": a map control is on the map: " + control + " in " + map);
-                apart(controls, with + ": the map's controls");
-                if (cards == 2) theOfferFits(l, with);
-                if (cards < 2) theBadgeIsClear(l, controls, top, with);
+            theMapsOwnControlsAreApart(bare, offerLayout, at);
+            DashboardLayout laned = bare.withLaneRow(true);
+            theMapsOwnControlsAreApart(laned, offerLayout, at + "lanes, ");
+            theLaneRowOnlyAddsItself(bare, laned, at + offerLayout + ": ");
+            theLanesAreInTheirPart(laned, at + offerLayout + ": ");
+        }
+    }
+
+    private static void theMapsOwnControlsAreApart(DashboardLayout l, OfferLayout offerLayout, String at) {
+        Box map = l.getMap();
+        for (int cards = 0; cards < 3; cards++) {
+            int top = l.poiButtonsTop(cards >= 1, cards == 2);
+            String with = at + (cards == 0 ? "no card" : cards == 1 ? "a turn card" : "an offer " + offerLayout);
+            List<Box> controls = new ArrayList<>(l.mapControls(top));
+            // The last is the whole line the ODbL credit is on; the credit is at its right.
+            controls.set(controls.size() - 1, openStreetMapCredit(l));
+            if (cards == 1) controls.add(l.getTurnCard());
+            if (cards == 2) controls.add(l.getOfferCard());
+            for (Box control : controls) check(inside(control, map), with + ": a map control is on the map: " + control + " in " + map);
+            apart(controls, with + ": the map's controls");
+            if (cards == 2) theOfferFits(l, with);
+            if (cards < 2) theBadgeIsClear(l, controls, top, with);
+        }
+    }
+
+    /**
+     * A lane row makes the card its own height taller, moves what is placed from the card's
+     * bottom down by as much, and leaves what the card said, and Take and Keep's sizes, alone.
+     */
+    private static void theLaneRowOnlyAddsItself(DashboardLayout bare, DashboardLayout laned, String at) {
+        int row = laned.getTurnCard().getHeight() - bare.getTurnCard().getHeight();
+        check(row > 0 && laned.withLaneRow(false).getTurnCard().equals(bare.getTurnCard()), at + "a taller card, and back: " + row);
+        check(bare.getTurnWords().equals(bare.getTurnCard()), at + "without a row the words have the whole card");
+        check(laned.getTurnWords().equals(bare.getTurnCard()) && laned.getTurnIcon().equals(bare.getTurnIcon())
+            && laned.getOfferTurnWords().equals(bare.getOfferTurn()) && laned.getOfferTurnIcon().equals(bare.getOfferTurnIcon()),
+            at + "the icon, the distance and the street stay");
+        check(laned.getMarkerBelow() - bare.getMarkerBelow() == (laned.getTurnCard().getBottom() - laned.getMap().getY()) / 2
+            - (bare.getTurnCard().getBottom() - bare.getMap().getY()) / 2, at + "the marker follows");
+        check(laned.poiButtonsTop(true, false) - bare.poiButtonsTop(true, false) == row
+            && laned.poiButtonsTop(true, true) - bare.poiButtonsTop(true, true) == row
+            && laned.poiButtonsTop(false, false) == bare.poiButtonsTop(false, false), at + "so do the place buttons");
+        check(laned.getRoutesView().getY() - bare.getRoutesView().getY() == row
+            && laned.getOfferView().getY() - bare.getOfferView().getY() == row, at + "and the framed map");
+        for (int i = 0; i < 2; i++) {
+            Box now = laned.offerButton(i), was = bare.offerButton(i);
+            check(now.getWidth() == was.getWidth() && now.getHeight() == was.getHeight(), at + "offer button " + i + " keeps its size: " + now);
+        }
+    }
+
+    /** Every number of lanes that fits is inside the row, in order and wide enough; too many do not fit. */
+    private static void theLanesAreInTheirPart(DashboardLayout l, String at) {
+        for (boolean offer : new boolean[] {false, true}) {
+            Box part = offer ? l.getOfferTurn() : l.getTurnCard();
+            Box words = offer ? l.getOfferTurnWords() : l.getTurnWords();
+            int row = part.getHeight() - words.getHeight();
+            check(!l.laneRowFits(0, offer) && !l.laneRowFits(200, offer), at + "no lanes, or far too many: no row");
+            check(l.laneRowFits(offer ? 3 : 6, offer), at + (offer ? "three lanes fit beside an offer" : "six lanes fit the card"));
+            for (int count = 1; l.laneRowFits(count, offer); count++) {
+                List<Box> cells = new ArrayList<>();
+                for (int i = 0; i < count; i++) cells.add(l.laneCell(i, count, offer));
+                for (Box cell : cells) {
+                    check(inside(cell, part) && cell.getY() >= words.getBottom(), at + "a lane is under the words: " + cell + " in " + part);
+                    check(cell.getWidth() >= row * DashboardLayout.LANE_MIN_WIDTH_PERCENT / 100, at + "no lane is too narrow: " + cell);
+                    if (offer) check(!cell.overlaps(l.offerButton(0)) && !cell.overlaps(l.getOfferText()), at + "clear of the offer: " + cell);
+                }
+                for (int i = 1; i < count; i++) check(cells.get(i).getX() == cells.get(i - 1).getRight(), at + "left to right");
             }
         }
     }

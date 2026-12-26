@@ -14,7 +14,7 @@ use aap_session::{
     discovery::VideoPreference,
     media::{BufferFlags, MediaLink, DEFAULT_AUDIO_LIMIT},
     mic::{MicLink, MicRead},
-    navigation::{GuidanceLink, RouteState, Source, Units},
+    navigation::{GuidanceLink, Lane, LaneDirection, RouteState, Source, Units},
     now_playing::{NowPlaying, NowPlayingLink},
     projection::{AppEvent, SensorSet, SetupField},
     version::Profile,
@@ -74,6 +74,31 @@ pub const GUIDANCE_ARRIVED: i32 = 3;
 /// The driver ended the route (P7.4): `INACTIVE`, and the cluster handed back until the
 /// next route asks for it again. Idle keeps it.
 pub const GUIDANCE_ENDED: i32 = 4;
+
+/// Most bytes of packed lanes read with a maneuver: 16 lanes of 3 directions, the app's own
+/// bounds. More than that is no lanes at all.
+pub const GUIDANCE_LANES_LIMIT: usize = 48;
+/// In a byte of packed lanes, beside its `LaneShape` in the low four bits: the route takes
+/// this direction from its lane.
+const LANE_RECOMMENDED: u8 = 0x10;
+/// In a byte of packed lanes: the first direction of a lane.
+const LANE_START: u8 = 0x20;
+
+/// The lanes before a maneuver as the app packs them (`ClusterLanes.kt`): a byte for each
+/// direction of each lane, from the left. A shape the schema does not have is `UNKNOWN`.
+pub fn guidance_lanes(packed: &[u8]) -> Vec<Lane> {
+    let mut lanes: Vec<Lane> = Vec::new();
+    for byte in packed {
+        let direction = LaneDirection::new(i32::from(byte & 0x0f), byte & LANE_RECOMMENDED != 0);
+        match lanes.last_mut() {
+            Some(lane) if byte & LANE_START == 0 => lane.directions.push(direction),
+            _ => lanes.push(Lane {
+                directions: vec![direction],
+            }),
+        }
+    }
+    lanes
+}
 
 /// Longest accepted configuration text.
 pub const CONFIG_LIMIT: usize = 4096;
@@ -264,6 +289,9 @@ pub struct StartConfig {
 /// come from. `route` plays what the app publishes through `submit_guidance` instead of
 /// the scripted demonstration.
 ///
+/// `navigation_lanes` (`true`/`false`, default `false`, projection only) also sends the
+/// lanes before each of those maneuvers, which the report records; the script has none.
+///
 /// `congestion_restart` (`true`/`false`, default `true`, projection only): restart the
 /// video stream when the head unit keeps falling behind (spec §8.2).
 ///
@@ -406,6 +434,10 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
             }
             "navigation_force" => {
                 session.projection.navigation_force = boolean(key, value)?;
+                projection_keys = true;
+            }
+            "navigation_lanes" => {
+                session.projection.navigation_lanes = boolean(key, value)?;
                 projection_keys = true;
             }
             "audio_focus_wait_ms" => {

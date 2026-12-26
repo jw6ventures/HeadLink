@@ -13,10 +13,10 @@ use jni_sys::{
     JavaVM, JNI_ERR, JNI_OK, JNI_VERSION_1_6,
 };
 use manager::{
-    EventKind, Events, Manager, CONFIG_LIMIT, GUIDANCE_ARRIVED, GUIDANCE_ENDED, GUIDANCE_GUIDING,
-    GUIDANCE_IDLE, GUIDANCE_REROUTING, MIC_INTERNAL_ERROR, NOW_PLAYING_INTERNAL_ERROR,
-    NOW_PLAYING_INVALID, START_CALLBACK_INVALID, START_INTERNAL_ERROR, START_INVALID_CONFIG,
-    START_INVALID_DESCRIPTOR, SUBMIT_INTERNAL_ERROR, SUBMIT_INVALID_BUFFER,
+    guidance_lanes, EventKind, Events, Manager, CONFIG_LIMIT, GUIDANCE_ARRIVED, GUIDANCE_ENDED,
+    GUIDANCE_GUIDING, GUIDANCE_IDLE, GUIDANCE_LANES_LIMIT, GUIDANCE_REROUTING, MIC_INTERNAL_ERROR,
+    NOW_PLAYING_INTERNAL_ERROR, NOW_PLAYING_INVALID, START_CALLBACK_INVALID, START_INTERNAL_ERROR,
+    START_INVALID_CONFIG, START_INVALID_DESCRIPTOR, SUBMIT_INTERNAL_ERROR, SUBMIT_INVALID_BUFFER,
 };
 use std::{
     ffi::{c_void, CStr, CString},
@@ -164,7 +164,7 @@ unsafe fn register(vm: *mut JavaVM) -> jint {
         ),
         (
             c"nativeSubmitGuidance",
-            c"(JIJIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;DIDI)I",
+            c"(JIJIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;DIDI[B)I",
             native_submit_guidance as *mut c_void,
         ),
         (
@@ -258,7 +258,7 @@ unsafe extern "system" fn native_start(
         return START_INVALID_DESCRIPTOR;
     };
     let result = catch_unwind(AssertUnwindSafe(|| unsafe {
-        let config = match read_config(env, config) {
+        let config = match read_bytes(env, config, CONFIG_LIMIT) {
             Some(config) => config,
             None => return START_INVALID_CONFIG,
         };
@@ -271,19 +271,20 @@ unsafe extern "system" fn native_start(
     result.unwrap_or(START_INTERNAL_ERROR)
 }
 
-unsafe fn read_config(env: *mut JNIEnv, config: jbyteArray) -> Option<Vec<u8>> {
-    if config.is_null() {
+/// The bytes of `array`, or `None` when it is null, longer than `limit` or unreadable.
+unsafe fn read_bytes(env: *mut JNIEnv, array: jbyteArray, limit: usize) -> Option<Vec<u8>> {
+    if array.is_null() {
         return None;
     }
-    let len = jni!(env, GetArrayLength, config)?;
-    if len < 0 || len as usize > CONFIG_LIMIT {
+    let len = jni!(env, GetArrayLength, array)?;
+    if len < 0 || len as usize > limit {
         return None;
     }
     let mut bytes = vec![0u8; len as usize];
     jni!(
         env,
         GetByteArrayRegion,
-        config,
+        array,
         0,
         len,
         bytes.as_mut_ptr().cast()
@@ -437,9 +438,9 @@ unsafe extern "system" fn native_submit_now_playing(
 }
 
 /// `NativeBridge.nativeSubmitGuidance(handle, state, step, maneuver, exit, instruction,
-/// onto, road, stepMetres, stepSeconds, destinationMetres, destinationSeconds)`. Publishes
+/// onto, road, stepMetres, stepSeconds, destinationMetres, destinationSeconds, lanes)`. Publishes
 /// the guidance loop's state for a route-driven `navigation` channel (P6.5). The maneuver
-/// fields, road names included, are read only for `GUIDANCE_GUIDING`. Returns 0 (changed), 1 (unchanged), or a negative
+/// fields, road names and the lanes [`guidance_lanes`] unpacks included, are read only for `GUIDANCE_GUIDING`. Returns 0 (changed), 1 (unchanged), or a negative
 /// `NOW_PLAYING_*` code. Never blocks on the transport.
 #[allow(clippy::too_many_arguments)]
 unsafe extern "system" fn native_submit_guidance(
@@ -457,6 +458,7 @@ unsafe extern "system" fn native_submit_guidance(
     step_seconds: jint,
     destination_metres: f64,
     destination_seconds: jint,
+    lanes: jbyteArray,
 ) -> jint {
     let state = match state {
         GUIDANCE_IDLE => RouteState::Idle,
@@ -477,7 +479,10 @@ unsafe extern "system" fn native_submit_guidance(
             .with_roads(
                 &read_string(env, onto).unwrap_or_default(),
                 &read_string(env, road).unwrap_or_default(),
-            ),
+            )
+            .with_lanes(guidance_lanes(
+                &read_bytes(env, lanes, GUIDANCE_LANES_LIMIT).unwrap_or_default(),
+            )),
         ),
         _ => return NOW_PLAYING_INVALID,
     };

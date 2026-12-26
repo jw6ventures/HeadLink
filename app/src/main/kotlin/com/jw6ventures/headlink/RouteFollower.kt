@@ -49,6 +49,10 @@ class NextStep @JvmOverloads constructor(
     val sign: ExitSign? = null,
     /** The speed limit of the stretch being driven, or null when it has none or the vehicle is not on the route. */
     val limit: SpeedLimit? = null,
+    /** The lanes before this maneuver, or null where the map has none. The cluster gets them at any distance. */
+    val lanes: List<Lane>? = null,
+    /** [lanes] once the dashboard is to show them: on the route and within [RouteLanes.shownWithinM], else null. */
+    val lanesNear: List<Lane>? = null,
 )
 
 /** A maneuver past the next one, and the metres along the route from the vehicle to it. */
@@ -95,6 +99,9 @@ class RouteFollower(val route: Route, private val generation: Long) {
     /** The exit sign of each of [steps], or null: what the route carries for that maneuver. */
     private val signs: List<ExitSign?>
 
+    /** The lanes of each of [steps], or null, as [signs] are its signs. */
+    private val lanes: List<List<Lane>?>
+
     var state = FollowState.JOINING
         private set
 
@@ -119,10 +126,11 @@ class RouteFollower(val route: Route, private val generation: Long) {
         val found = route.maneuverIndices.indices.mapNotNull { k ->
             val index = route.maneuverIndices[k]
             val command = route.commands.getOrElse(k) { TurnCommand.CONTINUE }
-            Maneuvers.of(command, route.exitNumbers.getOrElse(k) { 0 })?.let { Triple(index.coerceIn(0, count - 1), it, route.exitSign(k)) }
+            Maneuvers.of(command, route.exitNumbers.getOrElse(k) { 0 })?.let { k to (index.coerceIn(0, count - 1) to it) }
         }
-        signs = found.map { it.third } + null
-        steps = found.map { it.first to it.second }.let { pairs ->
+        signs = found.map { (k, _) -> route.exitSign(k) } + null
+        lanes = found.map { (k, _) -> route.lanes.at(k) } + null
+        steps = found.map { it.second }.let { pairs ->
             // The destination is a step of its own at the last point. OsmAnd's router
             // marks none ([OsmAndRouter.command] has no turn type for it); a route that
             // does end in one is not given a second.
@@ -185,6 +193,7 @@ class RouteFollower(val route: Route, private val generation: Long) {
         val stepM = along[index] - from + lead
         val destinationM = totalM - from + lead
         val sign = if (maneuver.type == Maneuvers.DESTINATION) null else signs.getOrNull(k)
+        val stepLanes = if (maneuver.type == Maneuvers.DESTINATION) null else lanes.getOrNull(k)
         // An exit's sign says more than the ramp's name, which is usually none.
         val onto = if (maneuver.type == Maneuvers.DESTINATION) null else sign?.label ?: route.roadAt(index)
         return NextStep(
@@ -204,6 +213,8 @@ class RouteFollower(val route: Route, private val generation: Long) {
             },
             sign = sign,
             limit = if (onRoute) route.speedLimits.at(segmentAt(from)) else null,
+            lanes = stepLanes,
+            lanesNear = stepLanes?.takeIf { onRoute && stepM <= route.lanes.shownWithinM(segmentAt(from)) },
         )
     }
 

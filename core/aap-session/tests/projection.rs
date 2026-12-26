@@ -2,6 +2,7 @@
 //! AV setup, focus, flow control and congestion recovery, input mapping, sensors,
 //! keepalive during setup, and shutdown. Media comes from the test-pattern encoder, so
 //! parameter sets and IDRs are real H.264.
+use aap_proto::enums::lane_shape::Enum as LaneShape;
 use aap_proto::{
     decode, encode_message, ids,
     messages::{
@@ -15,7 +16,7 @@ use aap_session::{
     input::TouchSpace,
     media::{self, BufferFlags, Submit},
     mic::MicRead,
-    navigation::{Guidance, Leg, RouteState, Script, Source as NavSource},
+    navigation::{Guidance, Lane, LaneDirection, Leg, RouteState, Script, Source as NavSource},
     now_playing::{NowPlaying, PlaybackState},
     projection::{AppEvent, AudioStart, SensorSet, SetupField, VoiceSessionKind},
     Category, Config, Session, Stage, StopAfter,
@@ -3334,6 +3335,64 @@ fn a_live_route_puts_its_road_names_on_the_cluster() {
         !report.contains("Main Street") && !report.contains("Elm Avenue"),
         "{report}"
     );
+}
+
+/// The lanes sent with a live maneuver, with `navigation_lanes` as `on` has it, and the report.
+fn lanes_on_the_cluster(on: bool) -> (Vec<Vec<(i32, bool)>>, String) {
+    let (mut s, mut hu, t0) = start(navigation_hu(Cluster::OnOpen, NavFocus::Projected), |c| {
+        c.projection.navigation = true;
+        c.projection.navigation_source = NavSource::Route;
+        c.projection.navigation_lanes = on;
+    });
+    let media = s.media();
+    let mut source = Source::new(800, 480);
+    media.submit(CONFIG, 0, &source.config());
+    let (frame, flags) = source.frame(true);
+    media.submit(flags, 1_000, &frame);
+
+    let direction = |shape, recommended| LaneDirection { shape, recommended };
+    let lanes = vec![
+        Lane {
+            directions: vec![direction(LaneShape::NormalLeft, false)],
+        },
+        Lane {
+            directions: vec![
+                direction(LaneShape::Straight, false),
+                direction(LaneShape::SlightRight, true),
+            ],
+        },
+    ];
+    // 5 km away: the cluster gets the lanes with the maneuver, not when the dashboard shows them.
+    s.guidance().publish(RouteState::Guiding(
+        Guidance::live(1, 8, None, "Turn right", 5000.0, 300, 9000.0, 600).with_lanes(lanes),
+    ));
+    pump(&mut s, &mut hu, t0 + Duration::from_millis(10));
+    let step = &hu.nav_notifications.last().expect("a maneuver").steps[0];
+    let sent = step
+        .lanes
+        .iter()
+        .map(|lane| {
+            lane.directions
+                .iter()
+                .map(|d| (d.shape.unwrap(), d.is_recommended.unwrap()))
+                .collect()
+        })
+        .collect();
+    (sent, s.report().to_string())
+}
+
+/// A lane is an entry, each of its arrows a direction, and only the route's own on a lane it
+/// uses is recommended; the report says that lanes were on and nothing about them.
+#[test]
+fn a_live_route_puts_its_lanes_on_the_cluster_only_when_asked() {
+    let (sent, report) = lanes_on_the_cluster(true);
+    assert_eq!(sent, vec![vec![(4, false)], vec![(1, false), (3, true)]]);
+    assert!(report.contains("navigation_lanes_on=true"), "{report}");
+    assert!(!report.contains("SLIGHT_RIGHT"), "{report}");
+
+    let (sent, report) = lanes_on_the_cluster(false);
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(report.contains("navigation_lanes_on=false"), "{report}");
 }
 
 /// A live route's whole life on the wire: nothing before there is a route, `ACTIVE` and

@@ -120,6 +120,7 @@ public final class AppSettingsTest {
         check(!d.getNotificationsPaused(), "not paused");
         check(!d.getCallControls(), "call controls off");
         check(d.getSpeedLimit().equals(new SpeedLimitSettings(true, SpeedLimitMargin.PERCENT_10)), "speed limit shown, 10% margin");
+        check(d.getLaneGuidance() && !d.getNavigationLanes(), "lanes on the turn card, and none sent to the cluster");
         check("10%".equals(d.toStored().get("over_limit_margin")), "the margin stored by name");
         // P8.1 (docs/audio-and-speech.md, "Settings").
         check(d.getReadAloud(), "read aloud when tapped: on");
@@ -333,6 +334,10 @@ public final class AppSettingsTest {
                     && !key.contains("location")), "no one-shot option is stored: " + key);
         }
         // APP09, spec section 10: a stale key from an earlier build turns nothing on.
+        PerAttempt none = PerAttempt.Companion.getNONE();
+        check(stored("navigation_lanes", true).attempt(PINS, none).getNavigationLanes()
+                && !stored("navigation_lanes", true, "navigation", false).attempt(PINS, none).getNavigationLanes()
+                && !stored().attempt(PINS, none).getNavigationLanes(), "lanes go to the cluster only when asked for, with the cluster");
         check(!stored("sensor_location", true).attempt(PINS, PerAttempt.Companion.getNONE()).getSensorLocation(),
                 "a stored position option is ignored");
     }
@@ -353,7 +358,7 @@ public final class AppSettingsTest {
                 "notification_exclusions", excluded, "notifications_paused", true, "call_controls", true,
                 "read_aloud", false, "speech_media", "duck", "wireless_keep_awake", false,
                 "wireless_auto_start", false, "route_capture", true,
-                "speed_limit_shown", false, "over_limit_margin", "5");
+                "speed_limit_shown", false, "over_limit_margin", "5", "lane_guidance", false, "navigation_lanes", true);
         SavedSettings d = new SavedSettings();
         // Every field moved off its default, so a key that failed to read would show.
         check(!changed.getProfile().equals(d.getProfile()) && changed.getKeyframeSeconds() == 60
@@ -364,10 +369,11 @@ public final class AppSettingsTest {
                 && !changed.getReadAloud() && changed.getSpeechMedia() == SpeechMedia.DUCK
                 && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart()
                 && changed.getRouteCapture()
-                && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5)),
+                && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5))
+                && !changed.getLaneGuidance() && changed.getNavigationLanes(),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 77, "77 fields stored, one key each: " + form.size());
+        check(form.size() == 79, "79 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }

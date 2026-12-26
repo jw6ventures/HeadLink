@@ -21,9 +21,9 @@
 //! reading four independent tables could put a maneuver 300 m away and 40 s away in the
 //! same message and have neither be wrong on its own.
 //!
-//! **What is deliberately not here.** No lanes: the schema carries `NavigationLane` and
-//! P6 puts lane guidance out of scope, and filling it from a script would make
-//! the gate evidence claim a capability this project has no way to produce for real. No
+//! **What is deliberately not here.** No lanes in the script: a live maneuver has the ones
+//! the app read off its map ([`Guidance::with_lanes`]), and lanes invented here would make
+//! the gate evidence claim something no road said. No
 //! turn images: P6 starts semantic rather than pictorial, and the only wire path
 //! that ever carried image bytes is deprecated. No estimated time of arrival string: the
 //! field is a `string` of unrecorded format and this source does not know the vehicle's
@@ -36,7 +36,10 @@
 //! through its own link; the wire path is unchanged. The script stays, because it is the
 //! only source that can put a whole maneuver sequence on a cluster without a drive — which
 //! is what G9 was passed with, and what the lab's `navigation` script still checks.
-use aap_proto::{enums::maneuver_type, messages::DistanceDisplayUnit};
+use aap_proto::{
+    enums::{lane_shape, maneuver_type},
+    messages::DistanceDisplayUnit,
+};
 use std::{
     fmt,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -351,11 +354,35 @@ impl Script {
                     step_seconds: seconds(step_metres),
                     destination_metres,
                     destination_seconds: seconds(destination_metres),
+                    lanes: Vec::new(),
                 });
             }
             start = end;
         }
         None
+    }
+}
+
+/// One lane of the road before a maneuver: the ways its arrows point, from the left.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lane {
+    pub directions: Vec<LaneDirection>,
+}
+
+/// One of a lane's arrows, and whether it is the one the route takes from that lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaneDirection {
+    pub shape: lane_shape::Enum,
+    pub recommended: bool,
+}
+
+impl LaneDirection {
+    /// `shape` is a raw `LaneShape`; one the schema does not have is `UNKNOWN`.
+    pub fn new(shape: i32, recommended: bool) -> Self {
+        Self {
+            shape: lane_shape::Enum::try_from(shape).unwrap_or(lane_shape::Enum::Unknown),
+            recommended,
+        }
     }
 }
 
@@ -376,6 +403,9 @@ pub struct Guidance {
     pub step_seconds: i64,
     pub destination_metres: f64,
     pub destination_seconds: i64,
+    /// The lanes before the maneuver, from the left, or none where they are not known. Sent
+    /// only with [`crate::projection::ProjectionConfig::navigation_lanes`].
+    pub lanes: Vec<Lane>,
 }
 
 impl Guidance {
@@ -434,6 +464,7 @@ impl Guidance {
             step_seconds: step_seconds.max(0),
             destination_metres: metres(destination_metres).max(metres(step_metres)),
             destination_seconds: destination_seconds.max(step_seconds).max(0),
+            lanes: Vec::new(),
         }
     }
 }
@@ -452,6 +483,12 @@ impl Guidance {
             vec![onto]
         };
         self.current_road = crate::now_playing::clean(current_road.trim());
+        self
+    }
+
+    /// The lanes the app's map has before a live maneuver.
+    pub fn with_lanes(mut self, lanes: Vec<Lane>) -> Self {
+        self.lanes = lanes;
         self
     }
 }

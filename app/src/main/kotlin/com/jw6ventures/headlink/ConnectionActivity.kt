@@ -127,6 +127,7 @@ class ConnectionActivity : Activity() {
     private lateinit var navigationCheck: CompoundButton
     private lateinit var navigationUnitsSpinner: Spinner
     private lateinit var navigationForceCheck: CompoundButton
+    private lateinit var navigationLanesCheck: CompoundButton
     private lateinit var navigationScriptCheck: CompoundButton
     private lateinit var mediaAccessText: TextView
     private lateinit var mediaAccessButton: Button
@@ -155,6 +156,7 @@ class ConnectionActivity : Activity() {
     private lateinit var adaptiveZoomGlideSpinner: Spinner
     private lateinit var clockFormatSpinner: Spinner
     private lateinit var speedLimitCheck: CompoundButton
+    private lateinit var laneGuidanceCheck: CompoundButton
     private lateinit var overLimitMarginSpinner: Spinner
     private lateinit var overLimitMarginLabels: ArrayAdapter<String>
     private lateinit var dayNightSpinner: Spinner
@@ -251,6 +253,7 @@ class ConnectionActivity : Activity() {
     private lateinit var panesCard: View
     private lateinit var navigationUnitsRow: View
     private lateinit var navigationForceRow: View
+    private lateinit var navigationLanesRow: View
     private lateinit var navigationScriptRow: View
     private lateinit var sensorLocationRow: View
     private lateinit var routeInput: EditText
@@ -545,6 +548,7 @@ class ConnectionActivity : Activity() {
             audio = intent.getBooleanExtra(EXTRA_LAB_AUDIO, false),
             navigation = intent.getBooleanExtra(EXTRA_LAB_NAVIGATION, false),
             navigationForce = intent.getBooleanExtra(EXTRA_LAB_NAVIGATION_FORCE, false),
+            navigationLanes = intent.getBooleanExtra(EXTRA_LAB_NAVIGATION_LANES, false),
             navigationScript = intent.getBooleanExtra(EXTRA_LAB_NAVIGATION_SCRIPT, false),
             softwareEncoder = intent.getBooleanExtra(EXTRA_LAB_SOFTWARE_ENCODER, false),
             videoPreference = intent.getStringExtra(EXTRA_LAB_VIDEO_PREFERENCE)
@@ -1574,6 +1578,8 @@ class ConnectionActivity : Activity() {
             if (navigationCheck.isChecked) View.VISIBLE else View.GONE
         navigationForceCheck.isEnabled = navigationUnitsSpinner.isEnabled
         navigationForceRow.visibility = navigationUnitsRow.visibility
+        navigationLanesCheck.isEnabled = navigationUnitsSpinner.isEnabled
+        navigationLanesRow.visibility = navigationUnitsRow.visibility
         navigationScriptCheck.isEnabled = navigationUnitsSpinner.isEnabled
         navigationScriptRow.visibility = navigationUnitsRow.visibility
         // The grant is made and withdrawn in Settings, so it is re-read on every render
@@ -2812,6 +2818,8 @@ class ConnectionActivity : Activity() {
         // SYNC 4.0 never sends InstrumentClusterStart, so waiting for it sends nothing.
         // Lab runs still take it from EXTRA_LAB_NAVIGATION_FORCE, off unless asked.
         navigationForceCheck = switch(R.string.navigation_force_label)
+        // Off by default: what a cluster does with lanes is not known. Lab runs take it from EXTRA_LAB_NAVIGATION_LANES.
+        navigationLanesCheck = switch(R.string.navigation_lanes_label)
         navigationScriptCheck = switch(R.string.navigation_script_label)
         mediaAccessText = ui.caption()
         mediaAccessButton = button(R.string.media_access_grant) { grantNotificationAccess() }
@@ -2849,6 +2857,7 @@ class ConnectionActivity : Activity() {
         adaptiveZoomGlideSpinner = spinner(AdaptiveZoomSettings.GLIDE_MILLIS.map(AdaptiveZoomSettings::glideLabel))
         clockFormatSpinner = spinner(ClockFormat.LABELS)
         speedLimitCheck = switch(R.string.speed_limit_label)
+        laneGuidanceCheck = switch(R.string.lane_guidance_label)
         overLimitMarginLabels = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ArrayList<String>())
         labelOverLimitMargins(AppSettings.load(this).speedUnit)
         overLimitMarginSpinner = Spinner(this).apply { adapter = overLimitMarginLabels }
@@ -3175,6 +3184,7 @@ class ConnectionActivity : Activity() {
         )
         navigationUnitsRow = ui.labelled(R.string.navigation_units_label, null, navigationUnitsSpinner)
         navigationForceRow = ui.withHelp(navigationForceCheck, R.string.navigation_force_label, R.string.navigation_force_help)
+        navigationLanesRow = ui.withHelp(navigationLanesCheck, R.string.navigation_lanes_label, R.string.navigation_lanes_help)
         navigationScriptRow = ui.withHelp(navigationScriptCheck, R.string.navigation_script_label, R.string.navigation_script_help)
         weatherRows = listOf(
             weatherStatusText,
@@ -3190,6 +3200,7 @@ class ConnectionActivity : Activity() {
                 speedUnitRow,
                 ui.withHelp(speedLimitCheck, R.string.speed_limit_label, R.string.speed_limit_help),
                 ui.labelled(R.string.over_limit_margin_label, R.string.over_limit_margin_help, overLimitMarginSpinner),
+                ui.withHelp(laneGuidanceCheck, R.string.lane_guidance_label, R.string.lane_guidance_help),
                 ui.labelled(R.string.clock_format_label, R.string.clock_format_help, clockFormatSpinner),
                 mapSideRow,
                 mapShareRow,
@@ -3233,6 +3244,7 @@ class ConnectionActivity : Activity() {
                 ui.withHelp(navigationCheck, R.string.navigation_cluster_label, R.string.navigation_cluster_help),
                 navigationUnitsRow,
                 navigationForceRow,
+                navigationLanesRow,
                 navigationScriptRow,
             ),
             ui.card(
@@ -3398,6 +3410,7 @@ class ConnectionActivity : Activity() {
         navigationCheck.isChecked = saved.navigation
         navigationUnitsSpinner.setSelection(SessionSettings.NAVIGATION_UNITS.indexOf(saved.navigationUnits))
         navigationForceCheck.isChecked = saved.navigationForce
+        navigationLanesCheck.isChecked = saved.navigationLanes
         navigationScriptCheck.isChecked = saved.navigationScript
         softwareEncoderCheck.isChecked = saved.softwareEncoder
         videoPreferenceSpinner.setSelection(SessionSettings.VIDEO_PREFERENCES.indexOf(saved.videoPreference))
@@ -3426,6 +3439,7 @@ class ConnectionActivity : Activity() {
         adaptiveZoomGlideSpinner.setSelection(AdaptiveZoomSettings.GLIDE_MILLIS.indexOf(saved.adaptiveZoom.glideMillis))
         clockFormatSpinner.setSelection(saved.clockFormat.ordinal)
         speedLimitCheck.isChecked = saved.speedLimit.shown
+        laneGuidanceCheck.isChecked = saved.laneGuidance
         overLimitMarginSpinner.setSelection(saved.speedLimit.margin.ordinal)
         dayNightSpinner.setSelection(saved.dayNight.ordinal)
         notificationsOnDashboardCheck.isChecked = saved.notificationsOnDashboard
@@ -3488,6 +3502,7 @@ class ConnectionActivity : Activity() {
         navigationCheck.saves { s, on -> s.copy(navigation = on) }
         navigationUnitsSpinner.saves { s, i -> s.copy(navigationUnits = SessionSettings.NAVIGATION_UNITS[i]) }
         navigationForceCheck.saves { s, on -> s.copy(navigationForce = on) }
+        navigationLanesCheck.saves { s, on -> s.copy(navigationLanes = on) }
         navigationScriptCheck.saves { s, on -> s.copy(navigationScript = on) }
         softwareEncoderCheck.saves { s, on -> s.copy(softwareEncoder = on) }
         videoPreferenceSpinner.saves { s, i -> s.copy(videoPreference = SessionSettings.VIDEO_PREFERENCES[i]) }
@@ -3524,6 +3539,7 @@ class ConnectionActivity : Activity() {
         adaptiveZoomGlideSpinner.saves { s, i -> s.copy(adaptiveZoom = s.adaptiveZoom.copy(glideMillis = AdaptiveZoomSettings.GLIDE_MILLIS[i])) }
         clockFormatSpinner.saves { s, i -> s.copy(clockFormat = ClockFormat.entries[i]) }
         speedLimitCheck.saves { s, on -> s.copy(speedLimit = s.speedLimit.copy(shown = on)) }
+        laneGuidanceCheck.saves { s, on -> s.copy(laneGuidance = on) }
         overLimitMarginSpinner.saves { s, i -> s.copy(speedLimit = s.speedLimit.copy(margin = SpeedLimitMargin.entries[i])) }
         dayNightSpinner.saves { s, i -> s.copy(dayNight = DayNightMode.entries[i]) }
         notificationsOnDashboardCheck.saves { s, on -> s.copy(notificationsOnDashboard = on) }
@@ -3623,6 +3639,7 @@ class ConnectionActivity : Activity() {
         const val EXTRA_LAB_AUDIO = "lab_audio"
         const val EXTRA_LAB_NAVIGATION = "lab_navigation"
         const val EXTRA_LAB_NAVIGATION_FORCE = "lab_navigation_force"
+        const val EXTRA_LAB_NAVIGATION_LANES = "lab_navigation_lanes"
         const val EXTRA_LAB_NAVIGATION_SCRIPT = "lab_navigation_script"
         const val EXTRA_LAB_SOFTWARE_ENCODER = "lab_software_encoder"
         const val EXTRA_LAB_VIDEO_PREFERENCE = "lab_video_preference"

@@ -229,18 +229,18 @@ public final class JniContractTest {
         // P6.5: the guidance hand-off has the same contract, and its signature is checked
         // at library load like every other registration.
         check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_GUIDING, 1L, 8, 0, "Turn right onto Main Street",
-                "Main Street", "Elm Avenue", 100.0, 10, 200.0, 20) == NativeBridge.NOW_PLAYING_UNKNOWN_HANDLE,
+                "Main Street", "Elm Avenue", 100.0, 10, 200.0, 20, new byte[] {0x24, 0x33}) == NativeBridge.NOW_PLAYING_UNKNOWN_HANDLE,
                 "submitGuidance on an unknown handle is refused");
-        check(BRIDGE.submitGuidance(987654321L, 99, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0)
+        check(BRIDGE.submitGuidance(987654321L, 99, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0, new byte[0])
                 == NativeBridge.NOW_PLAYING_INVALID, "an undefined guidance state is refused");
         // P7.4: ended is a state the native side knows, so it reaches the handle lookup
         // rather than being refused as undefined, like idle beside it.
         check(NativeBridge.GUIDANCE_ENDED == 4, "GUIDANCE_ENDED is 4, as in the native manager");
-        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_ENDED, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0)
+        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_ENDED, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0, new byte[0])
                 == NativeBridge.NOW_PLAYING_UNKNOWN_HANDLE, "an ended route is a defined guidance state");
-        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_IDLE, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0)
+        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_IDLE, 0L, 0, 0, "", "", "", 0.0, 0, 0.0, 0, new byte[0])
                 == NativeBridge.NOW_PLAYING_UNKNOWN_HANDLE, "idle is a defined guidance state");
-        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_GUIDING, -1L, 8, 0, "", "", "", 0.0, 0, 0.0, 0)
+        check(BRIDGE.submitGuidance(987654321L, NativeBridge.GUIDANCE_GUIDING, -1L, 8, 0, "", "", "", 0.0, 0, 0.0, 0, new byte[0])
                 == NativeBridge.NOW_PLAYING_INVALID, "a negative maneuver identity is refused");
     }
 
@@ -285,7 +285,7 @@ public final class JniContractTest {
         SessionSettings settings = new SessionSettings("legacy-1.5", "discovery", "tls12-aead",
                 dir.resolve("absent").toString(), false, List.of("ab".repeat(32)), 5000L, true, "encrypted",
                 null, SessionSettings.SENSORS_NONE, false, false, false,
-                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false,
+                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 SessionSettings.VIDEO_PREFERENCE_LARGEST, 0,
                 SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
         String settingsText = new String(
@@ -304,7 +304,7 @@ public final class JniContractTest {
         SessionSettings ready = new SessionSettings("legacy-1.5", "auth", "tls12-cbc-compat",
                 identity.toString(), true, List.of(), null, false, SessionSettings.KEEPALIVE_MIRROR, null,
                 SessionSettings.SENSORS_NONE, false, false, false,
-                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false,
+                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
         String text = new String(BRIDGE.config(next, UUID.randomUUID().toString(), ready), StandardCharsets.US_ASCII);
         check(text.contains("stop_after=auth\n") && text.contains("peer_policy=first-use\n")
@@ -316,7 +316,7 @@ public final class JniContractTest {
         SessionSettings projecting = new SessionSettings("legacy-1.5", SessionSettings.STOP_AFTER_PROJECTION,
                 "tls12-aead", identity.toString(), true, List.of(), 5000L, false,
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_ALL, true, false, false,
-                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false,
+                false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
         String projectionText = new String(
                 BRIDGE.config(generation, UUID.randomUUID().toString(), projecting), StandardCharsets.US_ASCII);
@@ -346,7 +346,7 @@ public final class JniContractTest {
         SessionSettings pinned = new SessionSettings("legacy-1.5", SessionSettings.STOP_AFTER_PROJECTION,
                 "tls12-aead", identity.toString(), true, List.of(), 5000L, false,
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_RESTRICTION, false, true, true,
-                true, "metric", true,
+                true, "metric", true, true,
                 "800x480", 30,
                 SessionSettings.SCENE_AREA_FRAME, true, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, true);
         String pinnedText = new String(
@@ -360,6 +360,7 @@ public final class JniContractTest {
                 && pinnedText.contains("navigation=true\n")
                 && pinnedText.contains("navigation_units=metric\n")
                 && pinnedText.contains("navigation_force=true\n")
+                && pinnedText.contains("navigation_lanes=true\n")
                 // P6.5: the route drives the cluster unless the script is asked for.
                 && pinnedText.contains("navigation_source=route\n"),
                 "pinned video preference text\n" + pinnedText);
@@ -368,7 +369,7 @@ public final class JniContractTest {
         SessionSettings imitating = new SessionSettings("legacy-1.5", SessionSettings.STOP_AFTER_PROJECTION,
                 "tls12-aead", identity.toString(), true, List.of(), 5000L, false,
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_NONE, false, false, false,
-                true, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false,
+                true, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 "1920x1080", 0,
                 SessionSettings.SCENE_AREA_CONTENT, false, false, true, false, "config-index", true, false, false);
         String imitatingText = new String(
@@ -385,6 +386,7 @@ public final class JniContractTest {
         check(imitatingText.contains("navigation=true\n")
                 && imitatingText.contains("navigation_units=imperial\n")
                 && !imitatingText.contains("navigation_force")
+                && !imitatingText.contains("navigation_lanes")
                 && imitatingText.contains("navigation_source=script\n"),
                 "cluster configuration text\n" + imitatingText);
         BRIDGE.stop(next);
