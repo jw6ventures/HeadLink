@@ -1,0 +1,1 @@
+Speed limit: now also shown with no route, and off the route, where OsmAnd's map has one. When it can't tell which road you are on, none is shown. Lanes: near a turn, the turn card shows the lanes to be in. Dashboard: choose what the tiles beside the map hold and how wide the map is, in Settings; media and calls make room by themselves. Not yet tried in a car.
