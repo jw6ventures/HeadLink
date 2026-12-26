@@ -47,6 +47,7 @@ public final class SpeedLimitLookupTest {
         streetsCountAndServiceRoadsDoNot();
         theLimitIsForTheWayDriven();
         aTurnChangesTheLimitWithinTwoSeconds();
+        aSlowerKindOfTurnKeepsToTheTimeAgreed();
         aCrawlRoundATurnChangesItToo();
         norDoesTheOldLimitComeBackWithNoise();
         aRoadInPiecesNeverBlinks();
@@ -249,6 +250,86 @@ public final class SpeedLimitLookupTest {
             }
             // Two seconds is asked for at one fix a second. At five, a few slow turns take one fix more.
             check(ms <= (every < 1000 && speed < 6 ? 2000 + every : 2000), what + "30 is shown " + ms + " ms after the first fix on the new road");
+        }
+    }
+
+    /**
+     * The turns from 8 mph up that may take longer than two seconds (James, 26 December 2026),
+     * each within the time agreed: gentle ones, those braked past the corner and those made just
+     * after standing. The truck's five fixes a second may take a little longer for any.
+     */
+    private static void aSlowerKindOfTurnKeepsToTheTimeAgreed() throws Exception {
+        for (int every : FIX_MS) {
+            boolean phone = every == 1000;
+            for (double speed : new double[] {3.6, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 13}) {
+                for (int phase = 0; phase < 20; phase++) {
+                    for (double degrees : new double[] {75, 80, 100, 120}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), phone ? 2000 : 2800);
+                    for (double degrees : new double[] {60, 65, 70}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), 3000);
+                    for (double degrees : new double[] {45, 50, 55}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), 5000);
+                    for (double brake : new double[] {1.5, 2, 3, 4}) shownAfter(every, 90, braking(every, speed, phase / 20.0, brake), phone ? 3000 : 2600);
+                }
+            }
+            for (double before = 2; before <= 12; before++) {
+                for (double pull = 1; pull <= 3; pull += 0.5) {
+                    if (Math.sqrt(2 * pull * before) < 3.6) continue;
+                    for (int phase = 0; phase < 10; phase++) shownAfter(every, 90, pullingAway(every, before, pull, phase / 10.0), phone ? 3000 : 2600);
+                }
+            }
+        }
+    }
+
+    /** Fixes, each the metres past the corner and the speed, of a vehicle at [speed] at the corner, braking by [brake] m/s a second down to 8 mph. */
+    private static List<double[]> braking(int every, double speed, double phase, double brake) {
+        double seconds = every / 1000.0, pace = speed;
+        ArrayDeque<double[]> fixes = new ArrayDeque<>();
+        for (double on = -phase * speed * seconds; on > -150; on -= pace * seconds) {
+            fixes.addFirst(new double[] {on, pace});
+            pace = Math.min(13, pace + brake * seconds);
+        }
+        pace = speed;
+        for (double on = (1 - phase) * speed * seconds; on < 150; on += pace * seconds) {
+            pace = Math.max(3.6, pace - brake * seconds);
+            fixes.addLast(new double[] {on, pace});
+        }
+        return new ArrayList<>(fixes);
+    }
+
+    /** The same of one that stands [before] metres short of the corner, then pulls away by [pull] m/s a second. */
+    private static List<double[]> pullingAway(int every, double before, double pull, double phase) {
+        List<double[]> fixes = new ArrayList<>();
+        for (double on = -150; on < -before; on += 10.0 * every / 1000) fixes.add(new double[] {on, 10});
+        // Standing, its fixes stray a little, or they would be no new positions.
+        for (int i = 0; i < 5; i++) fixes.add(new double[] {-before + 0.01 * (i % 2), 0});
+        for (int i = 1; fixes.get(fixes.size() - 1)[0] < 150; i++) {
+            double t = (i - phase) * every / 1000;
+            fixes.add(new double[] {-before + pull * t * t / 2, pull * t});
+        }
+        return fixes;
+    }
+
+    /** Along [fixes] from the 45 road onto a 30 road that leaves it at [degrees]: the 30 shows no later than [atMost] ms after the first past the corner, and nothing but the 45 before. */
+    private static void shownAfter(int every, double degrees, List<double[]> fixes, int atMost) throws Exception {
+        double north = Math.cos(Math.toRadians(degrees)), east = Math.sin(Math.toRadians(degrees));
+        try (Drive d = new Drive(
+            road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+            road(at(1000, 0), at(1000 + 1000 * north, 1000 * east), "highway", "residential", "maxspeed", "30 mph"))) {
+            d.every = every;
+            int ms = -every;
+            for (double[] fix : fixes) {
+                double on = fix[0];
+                d.speed = fix[1];
+                SpeedLimit now = on <= 0 ? d.fix(1000 + on, 0) : d.fix(1000 + on * north, on * east);
+                if (on <= 0) continue;
+                ms += every;
+                String what = degrees + "\u00b0, " + fix[1] + " m/s " + on + " m on, a fix every " + every + " ms, " + ms + " ms after the first: ";
+                if (mph(30).equals(now)) {
+                    check(ms <= atMost, what + "30 is shown, later than " + atMost);
+                    return;
+                }
+                check(now == null || mph(45).equals(now), what + "nothing else between");
+            }
+            check(false, degrees + "\u00b0, a fix every " + every + " ms: 30 is never shown");
         }
     }
 

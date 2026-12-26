@@ -724,14 +724,15 @@ old road or another runs on beside the new one.
   limit show. Nor is a turn made at a crawl noticed.
 - A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
   before the turn is noticed: the old road's limit can stay until the vehicle drives on.
-- Some turns at 8 mph or more take longer than 2 s to show the new limit. With exact positions,
-  the longest of 220 to 830 test turns of each kind, up to 13 m/s (29 mph):
+- Some turns at 8 mph or more take longer than 2 s to show the new limit. James chose to
+  wait until it is sure (26 December 2026): sooner would mean more blinking and wrong limits. With
+  exact positions, the longest of the test turns of each kind, up to 13 m/s (29 mph):
 
   | Turn | One fix a second | Five a second |
   | --- | --- | --- |
-  | 75° or more, steady or speeding up | 2 s | 2.4 s |
-  | 60° to 70° | 3 s | 3.0 s |
-  | 45° to 55°, where the roads part slowly | 4 to 5 s | 3.0 to 5.0 s |
+  | 75° or more, steady or speeding up | 2 s | 2.8 s |
+  | 60° to 70° | 3 s | 3 s |
+  | 45° to 55°, where the roads part slowly | 5 s | 5 s |
   | 90°, braking by more than 1 m/s² past the corner | 3 s | 2.6 s |
   | 90°, within about 12 m of standing | 3 s | 2.6 s |
 
