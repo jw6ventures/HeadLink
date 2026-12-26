@@ -647,7 +647,7 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   more. Over a longer distance a turn is noticed too late.
 - **A turn at 3.5 m/s (just under 8 mph) or more** is noticed by the last 0.9 s of driving
   alone, if that differs by more than 55° from the way before: at these speeds the 8 m can
-  reach back before the corner. So after a turn of 75° or more, driven steadily or sped up out
+  reach back before the corner. So after a turn of 75° to 130°, driven steadily or sped up out
   of, the new limit shows within 2 s of the first fix on the new road at one fix a second. This
   does not count while the vehicle brakes (1 m/s lost in that time) or in its first 12 m from a
   stop: its speed can lag, and the noise of a stop would pass for a turn.
@@ -730,12 +730,15 @@ old road or another runs on beside the new one.
 
   | Turn | One fix a second | Five a second |
   | --- | --- | --- |
-  | 75° or more, steady or speeding up | 2 s | 2.8 s |
+  | 75° to 130°, steady or speeding up | 2 s | 2.8 s |
   | 60° to 70° | 3 s | 3 s |
   | 45° to 55°, where the roads part slowly | 5 s | 5 s |
   | 90°, braking by more than 1 m/s² past the corner | 3 s | 2.6 s |
   | 90°, within about 12 m of standing | 3 s | 2.6 s |
 
+- Turns sharper than 130° made on the spot at 8 mph or more can take longer still, since the two
+  roads lie close together at first: 5 s at 135°, 6 s at 140° and 7 s at 150°, at one fix a second.
+  No car turns that sharply at that speed without rounding the corner.
 - GPS noise just above 8 mph. Driving straight over a junction at 3.6 m/s, the vehicle's own
   limit showed on 99.8% of fixes or more with 3 m of noise, and on 93% to 95% with 5 m, where
   the crossing road's showed on up to 0.12%. From 5 m/s it is 99% or more, and never.

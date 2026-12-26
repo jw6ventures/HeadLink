@@ -263,7 +263,7 @@ public final class SpeedLimitLookupTest {
             boolean phone = every == 1000;
             for (double speed : new double[] {3.6, 4, 4.5, 5, 5.5, 6, 7, 8, 10, 13}) {
                 for (int phase = 0; phase < 20; phase++) {
-                    for (double degrees : new double[] {75, 80, 100, 120}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), phone ? 2000 : 2800);
+                    for (double degrees : new double[] {75, 80, 100, 120, 130}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), phone ? 2000 : 2800);
                     for (double degrees : new double[] {60, 65, 70}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), 3000);
                     for (double degrees : new double[] {45, 50, 55}) shownAfter(every, degrees, braking(every, speed, phase / 20.0, 0), 5000);
                     for (double brake : new double[] {1.5, 2, 3, 4}) shownAfter(every, 90, braking(every, speed, phase / 20.0, brake), phone ? 3000 : 2600);
