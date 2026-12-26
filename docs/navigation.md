@@ -605,12 +605,13 @@ appears on the cluster; which field it comes from is unknown.
 
 ## Speed limits
 
-**What.** Each stretch of a route carries the signed speed limit of its road. The dashboard
+**What.** Each stretch of a route carries the signed speed limit of its road; with no route,
+or off it, the limit is that of the road the vehicle is found to be on. The dashboard
 shows the one being driven and tints the speed when it is exceeded
 ([dashboard.md](dashboard.md#map-pane)). Nothing is spoken or sent to the cluster.
 
 **Where it comes from.** `OsmAndSpeedLimit` reads the road's own OSM tags from OsmAnd's
-routing data while `OsmAndRouter` builds the route, so nothing is looked up while driving.
+routing data: along a route while `OsmAndRouter` builds it, off one as the vehicle drives.
 
 - **Which tag.** `maxspeed:motorcar` before `maxspeed`, and of either, the `:forward` or
   `:backward` one for the way the route drives the road before the one for both ways.
@@ -624,16 +625,138 @@ route. A route saved by an earlier build has none until the next re-route or new
 destination. The report says `routing_limited_stretches=<with a limit>/<stretches>`, never a
 limit.
 
+**With no route, or off it** (`SpeedLimitLookup`). Whenever guidance is not following the
+route (`UpcomingTurn.onRoute`: no route, joining, off it, re-routing, arrived), the dashboard
+shows the lookup's limit instead. On the route it is always the route's, "none" included.
+
+- **Which roads** (`NearbyRoads`). Every road OsmAnd's car profile may drive, except
+  `highway=service`, within 30 m of the fix and within 45° of the way the vehicle travels,
+  by the profile's own one-way rules.
+- **Being sure** (`SureLimit`). The nearest road's limit is taken only when every nearby road
+  with a different limit, "none" counting as one, is at least 10 m farther; a limit already
+  sure is kept down to 5 m. Roads are compared out to 40 m, so one just past the 30 m still
+  counts against the nearest. Otherwise nothing is shown. Roads that share a limit never need
+  telling apart.
+- **Changing road.** The old limit goes at the first fix that is not sure of it. The new one
+  shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
+  two in a row, agree on it.
+- **A road that crosses** never lends its limit, but one with a different limit that is 10 m
+  nearer than the chosen road (5 m until the limit is sure) makes it uncertain: the vehicle
+  has probably turned onto it.
+- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 3 m/s or
+  more. Over a longer distance a turn is noticed too late.
+- **A turn at 3.5 m/s (just under 8 mph) or more** is noticed by the last 0.9 s of driving
+  alone, if that differs by more than 55° from the way before: at these speeds the 8 m can
+  reach back before the corner. So after a turn of 75° to 130°, driven steadily or sped up out
+  of, the new limit shows within 2 s of the first fix on the new road at one fix a second. This
+  does not count while the vehicle brakes (1 m/s lost in that time) or in its first 12 m from a
+  stop: its speed can lag, and the noise of a stop would pass for a turn.
+- **Standing** (under 0.5 m/s by the speed spoken prompts are timed by) nothing changes, the
+  way it travels or the limit shown: a standing vehicle cannot change road, but its fixes
+  wander far enough to put it on the crossing street.
+- **Crawling** (8 m at under 3 m/s, stops included) counts the metres driven by that same
+  speed. 8 m that contradict the old way end it, and no limit shows. The new one takes 24 m
+  measured from there on, since the fixes wander more over the longer time and a line from
+  before a corner would cut it. So the new road's limit comes some 25 to 30 m after the turn,
+  up to 45 m in stop-and-go at one fix a second. With exact positions at one fix a second
+  that is 10 s at 3 m/s (7 mph), 18 s at 1.5 m/s and 26 s at 1 m/s, and the old limit goes
+  after 3, 6 and 9 s. James accepted this
+  for turns slower than about 8 mph (26 December 2026): the 2 s give way to being sure.
+- **Losing the position.** 10 s after the last fix the limit goes. Only a position that
+  differs from the last counts as a fix, because the head unit's events repeat the last
+  position with every change of speed, in a tunnel too.
+- **Stopped, as at a red light**, the limit stays for as long as the car's own speed
+  (`car_speed`) says it stands (James, 26 December 2026), even if the head unit sends nothing
+  meanwhile. The 10 s count only time the car was not known to stand, so standing pauses them
+  and does not start them again: a queue through a tunnel loses the limit after 10 s of
+  moving. The phone's speed and the head unit's GPS speed do not pause them. Those come with a
+  position, and once that is lost their last one would stay at 0 as the car drives on. A
+  speed that stays at 0 while the fixes go 30 m away is not believed.
+- **Threads and memory.** One thread of its own (`aap-speed-limit`), with its own OsmAnd
+  readers on the open maps, never the router's. At most one fix waits, and a newer one
+  replaces it. It keeps the nine zoom 16 tiles round the vehicle, about 1.6 km across in
+  Texas. It runs while a dashboard projects with *Show speed limit* on.
+- **A map that will not read** costs the limit for that fix and nothing else.
+
+The projection's part of the report has `limit_lookup_*`: fixes and the mean time between
+them, those not looked up because the vehicle stood, lookups, how many showed a limit, were
+unsure, found no road or failed, tiles read, and times with and without reading tiles. Never a place, a road or a limit.
+
+**Measured** with `tools/jni-host-test/SpeedLimitReplay.java` (its header says how to run it),
+which drives routes between random places and scores the lookup by the route's own limits. 40
+routes each on the Austin and Dallas maps, 2,110 km, with 3 m of wandering GPS noise and a 30 s
+stop before every other turn, on a desktop. The truck sends a position every 200 ms (208 in
+40.8 s, `tools/lab-receiver/receiver.cpp`); a phone about once a second:
+
+| | Austin, 200 ms | Dallas, 200 ms | Austin, 1 s | Dallas, 1 s |
+| --- | --- | --- | --- | --- |
+| Fixes | 287,781 | 288,701 | 57,045 | 57,299 |
+| Looked up, the rest standing | 267,261 | 267,117 | 53,077 | 53,114 |
+| Driving on a road with a limit in the map | 66.4% | 76.3% | 66.4% | 76.4% |
+| Of those, the right limit shown | 75.6% | 78.0% | 75.3% | 78.6% |
+| A wrong limit shown, more than 3 s after a change | 0.00% | 0.01% | 0.00% | 0.00% |
+| A limit shown where the road has none | 0.03% | 0.04% | 0.02% | 0.04% |
+| A new limit shown within 2 s of the road changing | 57.2% | 63.6% | 64.7% | 66.7% |
+| Stopped: a wrong limit shown | 0.00% | 0.00% | 0.00% | 0.00% |
+| Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.68% | 1.31% |
+| Unsure which road, of those looked up | 15.9% | 14.8% | 16.2% | 14.6% |
+| Tiles read | 7,629 | 8,488 | 7,538 | 8,398 |
+| Mean time reading no tile | 0.14 ms | 0.11 ms | 0.15 ms | 0.11 ms |
+| Mean time reading tiles | 5.8 ms | 5.6 ms | 6.4 ms | 5.0 ms |
+
+The slowest lookup took 1.7 s, reading tiles with eight replays and other tests running at once. With 5 m of
+noise the right limit is shown on 73% to 74%, and a wrong one on 0.06% to 0.15%, never while
+stopped.
+
+The 10 m was chosen on 20 routes in each city at one fix a second, without stops, where it
+showed the right limit on 81% and 80%. Requiring only 6 m (3 m once sure) showed it on 89% and
+87%, but a wrong one on 0.09% in Austin, so 10 m stands: a missing limit is safer than a wrong
+one. A 15 m margin gave 74% and 67%. The changes that take longer than 2 s are mostly where the
+old road or another runs on beside the new one.
+
 **What it does not cover.**
 
 - Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
   road's class.
 - Conditional limits (school hours, wet roads), variable limits and truck limits.
-- Driving with no route, or off it.
+- With no speed from the head unit or the phone, a standing vehicle is told only by its fixes
+  covering the 8 m slower than 3 m/s. With 5 m of noise that can fail, and the crossing road's
+  limit show. Nor is a turn made at a crawl noticed.
+- A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
+  before the turn is noticed: the old road's limit can stay until the vehicle drives on.
+- Some turns at 8 mph or more take longer than 2 s to show the new limit. James chose to
+  wait until it is sure (26 December 2026): sooner would mean more blinking and wrong limits. With
+  exact positions, the longest of the test turns of each kind, up to 13 m/s (29 mph):
+
+  | Turn | One fix a second | Five a second |
+  | --- | --- | --- |
+  | 75° to 130°, steady or speeding up | 2 s | 2.8 s |
+  | 60° to 70° | 3 s | 3 s |
+  | 45° to 55°, where the roads part slowly | 5 s | 5 s |
+  | 90°, braking by more than 1 m/s² past the corner | 3 s | 2.6 s |
+  | 90°, within about 12 m of standing | 3 s | 2.6 s |
+
+- Turns sharper than 130° made on the spot at 8 mph or more can take longer still, since the two
+  roads lie close together at first: 5 s at 135°, 6 s at 140° and 7 s at 150°, at one fix a second.
+  No car turns that sharply at that speed without rounding the corner.
+- GPS noise just above 8 mph. Driving straight over a junction at 3.6 m/s, the vehicle's own
+  limit showed on 99.8% of fixes or more with 3 m of noise, and on 93% to 95% with 5 m, where
+  the crossing road's showed on up to 0.12%. From 5 m/s it is 99% or more, and never.
+- GPS noise at a crawl. Of 960 test turns for each, the old road's limit came back after it had
+  gone in none with 1 m of noise, 6 with 3 m and 17 with 5 m, and was last seen 10, 16 and
+  21 m past the turn. Crawling straight over a junction in a queue, the crossing road's limit
+  showed in none of 800 with 3 m and 4 of 800 with 5 m. A queue also loses its own limit at
+  times, until 24 m agree again.
+- Driving straight over a junction some 10 m or more off the mapped line, as on a wide road
+  drawn as one, the badge can blink: there the crossing road is the nearer one. With 3 m of
+  GPS noise it can from about 5 m off.
+- Below 0.5 m/s a vehicle counts as standing, so a turn made slower than that is not noticed.
+- Off a route, a road beside others with different limits, or beside one with no tag, such as
+  a motorway's slip road: often no limit there, by choice.
 - A sign changed since the map was made: the limit is the map's, as of its date.
 
-**Verified:** host tests (`SpeedLimitTest`, `OsmAndRoutingTest` over a synthetic file). How
-many real roads carry a limit has not been measured.
+**Verified:** host tests (`SpeedLimitTest`, `SpeedLimitLookupTest`, `OsmAndRoutingTest` over
+synthetic files) and the replay above. Not on the Pixel, in the lab or in the car.
 
 ## Exit signs
 

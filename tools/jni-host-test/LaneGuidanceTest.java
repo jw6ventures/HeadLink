@@ -251,7 +251,9 @@ public final class LaneGuidanceTest {
         check(step.getLanes() == EXIT && step.getLanesNear() == null, "joining: the maneuver has them, and none are shown");
         step = f.update(before(20, 1620), LON, 1000).getStep();
         check(step.getLanes() == EXIT && step.getLanesNear() == null, "more than a mile from the exit: not yet");
-        check(f.update(before(20, 1600), LON, 2000).getStep().getLanesNear() == EXIT, "within a mile on a motorway");
+        FollowResult near = f.update(before(20, 1600), LON, 2000);
+        check(near.getStep().getLanesNear() == EXIT, "within a mile on a motorway");
+        check(UpcomingTurn.guiding(near.getState(), near.getStep(), 60).getLanes() == EXIT, "and the turn card is given them");
         check(f.update(before(20, 5), LON, 3000).getStep().getLanesNear() == EXIT, "and up to the exit");
         step = f.update(before(25, 100), LON, 4000).getStep();
         check(step.getLanes() == null && step.getLanesNear() == null, "a turn with no lanes has none, however near");

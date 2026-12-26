@@ -94,7 +94,7 @@ import kotlin.math.sqrt
  */
 class OsmAndRouter(
     /** The maps to route over, asked again for every request. */
-    private val maps: () -> List<MapFile>,
+    maps: () -> List<MapFile>,
 ) : RouteEngine {
     /**
      * One `.obf` file as OsmAnd's reader opens it: [path] to open, [name] as the file is
@@ -121,8 +121,6 @@ class OsmAndRouter(
         }
     }
 
-    private class Open(val map: MapFile, val file: RandomAccessFile, val reader: BinaryMapIndexReader)
-
     /**
      * A diagnostic search (one only asked to judge a route already found) ran out of its
      * time: the route it was judging stands. Never thrown out of [compute].
@@ -132,7 +130,7 @@ class OsmAndRouter(
     /** A search's answer: the route, and OsmAnd's segments, which say what roads it drives. */
     private class Found(val route: Route, val segments: List<RouteSegmentResult>)
 
-    private val open = LinkedHashMap<String, Open>()
+    private val open = RoutingReaders(maps)
 
     /** Every city and town in the open maps ([Town.of]), and the ids of the maps they were read from. */
     private var towns: List<Town> = emptyList()
@@ -140,7 +138,7 @@ class OsmAndRouter(
 
     @Throws(RoutingException::class)
     override fun compute(request: RouteRequest, maxRunningMs: Long, started: (SearchHandle) -> Unit): Route {
-        val readers = readers()
+        val readers = open.current()
         uncovered(request, readers)?.let { throw RoutingException(it) }
         val found = withTraffic(request, readers, maxRunningMs, false, started)
         val factor = request.options.tollFactor
@@ -399,7 +397,7 @@ class OsmAndRouter(
 
     /** A routing context to read the maps' road tiles with, or null when no map is open. */
     private fun tileContext(): RoutingContext? {
-        val readers = readers()
+        val readers = open.current()
         if (readers.isEmpty()) return null
         val config = builder().build(PROFILE, null, memoryLimits(), profileParameters(RouteOptions()))
         return RoutePlannerFrontEnd().buildRoutingContext(config, null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL)
@@ -410,7 +408,7 @@ class OsmAndRouter(
      * [NOT_COVERED] or [MIRRORED] for the destination, [STOP_NOT_COVERED] for a via point
      * when the destination itself is held. Checked before any search: OsmAnd would
      * otherwise end the route on whatever road it reaches nearest, or search to its time
-     * limit for nothing. Only the files with routing data are open here ([readers]), so a
+     * limit for nothing. Only the files with routing data are open here ([RoutingReaders]), so a
      * basemap whose bounds span the planet never counts.
      *
      * Conservative: a point counts as held when the box [END_SNAP_M] round it meets any
@@ -438,44 +436,7 @@ class OsmAndRouter(
     }
 
     /** Closes every open map. */
-    fun close() {
-        for (entry in open.values) closeQuietly(entry)
-        open.clear()
-    }
-
-    private fun readers(): List<BinaryMapIndexReader> {
-        val wanted = maps()
-        val ids = wanted.map { it.id }.toSet()
-        val gone = open.keys.filter { it !in ids }
-        for (id in gone) open.remove(id)?.let(::closeQuietly)
-        for (map in wanted) {
-            if (map.id in open) continue
-            var file: RandomAccessFile? = null
-            try {
-                file = map.open()
-                // A File only for its name: OsmAnd reads the region from it, and the path
-                // may say nothing of the file's own name.
-                val named = object : File(map.path) {
-                    override fun getName(): String = map.name
-                }
-                val reader = BinaryMapIndexReader(file, named)
-                if (reader.routingIndexes.isEmpty()) {
-                    // An address- or POI-only file: nothing to route on.
-                    file.close()
-                    continue
-                }
-                open[map.id] = Open(map, file, reader)
-            } catch (e: IOException) {
-                ObfReaderFailures.note(e)
-                file?.let { closeQuietly(it) }
-            } catch (e: RuntimeException) {
-                // A malformed file is skipped, never a crash on the routing thread.
-                ObfReaderFailures.note(e)
-                file?.let { closeQuietly(it) }
-            }
-        }
-        return open.values.map { it.reader }
-    }
+    fun close() = open.close()
 
     /**
      * The route with [request]'s traffic, and with closures opened at a price when no route
@@ -791,12 +752,12 @@ class OsmAndRouter(
      * short is never kept.
      */
     private fun townsAround(request: RouteRequest, maxRunningMs: Long, started: (SearchHandle) -> Unit, diagnostic: Boolean): List<Town> {
-        val ids = open.keys.toSet()
+        val ids = open.ids
         if (ids != townsFrom) {
             val stopped = AtomicBoolean()
             started(SearchHandle { stopped.set(true) })
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxRunningMs)
-            val read = Town.of(open.values.toList()) { stopped.get() || System.nanoTime() > deadline }
+            val read = Town.of(open.opened) { stopped.get() || System.nanoTime() > deadline }
             if (read == null) {
                 if (!stopped.get() && diagnostic) throw Expired()
                 throw RoutingException("routing stopped", true)
@@ -1331,10 +1292,6 @@ class OsmAndRouter(
             return null
         }
 
-        private fun closeQuietly(open: Open) {
-            closeQuietly(open.file)
-        }
-
         private fun closeQuietly(file: RandomAccessFile) {
             try {
                 file.close()
@@ -1385,7 +1342,7 @@ class OsmAndRouter(
              * stream through OsmAnd's matcher, which also asks [stop] after each one, so no
              * map's whole list is held at once.
              */
-            fun of(maps: List<Open>, stop: () -> Boolean): List<Town>? {
+            fun of(maps: List<RoutingReaders.Opened>, stop: () -> Boolean): List<Town>? {
                 val seen = HashSet<Long>()
                 val towns = ArrayList<Town>()
                 val matcher = BinaryMapIndexReader.buildAddressRequest(

@@ -714,6 +714,9 @@ class ProjectionPipeline(
     /** The speed spoken prompts are timed by while a dashboard projects, or null (P8.2). */
     fun guidanceSpeed(): Double? = dashboard?.guidanceSpeed()
 
+    /** The car's own speed while a dashboard projects, or null. */
+    fun carSpeed(): Double? = dashboard?.carSpeed()
+
     fun key(keycode: Int, down: Boolean) {
         scene?.key(keycode, down)
     }

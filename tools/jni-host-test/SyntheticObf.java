@@ -21,8 +21,9 @@
 //
 // And files of other roads alone (network): a toll shortcut beside a slightly longer free
 // detour (tollShortcut), and primary roads whose direction only the car profile's own rules
-// tell (onewayRules), and one road in pieces with different speed limits (limitedRoads), and
-// a motorway and a street whose junctions have turn:lanes or none (lanedRoads).
+// tell (onewayRules), one road in pieces with different speed limits (limitedRoads), a
+// motorway and a street whose junctions have turn:lanes or none (lanedRoads), and any roads
+// with any tags (taggedRoads), for SpeedLimitLookupTest.
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -271,6 +272,30 @@ final class SyntheticObf {
             roads[i] = new Road(line(LAT, LON + 0.01 * i, LAT, LON + 0.01 * (i + 1), 4), types);
         }
         return network(head, roads);
+    }
+
+    /** A road of a [taggedRoads] file: its points, and its tags as key, value, key, value. */
+    record TaggedRoad(double[][] points, String... tags) {}
+
+    /** A file holding [roads] alone, each with its own tags, highway included. */
+    static byte[] taggedRoads(TaggedRoad... roads) throws IOException {
+        ByteArrayOutputStream head = head();
+        java.util.Map<String, Integer> rules = new java.util.HashMap<>();
+        Road[] built = new Road[roads.length];
+        for (int i = 0; i < roads.length; i++) {
+            String[] tags = roads[i].tags();
+            int[] types = new int[tags.length / 2];
+            for (int k = 0; k < tags.length; k += 2) {
+                String key = tags[k] + "=" + tags[k + 1];
+                if (!rules.containsKey(key)) {
+                    rule(head, tags[k], tags[k + 1]);
+                    rules.put(key, ONEWAY_MOTORCAR_NO + 1 + rules.size());
+                }
+                types[k / 2] = rules.get(key);
+            }
+            built[i] = new Road(roads[i].points(), types);
+        }
+        return network(head, built);
     }
 
     private static final List<String> STRINGS = List.of("23A", "Main Street", "I 35 South", "Waco;Temple", "Dallas", "Nowhere",

@@ -2064,6 +2064,16 @@ class Dashboard @JvmOverloads constructor(
     private var mapStatus = "starting"
     private var upcomingTurn: UpcomingTurn? = null
 
+    /**
+     * The limit of the road under the vehicle whatever the route ([SpeedLimitLookup.limit]),
+     * asked once a frame; it must not block. Installed by [ProjectionService].
+     */
+    @Volatile
+    var roadLimit: (() -> SpeedLimit?)? = null
+
+    /** [roadLimit]'s answer for the frame on show, so the badge, the tint and a touch agree. */
+    private var roadLimitShown: SpeedLimit? = null
+
     private var favorites: List<Favorite> = emptyList()
     private var recentFavorite = false
     private var favoritePick: Favorite? = null
@@ -3976,6 +3986,10 @@ class Dashboard @JvmOverloads constructor(
     @Synchronized
     fun guidanceSpeed(): Double? = vehicle.speed() ?: phone.speedMetresPerSecond
 
+    /** The head unit's `car_speed` alone, metres a second at the scale the drive supports, or null. Never reported. */
+    @Synchronized
+    fun carSpeed(): Double? = vehicle.ownSpeed()
+
     /**
      * Resolves the position source and produces the next frame's values.
      *
@@ -3989,6 +4003,7 @@ class Dashboard @JvmOverloads constructor(
     fun nextFrame(nowMillis: Long): Snapshot {
         frames++
         lastNowMillis = nowMillis
+        roadLimitShown = roadLimit?.invoke()
         // P10: an untouched weather view closes by itself.
         if (weatherOpen && nowMillis - weatherOpenedAt >= WeatherRules.VIEW_TIMEOUT_MS) {
             weatherOpen = false
@@ -4154,8 +4169,13 @@ class Dashboard @JvmOverloads constructor(
         )
     }
 
-    /** The limit now, in the driver's unit: guidance gives one only while the vehicle is on the route. */
-    private fun speedLimit(): Int? = if (speedLimitSettings.shown) upcomingTurn?.limit?.shownIn(speedUnit) else null
+    /** The limit now, in the driver's unit: the route's own while the vehicle is on it, "none" included, else the road's. */
+    private fun speedLimit(): Int? {
+        if (!speedLimitSettings.shown) return null
+        val turn = upcomingTurn
+        val limit = if (turn != null && turn.onRoute) turn.limit else roadLimitShown
+        return limit?.shownIn(speedUnit)
+    }
 
     /** The badge to show now: none while an offer is up (James, 24 December 2026), though the header's tint goes on. */
     private fun speedLimitSign(): SpeedLimitSign? =

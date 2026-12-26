@@ -157,6 +157,13 @@
 #   badge clear of the cards, buttons, bubbles and credits, with its words and number inside
 #   it, at 1080p, 726x480 and 800x480 both sides; and no badge while an offer is up, the tint
 #   going on and nothing kept clear of where the badge was. Its drawing and its legibility need a screen.
+# * SpeedLimitLookupTest: the limit of the road under the vehicle with no route, on made drives
+#   over synthetic maps - beside a frontage road, on a divided road, streets and service roads,
+#   by direction, through a turn, crawling too, and past a junction, a road in pieces, a
+#   parked vehicle, lost and repeated fixes, maps that are missing, fail or are replaced, nine
+#   tiles kept at most over 110 km, and its thread beside a search that holds the router's.
+#   SpeedLimitReplay scores it over a real map and is run by hand (docs/navigation.md,
+#   "Speed limits").
 # * LaneGuidanceTest: lane guidance - the lanes kept by every route made from another and by
 #   the route file, one saved without them and one with impossible ones; what the cluster is
 #   sent; how near a maneuver has to be on each kind of road, and every state that shows none;
@@ -389,6 +396,7 @@ java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest
+java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" SpeedLimitLookupTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" LaneGuidanceTest
 java -cp "$out:$classes:$stdlib" RouteCaptureTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" RoutePlannerTest "${OBF_DIR:-}"

@@ -319,7 +319,7 @@ middle of the header stays empty; the turn moved to the turn card.
   phone's route line.
 - **Speed.** Setting *Speed unit*, mph (default) or km/h. A missing speed is drawn as
   `— mph`, so it reads as "no reading" rather than a failed drawing.
-- **Over the limit.** While the road being driven on the route has a known speed limit and
+- **Over the limit.** While the road being driven has a known speed limit and
   *Show speed limit* is on, the speed and its unit turn the palette's `warning` colour when
   the speed is over it by more than the setting *Over-limit margin* (`SpeedLimitMargin`): 0,
   5 or 10 in the speed unit, or 5%, 10% (default) or 15% of the limit. The whole numbers on
@@ -856,9 +856,9 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     If the maneuver is passed under the finger, its row stays, empty, until the lift.
   - **Setting:** *Show lane guidance*, on by default, read when projection starts. Off removes the
     row and nothing else; the cluster has its own switch.
-- **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). While the vehicle is on a route, a
+- **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). With a route or without, a
   badge in the pane's top-right corner shows the limit of the road being driven, under the
-  turn card.
+  turn card when there is one.
   - **Shape** follows the *Speed unit*: in mph the US sign, a white plate with a thin black
     border a margin inside its edge and SPEED, LIMIT and the number under each other in
     black; in km/h a white disc with a red ring, holding the number alone. A sign keeps its
@@ -876,8 +876,9 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     under the badge is drawn, and pressed, at the nearest place clear of the badge, the
     buttons and every other bubble (`BubblePlacement`). With no such place it is left out for
     that frame.
-  - **Hidden** where the map has no limit for the road, and with no route, while re-routing,
-    off the route and after arriving. Where the limit comes from is in
+  - **Hidden** where the map has no limit for the road and, when no route is being followed,
+    while the app is not sure which road the vehicle is on or has had no new position for
+    10 s. It stays while the car says it stands, as at a red light. Where the limit comes from is in
     [navigation.md](navigation.md#speed-limits).
   - **Settings:** *Show speed limit*, on by default, removes both the badge and the header's
     tint when off. It and *Over-limit margin* are read when projection starts.
