@@ -13,7 +13,8 @@ import kotlin.math.min
  * fixes moved and what the vehicle drove by its own speed, and a standing vehicle's heading
  * stays what it was. A crawl adds up, stops and all, but gives the fixes longer to wander: its
  * [BASE_M] can only take a heading away that it contradicts, and [CRAWL_BASE_M] gives the new
- * one. With no speed to go by, only fixes that moved [BASE_M] at [MOVING_MPS] count: enough
+ * one, measured from there on: a line from before a corner cuts it, and halfway round fits the
+ * old road as well as the new. With no speed to go by, only fixes that moved [BASE_M] at [MOVING_MPS] count: enough
  * against 3 m of wandering, but not against 5 m.
  */
 class TravelHeading {
@@ -36,7 +37,7 @@ class TravelHeading {
         }
         val drivenM = behind.lastOrNull()?.let { it.drivenM + driven(it, lat, lon, speedMps, atMs) } ?: 0.0
         val now = Behind(lat, lon, atMs, speedMps, drivenM)
-        if (speedMps == null || speedMps >= STANDING_MPS) measure(now)
+        if (!standing(speedMps)) measure(now)
         // Standing, only the newest fix is kept, so a long stop fills nothing.
         if (behind.lastOrNull()?.drivenM == drivenM) behind.removeLast()
         behind.addLast(now)
@@ -47,27 +48,41 @@ class TravelHeading {
     private fun driven(last: Behind, lat: Double, lon: Double, speedMps: Double?, atMs: Long): Double {
         if (speedMps == null || last.speedMps == null) return metres(last, lat, lon)
         val speed = min(speedMps, last.speedMps)
-        return if (speed < STANDING_MPS) 0.0 else speed * (atMs - last.atMs) / 1_000.0
+        return if (standing(speed)) 0.0 else speed * (atMs - last.atMs) / 1_000.0
     }
 
     private fun measure(now: Behind) {
         val near = bearing(BASE_M, now) ?: return
         if (near.moving) {
+            if (contradicts(near)) forgetBefore(near.from)
             degrees = near.degrees
         } else if (now.speedMps != null) {
+            endIfContradicted(near)
             bearing(CRAWL_BASE_M, now)?.let { degrees = it.degrees }
-            if (degrees?.let { NearbyRoads.turn(it, near.degrees) > NearbyRoads.HEADING_DEG } == true) degrees = null
+            endIfContradicted(near)
         }
     }
 
-    /** The way to a fix, and whether it was driven at [MOVING_MPS] or more. */
-    private class Bearing(val degrees: Double, val moving: Boolean)
+    private fun endIfContradicted(near: Bearing) {
+        if (!contradicts(near)) return
+        degrees = null
+        forgetBefore(near.from)
+    }
+
+    private fun contradicts(near: Bearing): Boolean = degrees?.let { NearbyRoads.turn(it, near.degrees) > NearbyRoads.HEADING_DEG } ?: false
+
+    private fun forgetBefore(from: Behind) {
+        while (behind.first() !== from) behind.removeFirst()
+    }
+
+    /** The way to a fix, where it was measured from, and whether it was driven at [MOVING_MPS] or more. */
+    private class Bearing(val from: Behind, val degrees: Double, val moving: Boolean)
 
     /** The way to [now] from the latest fix at least [base] metres behind it, or null for none. */
     private fun bearing(base: Double, now: Behind): Bearing? {
         val from = behind.lastOrNull { travelled(it, now) >= base } ?: return null
         val moving = travelled(from, now) >= MOVING_MPS * (now.atMs - from.atMs) / 1_000.0
-        return Bearing(RouteFollower.bearing(from.lat, from.lon, now.lat, now.lon), moving)
+        return Bearing(from, RouteFollower.bearing(from.lat, from.lon, now.lat, now.lon), moving)
     }
 
     private fun travelled(from: Behind, now: Behind): Double = min(metres(from, now.lat, now.lon), now.drivenM - from.drivenM)
@@ -82,12 +97,15 @@ class TravelHeading {
         const val CRAWL_BASE_M = 24.0
 
         /** Slower than this over [BASE_M], stops included, is a crawl, metres a second. */
-        const val MOVING_MPS = 2.0
+        const val MOVING_MPS = 3.0
 
         /** A speed below this is a standing vehicle's, metres a second: a phone's is seldom quite 0. */
         const val STANDING_MPS = 0.5
 
         /** How far back fixes are kept, metres driven: past [CRAWL_BASE_M], since round a turn the fixes move less than that. */
         private const val KEPT_M = 2 * CRAWL_BASE_M
+
+        /** Whether [speedMps] says the vehicle stands still; with no speed it is not known to. */
+        fun standing(speedMps: Double?): Boolean = speedMps != null && speedMps < STANDING_MPS
     }
 }

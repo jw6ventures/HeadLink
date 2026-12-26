@@ -638,15 +638,20 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
 - **Changing road.** The old limit goes at the first fix that is not sure of it. The new one
   shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
   two in a row, agree on it.
-- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 2 m/s or
+- **A road that crosses** never lends its limit, but one with a different limit that is 10 m
+  nearer than the chosen road (5 m until the limit is sure) makes it uncertain: the vehicle
+  has probably turned onto it.
+- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 3 m/s or
   more. Over a longer distance a turn is noticed too late; after one driven at about 13 mph or
   slower the new limit can take a little longer than 2 s.
-  - *Standing* (under 0.5 m/s by the speed spoken prompts are timed by) it is kept, because a
-    standing vehicle's fixes wander far enough to put it on the crossing street.
-  - *Crawling* (8 m at under 2 m/s, stops included) counts the metres driven by that same
-    speed. 8 m that contradict the old way end it, and no limit shows; 24 m give the new one,
-    since the fixes wander more over the longer time. So round a turn in a queue the old limit
-    goes within about 8 m and the new one comes after some 18 to 30 m.
+- **Standing** (under 0.5 m/s by the speed spoken prompts are timed by) nothing changes, the
+  way it travels or the limit shown: a standing vehicle cannot change road, but its fixes
+  wander far enough to put it on the crossing street.
+- **Crawling** (8 m at under 3 m/s, stops included) counts the metres driven by that same
+  speed. 8 m that contradict the old way end it, and no limit shows. The new one takes 24 m
+  measured from there on, since the fixes wander more over the longer time and a line from
+  before a corner would cut it. So the new road's limit comes some 25 to 30 m after the turn,
+  up to 45 m in stop-and-go at one fix a second.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
   differs from the last counts as a fix, because the head unit's events repeat the last
   position with every change of speed, in a tunnel too. So a car that sends no new position
@@ -658,8 +663,8 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
 - **A map that will not read** costs the limit for that fix and nothing else.
 
 The projection's part of the report has `limit_lookup_*`: fixes and the mean time between
-them, lookups, how many showed a limit, were unsure, found no road or failed, tiles read, and
-times with and without reading tiles. Never a place, a road or a limit.
+them, those not looked up because the vehicle stood, lookups, how many showed a limit, were
+unsure, found no road or failed, tiles read, and times with and without reading tiles. Never a place, a road or a limit.
 
 **Measured** with `tools/jni-host-test/SpeedLimitReplay.java` (its header says how to run it),
 which drives routes between random places and scores the lookup by the route's own limits. 40
@@ -669,20 +674,21 @@ stop before every other turn, on a desktop. The truck sends a position every 200
 
 | | Austin, 200 ms | Dallas, 200 ms | Austin, 1 s | Dallas, 1 s |
 | --- | --- | --- | --- | --- |
-| Fixes, all looked up | 287,781 | 288,701 | 57,045 | 57,299 |
+| Fixes | 287,781 | 288,701 | 57,045 | 57,299 |
+| Looked up, the rest standing | 267,261 | 267,117 | 53,077 | 53,114 |
 | Driving on a road with a limit in the map | 66.4% | 76.3% | 66.4% | 76.4% |
 | Of those, the right limit shown | 75.6% | 78.0% | 75.2% | 78.6% |
 | A wrong limit shown, more than 3 s after a change | 0.00% | 0.01% | 0.00% | 0.00% |
 | A limit shown where the road has none | 0.03% | 0.04% | 0.02% | 0.04% |
-| A new limit shown within 2 s of the road changing | 54.8% | 60.7% | 62.2% | 65.3% |
+| A new limit shown within 2 s of the road changing | 54.8% | 60.7% | 61.6% | 65.3% |
 | Stopped: a wrong limit shown | 0.00% | 0.00% | 0.00% | 0.00% |
-| Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.57% | 0.67% |
-| Unsure which road, stopped or not | 15.1% | 14.2% | 15.3% | 14.1% |
-| Tiles read | 7,749 | 8,650 | 7,574 | 8,428 |
-| Mean time reading no tile | 0.13 ms | 0.11 ms | 0.15 ms | 0.12 ms |
-| Mean time reading tiles | 6.0 ms | 5.6 ms | 6.7 ms | 6.2 ms |
+| Stopped: a limit shown where the road has none | 0.00% | 1.28% | 0.68% | 1.31% |
+| Unsure which road, of those looked up | 15.9% | 14.8% | 16.2% | 14.6% |
+| Tiles read | 7,629 | 8,488 | 7,538 | 8,398 |
+| Mean time reading no tile | 0.14 ms | 0.11 ms | 0.16 ms | 0.13 ms |
+| Mean time reading tiles | 5.7 ms | 6.3 ms | 7.4 ms | 6.9 ms |
 
-The slowest lookup took 1.4 s, reading tiles with eight replays running at once. With 5 m of
+The slowest lookup took 1.9 s, reading tiles with eight replays running at once. With 5 m of
 noise the right limit is shown on 73% to 74%, and a wrong one on 0.06% to 0.15%, never while
 stopped.
 
@@ -698,10 +704,15 @@ old road or another runs on beside the new one.
   road's class.
 - Conditional limits (school hours, wet roads), variable limits and truck limits.
 - With no speed from the head unit or the phone, a standing vehicle is told only by its fixes
-  covering the 8 m slower than 2 m/s. With 5 m of noise that often fails, and the crossing
-  road's limit can show.
+  covering the 8 m slower than 3 m/s. With 5 m of noise that can fail, and the crossing road's
+  limit show. Nor is a turn made at a crawl noticed.
 - A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
   before the turn is noticed: the old road's limit can stay until the vehicle drives on.
+- GPS noise at a crawl. Of 960 test turns for each, the old road's limit came back after it had
+  gone in none with 1 m of noise, 7 with 3 m and 19 with 5 m, and was last seen 10, 16 and
+  21 m past the turn. Crawling straight over a junction in a queue, the crossing road's limit
+  showed in none of 800 with 3 m and 4 of 800 with 5 m. A queue also loses its own limit at
+  times, until 24 m agree again.
 - Below 0.5 m/s a vehicle counts as standing, so a turn made slower than that is not noticed.
 - Off a route, a road beside others with different limits, or beside one with no tag, such as
   a motorway's slip road: often no limit there, by choice.

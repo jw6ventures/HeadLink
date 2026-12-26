@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicReference
  * **One at a time.** A fix that arrives during a lookup replaces any still waiting, so at
  * most one waits, and fixes are answered in the order they came.
  *
+ * **Standing still.** A vehicle that stands cannot change road, only its fixes wander. So a fix
+ * while its speed says it stands is not looked up: what was shown before stays, nothing too.
+ *
  * **What counts as a fix.** Only a position that differs from the last. The head unit's
  * events and the phone's snapshots carry the last position along with every other change,
  * speed or battery, and in a tunnel that would pass for a position still arriving.
@@ -25,7 +28,7 @@ class SpeedLimitLookup(
     /** Milliseconds that only ever go forward (`SystemClock.elapsedRealtime`). */
     private val clock: () -> Long,
 ) {
-    private class Fix(val lat: Double, val lon: Double, val heading: Double?, val atMs: Long, val afterGap: Boolean)
+    private class Fix(val lat: Double, val lon: Double, val heading: Double?, val atMs: Long, val standing: Boolean, val afterGap: Boolean)
 
     private class Answer(val limit: SpeedLimit?, val fixAtMs: Long)
 
@@ -53,11 +56,11 @@ class SpeedLimitLookup(
         val now = clock()
         val gap = previous != null && now - previous.atMs >= LOST_MS
         heading.onFix(lat, lon, speedMps, now)
-        val fix = Fix(lat, lon, heading.degrees, now, gap)
+        val fix = Fix(lat, lon, heading.degrees, now, TravelHeading.standing(speedMps), gap)
         counts.fix(if (previous == null || gap) null else now - previous.atMs)
         last = fix
         // A fix still waiting is replaced, but not the gap it came after.
-        val replaced = waiting.getAndUpdate { if (it?.afterGap == true) Fix(lat, lon, fix.heading, now, true) else fix }
+        val replaced = waiting.getAndUpdate { if (it?.afterGap == true) Fix(lat, lon, fix.heading, now, fix.standing, true) else fix }
         if (replaced == null) executor.execute(::lookUp)
     }
 
@@ -76,6 +79,11 @@ class SpeedLimitLookup(
         val fix = waiting.getAndSet(null) ?: return
         if (stopped) return
         if (fix.afterGap) sure.reset()
+        if (fix.standing) {
+            counts.standing()
+            answer = Answer(sure.shown, fix.atMs)
+            return
+        }
         val began = System.nanoTime()
         val tilesBefore = roads.tilesRead
         val verdict = try {
@@ -109,6 +117,7 @@ class SpeedLimitLookup(
         private var fixes = 0L
         private var gaps = 0L
         private var gapMs = 0L
+        private var standing = 0L
         private var lookups = 0L
         private var found = 0L
         private var unsure = 0L
@@ -129,6 +138,12 @@ class SpeedLimitLookup(
             if (sinceMs == null) return
             gaps++
             gapMs += sinceMs
+        }
+
+        /** A fix not looked up, the vehicle standing. */
+        @Synchronized
+        fun standing() {
+            standing++
         }
 
         /** One lookup: its [verdict], null for a failure, whether a limit [shows], the tiles it read and how long it took. */
@@ -157,7 +172,7 @@ class SpeedLimitLookup(
         @Synchronized
         fun report(): String =
             "limit_lookup_fixes=$fixes limit_lookup_fix_interval_ms=${if (gaps == 0L) "-" else gapMs / gaps} " +
-                "limit_lookups=$lookups limit_lookup_shown=$found limit_lookup_unsure=$unsure " +
+                "limit_lookup_standing=$standing limit_lookups=$lookups limit_lookup_shown=$found limit_lookup_unsure=$unsure " +
                 "limit_lookup_no_road=$noRoad limit_lookup_failures=$failures limit_lookup_tiles_read=$tiles\n" +
                 "limit_lookup_us=${mean(keptNs, kept)} limit_lookup_max_us=${keptMaxNs / 1_000} " +
                 "limit_lookup_reading=$read limit_lookup_reading_us=${mean(readNs, read)} " +

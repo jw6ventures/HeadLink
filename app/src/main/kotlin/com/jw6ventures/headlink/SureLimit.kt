@@ -21,9 +21,12 @@ class SureLimit {
     var shown: SpeedLimit? = null
         private set
 
-    /** One fix's nearby [roads], which arrived at [atMs]: only one within [NearbyRoads.SNAP_M] may be the vehicle's, but all count against it. */
+    /**
+     * One fix's nearby [roads], which arrived at [atMs]: only one along its way within
+     * [NearbyRoads.SNAP_M] may be the vehicle's, but all count against it.
+     */
     fun onFix(roads: List<NearRoad>, atMs: Long): Verdict {
-        val nearest = roads.minByOrNull { it.distanceM }?.takeIf { it.distanceM <= NearbyRoads.SNAP_M }
+        val nearest = roads.filter { it.along }.minByOrNull { it.distanceM }?.takeIf { it.distanceM <= NearbyRoads.SNAP_M }
         val before = agreed
         if (nearest == null || !clear(nearest, roads, before != null && before.limit == nearest.limit)) {
             reset()
@@ -44,10 +47,18 @@ class SureLimit {
         shown = null
     }
 
-    /** Whether every road with another limit is clearly farther than [nearest]; [held] when its limit was already the sure one. */
+    /**
+     * Whether every road with another limit is clearly farther than [nearest], and none that
+     * crosses is clearly nearer: at a crawl the way the vehicle travels is known late, and by
+     * then it may be on that one. [held] when the limit was already the sure one.
+     */
     private fun clear(nearest: NearRoad, roads: List<NearRoad>, held: Boolean): Boolean {
-        val margin = if (held) CLEARLY_FARTHER_M - NOISE_M else CLEARLY_FARTHER_M
-        return roads.all { it.limit == nearest.limit || it.distanceM - nearest.distanceM >= margin }
+        val farther = if (held) CLEARLY_FARTHER_M - NOISE_M else CLEARLY_FARTHER_M
+        val nearer = if (held) CLEARLY_FARTHER_M else CLEARLY_FARTHER_M - NOISE_M
+        return roads.all {
+            val beyond = it.distanceM - nearest.distanceM
+            it.limit == nearest.limit || if (it.along) beyond >= farther else beyond > -nearer
+        }
     }
 
     companion object {

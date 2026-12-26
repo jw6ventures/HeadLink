@@ -12,8 +12,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 
-/** A road the vehicle may be on: how far it is from the fix, and its limit the way the vehicle goes, or null for none. */
-class NearRoad(val distanceM: Double, val limit: SpeedLimit?)
+/**
+ * A road near the fix: how far it is, and its limit the way the vehicle goes, or null for none.
+ * Only a road [along] the way the vehicle travels may be the one it is on, not one that crosses it.
+ */
+class NearRoad(val distanceM: Double, val limit: SpeedLimit?, val along: Boolean)
 
 /**
  * The roads round the vehicle, read from OsmAnd's routing data a tile at a time, for
@@ -66,7 +69,8 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
 
     /**
      * The roads within [REACH_M] of ([lat], [lon]) that a car may drive within [HEADING_DEG]
-     * of [heading], each at the nearest of its stretches that qualify. Service roads are left
+     * of [heading], and those that cross it, each at the nearest of its stretches that do; a
+     * road driven only the other way, as the other carriageway is, is neither. Service roads are left
      * out (James, 25 December 2026), and so is a ferry, which the car profile takes but is no
      * road. Throws when a map will not read; the next call starts clean.
      */
@@ -80,7 +84,7 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
         // here counts roads, and an id would not tell, a way cut where two maps meet having one.
         return tiles.values.asSequence().flatten()
             .filter { it.meets(x - reach, y - reach, x + reach, y + reach) }
-            .mapNotNull { nearest(it, lat, lon, heading) }
+            .flatMap { nearest(it, lat, lon, heading) }
             .toList()
     }
 
@@ -91,27 +95,36 @@ class NearbyRoads(maps: () -> List<OsmAndRouter.MapFile>) {
         readFrom = emptySet()
     }
 
-    private fun nearest(road: Road, lat: Double, lon: Double, heading: Double): NearRoad? {
-        var nearest = Double.MAX_VALUE
-        var forward = true
+    /** [road] as one along [heading], as one that crosses it, as both when it bends, or as neither. */
+    private fun nearest(road: Road, lat: Double, lon: Double, heading: Double): List<NearRoad> {
+        var along: Stretch? = null
+        var across: Stretch? = null
         for (i in 0 until road.data.pointsLength - 1) {
             val aLat = MapUtils.get31LatitudeY(road.data.getPoint31YTile(i))
             val aLon = MapUtils.get31LongitudeX(road.data.getPoint31XTile(i))
             val bLat = MapUtils.get31LatitudeY(road.data.getPoint31YTile(i + 1))
             val bLon = MapUtils.get31LongitudeX(road.data.getPoint31XTile(i + 1))
             val off = MapUtils.getOrthogonalDistance(lat, lon, aLat, aLon, bLat, bLon)
-            if (off > REACH_M || off >= nearest) continue
+            if (off > REACH_M) continue
             val turned = turn(RouteFollower.bearing(aLat, aLon, bLat, bLon), heading)
             if (road.oneway >= 0 && turned <= HEADING_DEG) {
-                nearest = off
-                forward = true
+                along = nearer(along, off, forward = true)
             } else if (road.oneway <= 0 && 180.0 - turned <= HEADING_DEG) {
-                nearest = off
-                forward = false
+                along = nearer(along, off, forward = false)
+            } else if (turned > HEADING_DEG && 180.0 - turned > HEADING_DEG) {
+                across = nearer(across, off, forward = road.oneway >= 0)
             }
         }
-        return if (nearest <= REACH_M) NearRoad(nearest, OsmAndSpeedLimit.of(road.data, forward)) else null
+        return listOfNotNull(along?.of(road, along = true), across?.of(road, along = false))
     }
+
+    /** One stretch of a road, [offM] from the fix, and which way it is driven. */
+    private class Stretch(val offM: Double, val forward: Boolean) {
+        fun of(road: Road, along: Boolean) = NearRoad(offM, OsmAndSpeedLimit.of(road.data, forward), along)
+    }
+
+    private fun nearer(than: Stretch?, offM: Double, forward: Boolean): Stretch =
+        if (than != null && than.offM <= offM) than else Stretch(offM, forward)
 
     /** Makes [tiles] the block round tile ([x], [y]), reading only what it lacks. */
     private fun readBlock(x: Int, y: Int) {

@@ -48,10 +48,12 @@ public final class SpeedLimitLookupTest {
         theLimitIsForTheWayDriven();
         aTurnChangesTheLimitWithinTwoSeconds();
         aCrawlRoundATurnChangesItToo();
+        norDoesTheOldLimitComeBackWithNoise();
         aRoadInPiecesNeverBlinks();
         aCrossingRoadNeverShows();
         norDoesItToAVehicleCrawlingOverIt();
         norDoesItToAVehicleWaitingBesideIt();
+        norWhenItsSpeedLagsAsItBrakes();
         norToAVehicleThatHasNotDrivenYet();
         aLostPositionTakesTheLimitAway();
         aPositionSaidAgainIsNoFix();
@@ -230,7 +232,9 @@ public final class SpeedLimitLookupTest {
                         for (double north = 900; north <= 1000; north += 10.0 * every / 1000) d.fix(north, 0);
                         check(mph(45).equals(d.shown()), "45 up to the turn");
                         String what = speed + " m/s" + (stopping ? " with stops" : "") + ", a fix every " + every + " ms: ";
-                        double step = speed * every / 1000, sure = 8 + step, acquired = 22 + speed + 2 * step;
+                        double step = speed * every / 1000, sure = 8 + step;
+                        // With a second between fixes, stopping every 5 m leaves few of them to measure by.
+                        double acquired = stopping && every == 1000 ? 45 : 26 + speed + 3 * step;
                         double sinceStop = 0;
                         for (double east = step; east < 60; east += step) {
                             d.speed = speed;
@@ -248,6 +252,81 @@ public final class SpeedLimitLookupTest {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The same crawl with fixes that wander, forty turns of each kind: once gone, the old limit
+     * stays gone, and it is never seen far down the new road. Not one turn in a hundred may
+     * break that at 3 m of wandering, and none at 1 m.
+     */
+    private static void norDoesTheOldLimitComeBackWithNoise() throws Exception {
+        double[][] allowed = {{1, 0, 15}, {3, 0.01, 25}, {5, 0.05, 40}};
+        for (double[] of : allowed) {
+            double noise = of[0], farthest = 0;
+            int turns = 0, back = 0, found = 0;
+            Random random = new Random(541);
+            for (int every : FIX_MS) {
+                for (double speed : new double[] {0.6, 1, 1.5, 2, 3, 4}) {
+                    for (boolean stopping : new boolean[] {false, true}) {
+                        try (Drive d = new Drive(
+                            road(at(0, 0), at(1000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                            road(at(1000, 0), at(2000, 0), "highway", "secondary", "maxspeed", "45 mph"),
+                            road(at(1000, 0), at(1000, 1000), "highway", "residential", "maxspeed", "30 mph"))) {
+                            d.every = every;
+                            Wander wander = new Wander(random, noise, every);
+                            for (int turn = 0; turn < 40; turn++, turns++) {
+                                d.now += 60_000;
+                                Crawl crawl = new Crawl(d, wander, speed, stopping);
+                                if (crawl.cameBack) back++;
+                                if (crawl.found) found++;
+                                farthest = Math.max(farthest, crawl.oldLastAt);
+                            }
+                        }
+                    }
+                }
+            }
+            String what = noise + " m of wandering, " + turns + " turns: the old limit back in " + back + ", last seen " + Math.round(farthest)
+                + " m on, the new one found in " + found;
+            System.out.println("  " + what);
+            check(back <= of[1] * turns && farthest <= of[2] && found >= 0.95 * turns, what);
+        }
+    }
+
+    /** Up to the turn from 45 to 30 at 10 m/s, slowing, then 70 m on at [speed], standing 20 s every 5 m or not. */
+    private static final class Crawl {
+        boolean cameBack, found;
+        double oldLastAt;
+        private boolean gone;
+
+        Crawl(Drive d, Wander wander, double speed, boolean stopping) {
+            for (double north = 900; north < 1000; north += d.speed * d.every / 1000) {
+                d.speed = north < 970 ? 10 : Math.max(speed, (1000 - north) / 3);
+                wander.on();
+                d.fix(north + wander.north, wander.east);
+            }
+            double step = speed * d.every / 1000, sinceStop = 0;
+            for (double east = step; east < 70; east += step) {
+                d.speed = speed;
+                see(d, wander, east);
+                sinceStop += step;
+                if (!stopping || sinceStop < 5) continue;
+                sinceStop = 0;
+                d.speed = 0.0;
+                for (int ms = 0; ms < 20_000; ms += d.every) see(d, wander, east);
+            }
+        }
+
+        private void see(Drive d, Wander wander, double east) {
+            wander.on();
+            SpeedLimit now = d.fix(1000 + wander.north, east + wander.east);
+            found |= mph(30).equals(now);
+            if (!mph(45).equals(now)) {
+                gone = true;
+                return;
+            }
+            cameBack |= gone;
+            oldLastAt = east;
         }
     }
 
@@ -284,18 +363,18 @@ public final class SpeedLimitLookupTest {
         }
     }
 
-    /** Straight on over the junction in a queue, a hundred times each: crawling 6 m, standing 10 s, its fixes wandering all the while. */
+    /** Straight on over the junction in a queue, a hundred times each: crawling 6 m, standing 10 s, its fixes wandering all the while: hardly ever with 5 m of it, never with 3. */
     private static void norDoesItToAVehicleCrawlingOverIt() throws Exception {
         Random random = new Random(54);
-        for (int every : FIX_MS) {
-            for (double speed : new double[] {0.6, 1, 1.5, 3}) {
-                int wrong = 0, queues = 100;
+        for (double noise : new double[] {3, 5}) {
+            int wrong = 0, queues = 0;
+            for (int every : FIX_MS) for (double speed : new double[] {0.6, 1, 1.5, 3}) {
                 try (Drive d = new Drive(
                     road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
                     road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
                     d.every = every;
-                    Wander wander = new Wander(random, 3, every);
-                    for (int queue = 0; queue < queues; queue++) {
+                    Wander wander = new Wander(random, noise, every);
+                    for (int queue = 0; queue < 100; queue++, queues++) {
                         d.now += 60_000;
                         d.speed = 10.0;
                         for (double north = 350; north < 450; north += 10.0 * every / 1000) {
@@ -320,8 +399,10 @@ public final class SpeedLimitLookupTest {
                         if (crossing) wrong++;
                     }
                 }
-                check(wrong == 0, "the crossing road's shows in " + wrong + " of " + queues + " queues at " + speed + " m/s, a fix every " + every + " ms");
             }
+            String what = "the crossing road's shows in " + wrong + " of " + queues + " queues, " + noise + " m of wandering";
+            System.out.println("  " + what);
+            check(wrong <= (noise > 3 ? 0.02 * queues : 0), what);
         }
     }
 
@@ -367,6 +448,50 @@ public final class SpeedLimitLookupTest {
                 check(driving == 0, "the crossing road's shows as it drives on: " + driving + what);
             }
         }
+    }
+
+    /**
+     * Braking to a stop for a minute 2, 6 or 12 m short of the junction, its speed a second
+     * old, then straight on: hardly ever the crossing road's limit with 5 m of wandering,
+     * never with 3.
+     */
+    private static void norWhenItsSpeedLagsAsItBrakes() throws Exception {
+        for (double noise : new double[] {3, 5}) {
+            int crossing = 0, stops = 0;
+            for (int every : FIX_MS) {
+                for (double shortBy : new double[] {2, 6, 12}) {
+                    for (int stop = 0; stop < 70; stop++, stops++) if (crossingShowsAtAStop(every, noise, shortBy, stop)) crossing++;
+                }
+            }
+            String what = "the crossing road's shows in " + crossing + " of " + stops + " stops braked for, " + noise + " m of wandering";
+            System.out.println("  " + what);
+            check(crossing <= (noise > 3 ? 0.01 * stops : 0), what);
+        }
+    }
+
+    private static boolean crossingShowsAtAStop(int every, double noise, double shortBy, int seed) throws Exception {
+        double seconds = every / 1000.0, line = 500 - shortBy, north = line - 120, speed = 10, stood = 0;
+        ArrayDeque<Double> said = new ArrayDeque<>();
+        Wander wander = new Wander(new Random(542 + seed), noise, every);
+        boolean crossing = false;
+        try (Drive d = new Drive(
+            road(at(0, 0), at(1000, 0), "highway", "primary", "maxspeed", "45 mph"),
+            road(at(500, -500), at(500, 500), "highway", "residential", "maxspeed", "25 mph"))) {
+            d.every = every;
+            while (north < 560) {
+                double left = line - north;
+                if (stood >= 60) speed = Math.min(10, speed + 2 * seconds);
+                else if (left > 0.05) speed = Math.min(10, Math.sqrt(4 * left));
+                else speed = 0;
+                if (speed == 0) stood += seconds;
+                north += stood >= 60 ? speed * seconds : Math.min(Math.max(left, 0), speed * seconds);
+                said.addLast(speed);
+                d.speed = said.size() > 1000 / every ? said.removeFirst() : said.peekFirst();
+                wander.on();
+                crossing |= mph(25).equals(d.fix(north + wander.north, wander.east));
+            }
+        }
+        return crossing;
     }
 
     /** Parked with nothing yet to say which way it goes: no road is chosen by its wandering. */
