@@ -260,11 +260,7 @@ object WirelessAuto {
         val saved = AppSettings.load(app)
         val bluetooth = app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         val wired = app.getSystemService(UsbManager::class.java)?.let { Accessories.list(it).isNotEmpty() } == true
-        val identity = when {
-            SessionController.identityReady -> AutoStart.Identity.READY
-            SessionController.identityBusy || SessionController.identityReport.isEmpty() -> AutoStart.Identity.LOADING
-            else -> AutoStart.Identity.FAILED
-        }
+        val identity = SessionController.identityState()
         val stage = SessionController.stage
         val linking = WirelessLink.active
         val pins = IdentityWork.trust(app).pins().size

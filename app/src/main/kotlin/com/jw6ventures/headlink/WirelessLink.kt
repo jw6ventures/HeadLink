@@ -974,13 +974,21 @@ object WirelessLink {
         /** Main thread: an ordinary attempt with the saved settings, over this socket, for projection [at]. */
         fun startSession(at: Int = epoch) {
             if (ended.get() || at != epoch) return
-            if (!SessionController.identityReady) {
+            // A lab run goes by its own extra, never the saved setting.
+            val identity = SessionController.identityState(
+                labSettings?.allowExpiredIdentity ?: SessionController.identity.expiredAllowed,
+            )
+            if (identity != AutoStart.Identity.READY) {
                 // A process the truck's arrival started (W3) is often still loading the
                 // identity; wait for it, bounded, as a plug-in start does.
                 if (identityWaitUntil == 0L) identityWaitUntil = SystemClock.uptimeMillis() + IDENTITY_WAIT_MS
-                if (SessionController.identityBusy && SystemClock.uptimeMillis() < identityWaitUntil) {
+                if (identity == AutoStart.Identity.LOADING && SystemClock.uptimeMillis() < identityWaitUntil) {
                     main.postDelayed({ startSession(at) }, 250)
                     return
+                }
+                if (identity == AutoStart.Identity.EXPIRED) {
+                    outcome = "identity_expired"
+                    return finish(AutoStart.IDENTITY_EXPIRED.reason)
                 }
                 outcome = "identity_not_ready"
                 return finish("the source identity is not ready")

@@ -253,7 +253,8 @@ class ProjectionService : Service() {
             val labSocket: LocalSocket?,
         ) : StartResult
 
-        data class Failed(val category: String, val detail: String) : StartResult
+        /** [identityExpired] as [Attempt.identityExpired], when the native start got that far. */
+        data class Failed(val category: String, val detail: String, val identityExpired: Boolean? = null) : StartResult
     }
 
     /**
@@ -343,15 +344,28 @@ class ProjectionService : Service() {
                 videoPreference = settings.videoPreference,
                 encoderFps = settings.encoderFps,
                 congestionRestart = settings.congestionRestart,
+                allowExpiredIdentity = settings.allowExpiredIdentity,
                 carMic = settings.stopAfter == SessionSettings.STOP_AFTER_PROJECTION && VoiceInputPrefs.enabled(this),
             ),
         )
         // Ownership of the detached number passes to native on this call.
-        val handle = NativeBridge.start(duplicate.detachFd(), config, callback)
+        var refusal = emptyMap<String, String>()
+        val handle = NativeBridge.start(duplicate.detachFd(), config) { generation, kind, report ->
+            // A refusal arrives here on this thread, before start returns.
+            if (kind == NativeBridge.EVENT_START_REFUSED) {
+                refusal = parseReport(report)
+            } else {
+                callback.onNativeEvent(generation, kind, report)
+            }
+        }
         if (handle <= 0) {
             descriptor.close()
             labSocket?.close()
-            return StartResult.Failed("NATIVE_START_FAILED", NativeBridge.startResultName(handle))
+            return StartResult.Failed(
+                "NATIVE_START_FAILED",
+                listOfNotNull(NativeBridge.startResultName(handle), refusal["identity_error"]).joinToString(": "),
+                refusal[SourceIdentity.EXPIRED]?.toBooleanStrictOrNull(),
+            )
         }
         return StartResult.Started(descriptor, handle, labSocket)
     }
@@ -360,6 +374,7 @@ class ProjectionService : Service() {
         when (result) {
             is StartResult.Failed -> {
                 running = null
+                session.attempt.identityExpired = result.identityExpired
                 SessionController.finish(session.attempt, result.category, result.detail)
                 stopIfIdle()
             }

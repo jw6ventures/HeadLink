@@ -145,7 +145,10 @@ Add `--io threads` to use the accessory transport. The default is version-only: 
 session answers a 1.0–1.5 version request with 1.5 MATCH and stops with `STAGE_LIMIT`
 when the peer sends its first TLS handshake message. Beyond version, `--identity-dir`
 (created if absent) and exactly one of `--peer-pin` or `--trust-first-use` are
-required. Exit status 0 means the configured stop was reached cleanly (for `discovery`:
+required. An expired identity in that directory is refused unless `--allow-expired-identity`
+is given. The debug app's lab intent has the same choice as `--ez lab_allow_expired_identity
+true`: without it a lab run with an expired identity is refused before it starts, whatever the
+saved setting. Exit status 0 means the configured stop was reached cleanly (for `discovery`:
 `HOLD_COMPLETE` with usable capabilities). A receiver should request 1.1: Prodigy requests
 1.7 by default, which the default `legacy-1.5` profile reports as `VERSION_UNSUPPORTED`
 without responding; the opt-in `--profile legacy-1.5-any-minor` answers it with 1.5, and

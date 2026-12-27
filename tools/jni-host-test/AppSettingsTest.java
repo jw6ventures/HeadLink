@@ -358,7 +358,8 @@ public final class AppSettingsTest {
                 "notification_exclusions", excluded, "notifications_paused", true, "call_controls", true,
                 "read_aloud", false, "speech_media", "duck", "wireless_keep_awake", false,
                 "wireless_auto_start", false, "route_capture", true,
-                "speed_limit_shown", false, "over_limit_margin", "5", "lane_guidance", false, "navigation_lanes", true);
+                "speed_limit_shown", false, "over_limit_margin", "5", "lane_guidance", false, "navigation_lanes", true,
+                "allow_expired_identity", true);
         SavedSettings d = new SavedSettings();
         // Every field moved off its default, so a key that failed to read would show.
         check(!changed.getProfile().equals(d.getProfile()) && changed.getKeyframeSeconds() == 60
@@ -370,13 +371,18 @@ public final class AppSettingsTest {
                 && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart()
                 && changed.getRouteCapture()
                 && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5))
-                && !changed.getLaneGuidance() && changed.getNavigationLanes(),
+                && !changed.getLaneGuidance() && changed.getNavigationLanes() && changed.getAllowExpiredIdentity(),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 79, "79 fields stored, one key each: " + form.size());
+        check(form.size() == 80, "80 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }
+        check(!d.getAllowExpiredIdentity() && !stored("auto_start", true).getAllowExpiredIdentity(),
+                "an expired identity is refused by default, and after an upgrade");
+        check(changed.attempt(PINS, PerAttempt.Companion.getNONE()).getAllowExpiredIdentity()
+                && !d.attempt(PINS, PerAttempt.Companion.getNONE()).getAllowExpiredIdentity(),
+                "each attempt takes the setting");
         check(SavedSettings.Companion.fromStored(Map.of("map_source", "mapsforge", "route_engine", "brouter")).equals(d),
                 "an old Mapsforge or BRouter choice left in the preferences reads as the defaults");
         check(SavedSettings.Companion.fromStored(form).equals(changed), "the stored form reads back whole");

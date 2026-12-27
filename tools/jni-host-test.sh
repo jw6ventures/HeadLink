@@ -11,6 +11,8 @@
 #   P7.6 also the zoom bubbles, the header's icons, signal and battery at 1080p and
 #   800x480, day/night resolution before and after the head unit's first NIGHT_DATA,
 #   and both chrome palettes' contrast.
+# * SourceIdentityTest: whether the source identity may be used, as the clock passes its
+#   expiry with the app running, under the saved setting and under a lab run's own.
 # * FavoritesTest: the saved places' stored form and bounds, which destination
 #   is already one of them, and the recent one listed above them; the dashboard tile that lists them is under DashboardTest.
 # * RecentsTest: the recent destinations - five, newest first, one per place within 50 m, never
@@ -417,6 +419,7 @@ java -cp "$out:$classes:$stdlib" PlayersTest
 java -cp "$out:$classes:$stdlib" NotificationFeedTest
 java -cp "$out:$classes:$stdlib" CallStateTest
 java -cp "$out:$classes:$stdlib" StatusTextTest
+java -cp "$out:$classes:$stdlib" SourceIdentityTest
 java -cp "$out:$classes:$stdlib" SpeechQueueTest
 java -cp "$out:$classes:$stdlib" MicCaptureTest
 java -cp "$out:$classes:$stdlib" VoiceCommandsTest

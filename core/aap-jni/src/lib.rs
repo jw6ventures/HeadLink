@@ -8,6 +8,7 @@ use aap_session::{
     now_playing::{NowPlaying, PlaybackState},
     Category, Config, Session, Stage,
 };
+use aap_tls::ExpiryPolicy;
 use jni_sys::{
     jboolean, jbyteArray, jclass, jint, jlong, jobject, jstring, jvalue, JNIEnv, JNINativeMethod,
     JavaVM, JNI_ERR, JNI_OK, JNI_VERSION_1_6,
@@ -139,7 +140,7 @@ unsafe fn register(vm: *mut JavaVM) -> jint {
         ),
         (
             c"nativeEnsureIdentity",
-            c"(Ljava/lang/String;Z)Ljava/lang/String;",
+            c"(Ljava/lang/String;ZZ)Ljava/lang/String;",
             native_ensure_identity as *mut c_void,
         ),
         (
@@ -226,20 +227,26 @@ unsafe fn new_ascii_string(env: *mut JNIEnv, text: String) -> jstring {
     string
 }
 
-/// `NativeBridge.nativeEnsureIdentity(dir, replace): String?`. Loads or creates the source
-/// identity in the app-private `dir` (replacing it when asked) and runs the TLS
-/// self-test. Blocking: RSA key generation can take a noticeable time; never call on
+/// `NativeBridge.nativeEnsureIdentity(dir, replace, allowExpired): String?`. Loads or
+/// creates the source identity in the app-private `dir` (replacing it when asked, and
+/// accepting an expired one only with `allowExpired`) and runs the TLS self-test. Blocking: RSA key generation can take a noticeable time; never call on
 /// the UI thread or after a head unit is waiting.
 unsafe extern "system" fn native_ensure_identity(
     env: *mut JNIEnv,
     _class: jclass,
     dir: jstring,
     replace: jboolean,
+    allow_expired: jboolean,
 ) -> jstring {
     let Some(path) = read_string(env, dir) else {
         return new_ascii_string(env, "identity_error=unreadable directory\n".into());
     };
-    let text = catch_unwind(|| manager::ensure_identity(Path::new(&path), replace != 0))
+    let expiry = if allow_expired != 0 {
+        ExpiryPolicy::Allow
+    } else {
+        ExpiryPolicy::Refuse
+    };
+    let text = catch_unwind(|| manager::ensure_identity(Path::new(&path), replace != 0, expiry))
         .unwrap_or_else(|_| "identity_error=panic\n".to_owned());
     new_ascii_string(env, text)
 }
@@ -610,7 +617,8 @@ unsafe fn byte_array(env: *mut JNIEnv, bytes: &[u8]) -> jbyteArray {
 }
 
 /// Delivers events to a Kotlin `SessionCallback` from the session worker thread,
-/// attaching that thread to the VM on first use and detaching it when dropped.
+/// attaching that thread to the VM on first use and detaching it when dropped. A refused
+/// start is delivered on the Java thread that called it, which stays attached.
 struct JniEvents {
     vm: *mut JavaVM,
     callback: jobject,

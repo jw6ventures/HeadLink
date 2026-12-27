@@ -55,6 +55,13 @@ Incomplete from a previous run: %3$s</string>
     <string name="media_access_none">Notification access not granted: transport buttons work; the head unit is told nothing is playing.</string>
     <string name="no_projection">No projection in this attempt.</string>
     <string name="keepalive_help">Keepalive (mirror follows the head unit\'s ping encryption, initially encrypted after TLS; plaintext or encrypted overrides it)</string>
+    <string name="expired_identity_warning">Some vehicles might not accept an expired identity, and it is possible that none will. HeadLink will present it and the vehicle decides.</string>
+    <string name="allow_expired_identity_label">Allow an expired identity</string>
+    <string name="allow_expired_identity_help">Uses a source identity whose certificate, or one in its chain, is past its end date. Off, HeadLink refuses it. Nothing else about the identity or the head unit is checked less strictly. It can be changed only while no session is running.</string>
+    <string name="allow_expired_identity_confirm">Allow</string>
+    <string name="import_expired_title">This identity expired on %1$s</string>
+    <string name="import_expired_confirm">Import anyway</string>
+    <string name="identity_change_busy">Stop the session and wait for the identity to finish loading first</string>
     <string name="identity_not_ready">The source identity is not ready. Wait for the TLS self-test, or choose stop after version.</string>
     <string name="identity_busy">preparing…</string>
     <string name="no_pins">none (arm first use for a new head unit)</string>

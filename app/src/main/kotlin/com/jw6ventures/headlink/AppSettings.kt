@@ -110,6 +110,11 @@ data class SavedSettings(
     val laneGuidance: Boolean = true,
     /** Settings → Cluster: Send lanes to the cluster, an experiment (docs/navigation.md, "Lane guidance"). */
     val navigationLanes: Boolean = false,
+    /**
+     * Settings → Source identity: use an identity that has expired, and let the head unit
+     * decide. Written only by [IdentityWork.setAllowExpired], which reloads the identity.
+     */
+    val allowExpiredIdentity: Boolean = false,
 ) {
     /**
      * This value with every stored choice a list no longer offers put back to its
@@ -187,6 +192,7 @@ data class SavedSettings(
             scene = scene,
             mapOnLeft = mapOnLeft,
             speedUnit = speedUnit,
+            allowExpiredIdentity = allowExpiredIdentity,
         )
     }
 
@@ -277,6 +283,7 @@ data class SavedSettings(
             PANES_HIDE_EMPTY_TILES to s.panes.hideEmptyTiles,
             PANES_GROW_MAP_ON_ROUTE to s.panes.growMapOnRoute,
             PANES_CALL_POPUP to s.panes.callPopup,
+            ALLOW_EXPIRED_IDENTITY to s.allowExpiredIdentity,
         )
     }
 
@@ -390,6 +397,7 @@ data class SavedSettings(
                     growMapOnRoute = flag(PANES_GROW_MAP_ON_ROUTE, d.panes.growMapOnRoute),
                     callPopup = flag(PANES_CALL_POPUP, d.panes.callPopup),
                 ),
+                allowExpiredIdentity = flag(ALLOW_EXPIRED_IDENTITY, d.allowExpiredIdentity),
             ).repaired()
         }
 
@@ -473,6 +481,7 @@ data class SavedSettings(
         private const val ADAPTIVE_ZOOM_IN_SECONDS = "adaptive_zoom_in_seconds"
         private const val ADAPTIVE_ZOOM_GLIDE_MILLIS = "adaptive_zoom_glide_millis"
         private const val ROUTE_CAPTURE = "route_capture"
+        private const val ALLOW_EXPIRED_IDENTITY = "allow_expired_identity"
     }
 }
 
@@ -527,13 +536,15 @@ enum class AutoStart(val reason: String) {
     NOT_PROJECTION("the saved stop-after is not projection; use Connect for a diagnostic run"),
     /** The identity finished loading and failed; waiting would not change that. */
     IDENTITY_FAILED("the source identity failed to load or self-test"),
+    /** Waiting would not change this either, and starting would only fail at the native load. */
+    IDENTITY_EXPIRED("the source identity has expired and the setting that allows it is off"),
     ;
 
     /** How the attached accessory enumerated, without the Android type that holds it. */
     enum class Attached { NONE, MISMATCH, MATCH }
 
-    /** Where the source identity is: loaded and self-tested, still loading, or failed. */
-    enum class Identity { READY, LOADING, FAILED }
+    /** Where the source identity is: usable, still loading, failed, or expired and not allowed. */
+    enum class Identity { READY, LOADING, FAILED, EXPIRED }
 
     companion object {
         /**
@@ -558,6 +569,7 @@ enum class AutoStart(val reason: String) {
                 !projection -> NOT_PROJECTION
                 identity == Identity.LOADING -> WAIT
                 identity == Identity.FAILED -> IDENTITY_FAILED
+                identity == Identity.EXPIRED -> IDENTITY_EXPIRED
                 else -> START
             }
 

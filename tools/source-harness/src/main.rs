@@ -19,7 +19,9 @@ use aap_session::{
     version::Profile,
     Category, Config, KeepaliveProfile, Session, Stage, StopAfter,
 };
-use aap_tls::{identity::parse_fingerprint, Identity, PeerPolicy, ServerConfig, TlsProfile};
+use aap_tls::{
+    identity::parse_fingerprint, ExpiryPolicy, Identity, PeerPolicy, ServerConfig, TlsProfile,
+};
 use aap_wire::{Assembler, Parser, READ_BUFFER};
 use std::{
     error::Error,
@@ -52,6 +54,8 @@ options:
                                                 last stage (default version)
   --identity-dir DIR                            source identity, created if absent
                                                 (required beyond version)
+  --allow-expired-identity                      use the identity in --identity-dir even if
+                                                it has expired (refused by default)
   --tls-profile tls12-aead|tls12-cbc-compat     default tls12-aead
   --peer-pin SHA256HEX                          accept this receiver certificate
                                                 (repeatable; C1 lab pin)
@@ -174,6 +178,7 @@ struct Options {
     config: Config,
     io: Io,
     identity_dir: Option<PathBuf>,
+    identity_expiry: ExpiryPolicy,
     tls_profile: TlsProfile,
     pins: Vec<[u8; 32]>,
     first_use: bool,
@@ -186,6 +191,7 @@ fn parse_options(args: &[String]) -> Result<Options, Box<dyn Error>> {
         config: Config::default(),
         io: Io::Poll,
         identity_dir: None,
+        identity_expiry: ExpiryPolicy::Refuse,
         tls_profile: TlsProfile::Aead,
         pins: Vec::new(),
         first_use: false,
@@ -199,6 +205,10 @@ fn parse_options(args: &[String]) -> Result<Options, Box<dyn Error>> {
     while let Some(flag) = args.next() {
         if flag == "--trust-first-use" {
             o.first_use = true;
+            continue;
+        }
+        if flag == "--allow-expired-identity" {
+            o.identity_expiry = ExpiryPolicy::Allow;
             continue;
         }
         if flag == "--capture-discovery" {
@@ -331,6 +341,9 @@ fn parse_options(args: &[String]) -> Result<Options, Box<dyn Error>> {
     {
         return Err("projection options need --stop-after projection".into());
     }
+    if o.identity_expiry == ExpiryPolicy::Allow && o.identity_dir.is_none() {
+        return Err("--allow-expired-identity needs --identity-dir".into());
+    }
     let tls = o.config.stop_after != StopAfter::Version;
     if tls && (o.identity_dir.is_none() || o.pins.is_empty() != o.first_use) {
         return Err(
@@ -351,7 +364,7 @@ fn lab_session(mode: &str, addr: &str, mut o: Options) -> Result<bool, Box<dyn E
     println!("session_uuid={}", o.config.session_uuid);
     // The identity is ready before any receiver connects, never while one waits.
     if let Some(dir) = &o.identity_dir {
-        let (identity, created) = Identity::load_or_create(dir)?;
+        let (identity, created) = Identity::load_or_create(dir, o.identity_expiry)?;
         println!("{}identity_created={created}", identity.summary());
         o.config.tls = Some(ServerConfig {
             profile: o.tls_profile,

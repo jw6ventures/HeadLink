@@ -20,13 +20,17 @@ use aap_session::{
     version::Profile,
     Config, KeepaliveProfile, Report, Session, Stage, StopAfter,
 };
-use aap_tls::{identity::parse_fingerprint, Identity, PeerPolicy, ServerConfig, TlsProfile};
+use aap_tls::{
+    identity::{self, parse_fingerprint, ErrorKind},
+    ExpiryPolicy, Identity, PeerPolicy, ServerConfig, TlsProfile,
+};
 use std::{
     fmt::Write as _,
+    io,
     os::fd::{FromRawFd, OwnedFd, RawFd},
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
@@ -155,6 +159,12 @@ pub enum EventKind {
     MicReady = 17,
     /// The head unit closed its microphone channel for the rest of the session: `reason`.
     MicGone = 18,
+    /// `start` refused a session that has a source identity; says what was found of it.
+    /// Delivered on the thread calling `start`, before it returns, to that call's own
+    /// [`Events`], so the reason cannot reach another attempt. `identity_error` and
+    /// `identity_error_kind` if it did not load; `source_identity_expired` if it did, or
+    /// if expiry is why not.
+    StartRefused = 19,
 }
 
 /// The payload delivered with an app event: one `key=value` field per line, like a
@@ -237,6 +247,7 @@ pub struct StartConfig {
     pub session_uuid: String,
     /// `session.tls` is filled from this directory by [`Manager::start`].
     pub identity_dir: Option<PathBuf>,
+    pub identity_expiry: ExpiryPolicy,
     pub tls_profile: TlsProfile,
     pub peer: PeerPolicy,
     pub session: Config,
@@ -254,7 +265,8 @@ pub struct StartConfig {
 /// head unit's encryption; `plaintext` or `encrypted` force one). Beyond
 /// `version`, also required: `identity_dir` (absolute), `tls_profile`, and `peer_policy`
 /// (`first-use`, or `pinned` with optional `peer_pins`, up to eight comma-separated
-/// SHA-256 hex fingerprints). Only with `stop_after=projection`: `projection_ms`
+/// SHA-256 hex fingerprints); optional there: `allow_expired_identity` (`true`/`false`,
+/// default `false`). Only with `stop_after=projection`: `projection_ms`
 /// (1..=3600000; absent means until Stop), `sensors` (`none`/`false` by default,
 /// `restriction`/`true`, `all`, or a comma-separated list of `SensorType` names or
 /// numbers), `open_all_channels` and `request_focus` (`true`/`false`; Android Auto opens every
@@ -315,6 +327,7 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
     let mut session_uuid = None;
     let mut profile = None;
     let mut identity_dir = None;
+    let mut allow_expired_identity = None;
     let mut tls_profile = None;
     let mut peer_policy = None;
     let mut peer_pins = None;
@@ -477,6 +490,7 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
                 identity_dir = Some(PathBuf::from(value))
             }
             "identity_dir" => return Err(format!("invalid identity_dir {value:?}")),
+            "allow_expired_identity" => allow_expired_identity = Some(boolean(key, value)?),
             "tls_profile" => {
                 tls_profile = Some(
                     TlsProfile::from_name(value)
@@ -524,7 +538,12 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
             "stop_after beyond version requires identity_dir, tls_profile, and peer_policy".into(),
         );
     }
-    if !tls && (identity_dir.is_some() || tls_profile.is_some() || peer_policy.is_some()) {
+    if !tls
+        && (identity_dir.is_some()
+            || allow_expired_identity.is_some()
+            || tls_profile.is_some()
+            || peer_policy.is_some())
+    {
         return Err("TLS keys are not applicable with stop_after=version".into());
     }
     if projection_keys && session.stop_after != StopAfter::Projection {
@@ -534,6 +553,11 @@ pub fn parse_config(bytes: &[u8]) -> Result<StartConfig, String> {
         generation: generation.ok_or("missing generation")?,
         session_uuid,
         identity_dir,
+        identity_expiry: if allow_expired_identity == Some(true) {
+            ExpiryPolicy::Allow
+        } else {
+            ExpiryPolicy::Refuse
+        },
         tls_profile: tls_profile.unwrap_or(TlsProfile::Aead),
         peer,
         session,
@@ -559,14 +583,14 @@ fn wait(key: &str, value: &str, minimum: u64) -> Result<Duration, String> {
 
 /// Loads, or creates, the source identity in `dir`, optionally replacing it, then runs
 /// the in-memory TLS self-test. Returns nonsecret `key=value` report lines.
-pub fn ensure_identity(dir: &Path, replace: bool) -> String {
+pub fn ensure_identity(dir: &Path, replace: bool, expiry: ExpiryPolicy) -> String {
     let loaded = if replace {
         Identity::generate().and_then(|identity| identity.save(dir).map(|()| (identity, true)))
     } else {
-        Identity::load_or_create(dir)
+        Identity::load_or_create(dir, expiry)
     };
     match loaded {
-        Err(e) => format!("identity_error={}\n", e.to_string().replace('\n', " ")),
+        Err(e) => identity_error_lines(&e),
         Ok((identity, created)) => {
             let identity = Arc::new(identity);
             let test = match aap_tls::self_test(identity.clone()) {
@@ -581,6 +605,23 @@ pub fn ensure_identity(dir: &Path, replace: bool) -> String {
             )
         }
     }
+}
+
+/// Why the identity did not load, as report lines. An expired one also says when, which the
+/// app shows and has no loaded identity to read it from.
+fn identity_error_lines(error: &identity::Error) -> String {
+    let mut text = format!(
+        "identity_error={}\nidentity_error_kind={}\n",
+        error.to_string().replace('\n', " "),
+        error.kind().name()
+    );
+    if let ErrorKind::Expired { not_after_unix } = error.kind() {
+        let _ = write!(
+            text,
+            "source_identity_expired=true\nsource_identity_not_after_unix={not_after_unix}\n"
+        );
+    }
+    text
 }
 
 fn is_uuid(value: &str) -> bool {
@@ -623,9 +664,34 @@ struct Inner {
     previous: Option<Stop>,
 }
 
+impl Inner {
+    /// Why a session of this `generation` cannot start now, as a `START_*` code.
+    fn refusal(&self, generation: u64) -> Option<i64> {
+        if self.current.is_some() {
+            Some(START_BUSY)
+        } else if self.previous.as_ref().is_some_and(Stop::io_threads_alive) {
+            Some(START_STALE_IO)
+        } else if generation <= self.last_generation {
+            Some(START_INVALID_CONFIG)
+        } else {
+            None
+        }
+    }
+}
+
+/// Starts the session thread. A field of [`Manager`] so a test can make it fail.
+type Spawn = fn(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
+
+fn spawn_session_thread(run: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("aap-session".to_owned())
+        .spawn(run)
+}
+
 pub struct Manager {
     inner: Mutex<Inner>,
     options: Options,
+    spawn: Spawn,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -643,12 +709,14 @@ impl Manager {
         Self {
             inner: Mutex::new(Inner::default()),
             options,
+            spawn: spawn_session_thread,
         }
     }
 
     /// Starts a session on `fd`, which is owned from this call on. Returns the
-    /// positive handle (the generation) or a negative `START_*` code.
-    pub fn start(&self, fd: OwnedFd, config: &[u8], events: Box<dyn Events>) -> i64 {
+    /// positive handle (the generation) or a negative `START_*` code; a refusal with a
+    /// source identity also delivers [`EventKind::StartRefused`].
+    pub fn start(&self, fd: OwnedFd, config: &[u8], mut events: Box<dyn Events>) -> i64 {
         let mut config = match parse_config(config) {
             Ok(config) => config,
             Err(_) => return START_INVALID_CONFIG,
@@ -656,7 +724,7 @@ impl Manager {
         if let Some(dir) = &config.identity_dir {
             // Loaded before the session starts; a missing identity is never generated
             // here, while a head unit may already be waiting.
-            match Identity::load(dir) {
+            match Identity::load(dir, config.identity_expiry) {
                 Ok(identity) => {
                     config.session.tls = Some(ServerConfig {
                         profile: config.tls_profile,
@@ -664,18 +732,23 @@ impl Manager {
                         peer: config.peer.clone(),
                     })
                 }
-                Err(_) => return START_IDENTITY_UNAVAILABLE,
+                Err(e) => {
+                    let reason = identity_error_lines(&e);
+                    events.event(
+                        config.generation,
+                        EventKind::StartRefused,
+                        reason.as_bytes(),
+                    );
+                    return START_IDENTITY_UNAVAILABLE;
+                }
             }
         }
         let mut inner = lock(&self.inner);
-        if inner.current.is_some() {
-            return START_BUSY;
-        }
-        if inner.previous.as_ref().is_some_and(Stop::io_threads_alive) {
-            return START_STALE_IO;
-        }
-        if config.generation <= inner.last_generation {
-            return START_INVALID_CONFIG;
+        if let Some(code) = inner.refusal(config.generation) {
+            // The callback must not run under the lock.
+            drop(inner);
+            report_judged_identity(&config, events.as_mut());
+            return code;
         }
         let generation = config.generation;
         let stop = Stop::new();
@@ -705,19 +778,30 @@ impl Manager {
         let waker = stop.clone();
         mic.set_waker(Arc::new(move || waker.wake()));
         let report = Arc::new(Mutex::new(Vec::new()));
-        let worker = Worker {
+        let mut worker = Worker {
             config,
             options: self.options.clone(),
             stop: stop.clone(),
             report: report.clone(),
             events,
         };
-        let spawned = thread::Builder::new()
-            .name("aap-session".to_owned())
-            .spawn(move || worker.run(fd));
+        // Handed over only once the thread exists: a failed spawn drops its closure, and
+        // the callback is still needed here to say what was found of the identity.
+        let (hand_over, handed) = mpsc::sync_channel::<(Worker, OwnedFd)>(1);
+        let spawned = (self.spawn)(Box::new(move || {
+            if let Ok((worker, fd)) = handed.recv() {
+                worker.run(fd);
+            }
+        }));
         match spawned {
-            Err(_) => START_SPAWN_FAILED,
+            Err(_) => {
+                drop(inner);
+                report_judged_identity(&worker.config, worker.events.as_mut());
+                START_SPAWN_FAILED
+            }
             Ok(handle) => {
+                // Cannot fail: the thread is waiting for exactly this.
+                let _ = hand_over.send((worker, fd));
                 inner.last_generation = generation;
                 inner.current = Some(Entry {
                     generation,
@@ -987,15 +1071,47 @@ impl Worker {
             // here; one blocked past the stop budget is detached, which `STALE_IO` reports.
             self.stop.request();
             format!(
-                "session_uuid={}\ngeneration={generation}\nfinal_category=INTERNAL_ERROR\n\
+                "session_uuid={}\ngeneration={generation}\n{}final_category=INTERNAL_ERROR\n\
                  final_detail=native session worker panicked\n",
-                self.config.session_uuid
+                self.config.session_uuid,
+                identity_lines(&self.config)
             )
             .into_bytes()
         });
         lock(&self.report).clone_from(&text);
         self.events.event(generation, EventKind::Finished, &text);
     }
+}
+
+/// The expiry policy of a session and whether its identity had expired when `start` loaded
+/// it (`-` for a session that needs none).
+fn identity_lines(config: &StartConfig) -> String {
+    format!(
+        "allow_expired_identity={}\n{}",
+        config.identity_expiry == ExpiryPolicy::Allow,
+        identity_expired_line(config)
+    )
+}
+
+/// For a start refused after its identity loaded: whether that had expired. Nothing for a
+/// session that needs no identity. Never call it with the manager locked.
+fn report_judged_identity(config: &StartConfig, events: &mut dyn Events) {
+    if config.session.tls.is_some() {
+        let expired = identity_expired_line(config);
+        events.event(
+            config.generation,
+            EventKind::StartRefused,
+            expired.as_bytes(),
+        );
+    }
+}
+
+fn identity_expired_line(config: &StartConfig) -> String {
+    let tls = config.session.tls.as_ref();
+    format!(
+        "source_identity_expired={}\n",
+        tls.map_or("-".to_owned(), |tls| tls.identity.expired().to_string())
+    )
 }
 
 fn render(
@@ -1007,6 +1123,7 @@ fn render(
     let mut text = String::new();
     let _ = writeln!(text, "session_uuid={}", config.session_uuid);
     let _ = writeln!(text, "transport_owner=native");
+    text.push_str(&identity_lines(config));
     let _ = write!(text, "{report}");
     let _ = writeln!(text, "callback_failures={callback_failures}");
     match teardown {
@@ -1018,4 +1135,70 @@ fn render(
         }
     }
     text.into_bytes()
+}
+
+/// What needs the private `spawn` seam; the rest of the contract is in `tests/manager.rs`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Read, os::unix::net::UnixStream};
+
+    struct Recorder {
+        manager: Arc<Manager>,
+        seen: mpsc::Sender<(u64, EventKind, String, ThreadId)>,
+    }
+    impl Events for Recorder {
+        fn event(&mut self, generation: u64, kind: EventKind, report: &[u8]) -> bool {
+            assert!(self.manager.inner.try_lock().is_ok(), "called while locked");
+            let report = String::from_utf8(report.to_vec()).unwrap();
+            self.seen
+                .send((generation, kind, report, thread::current().id()))
+                .is_ok()
+        }
+    }
+
+    #[test]
+    fn a_failed_spawn_still_says_whether_the_identity_had_expired() {
+        let manager = Arc::new(Manager {
+            spawn: |_| Err(io::ErrorKind::WouldBlock.into()),
+            ..Manager::default()
+        });
+        // 2020-01-01 to 2020-01-02, and to 2100-01-01.
+        for (generation, not_after, expired) in
+            [(1, 1_577_923_200, true), (2, 4_102_444_800, false)]
+        {
+            let dir = std::env::temp_dir()
+                .join(format!("aap-jni-spawn-{generation}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let pem = hu_sim::source_identity_pem(1_577_836_800, not_after);
+            std::fs::write(dir.join(identity::FILE_NAME), pem).unwrap();
+            let config = format!(
+                "generation={generation}\nsession_uuid=0f5a4c1e-8b2d-4e6f-9a3c-5d7e1b2c3d4e\n\
+                 profile=legacy-1.5\nstop_after=discovery\nidentity_dir={}\n\
+                 tls_profile=tls12-aead\npeer_policy=first-use\nallow_expired_identity=true\n",
+                dir.display()
+            );
+            let (local, mut peer) = UnixStream::pair().unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (seen, events) = mpsc::channel();
+            let recorder = Recorder {
+                manager: manager.clone(),
+                seen,
+            };
+
+            let started = manager.start(local.into(), config.as_bytes(), Box::new(recorder));
+
+            assert_eq!(started, START_SPAWN_FAILED);
+            let expected = (
+                generation,
+                EventKind::StartRefused,
+                format!("source_identity_expired={expired}\n"),
+                thread::current().id(),
+            );
+            assert_eq!(events.try_iter().collect::<Vec<_>>(), [expected]);
+            assert_eq!(peer.read(&mut [0]).unwrap(), 0, "the descriptor is closed");
+            assert!(lock(&manager.inner).current.is_none(), "nothing is running");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 }

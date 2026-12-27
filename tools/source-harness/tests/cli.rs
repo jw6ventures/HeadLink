@@ -233,6 +233,7 @@ mod lab_tcp {
             assert_eq!(code, 0, "{text}");
             for expected in [
                 "identity_created=true",
+                "source_identity_expired=false",
                 "last_completed_stage=discovery",
                 "final_category=HOLD_COMPLETE",
                 "discovery_capabilities=usable",
@@ -401,5 +402,55 @@ centers_samples=205:197/112:237,595:197/502:237,205:379/112:419,595:379/502:419"
             assert_eq!(code, 1, "{args:?}");
             assert!(text.is_empty());
         }
+    }
+
+    #[test]
+    fn an_expired_identity_needs_the_flag() {
+        let dir = std::env::temp_dir().join(format!("harness-expired-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2020-01-01 to 2020-01-02.
+        let pem = hu_sim::source_identity_pem(1_577_836_800, 1_577_923_200);
+        std::fs::write(dir.join(aap_tls::identity::FILE_NAME), pem).unwrap();
+        // Nothing listens there: the identity is loaded before the connection is tried.
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let run = |extra: &[&str]| {
+            let mut args = vec!["connect".to_owned(), closed.to_string()];
+            args.extend(extra.iter().map(|a| a.to_string()));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let output = harness(&args).wait_with_output().unwrap();
+            assert!(!output.status.success());
+            (
+                String::from_utf8(output.stdout).unwrap(),
+                String::from_utf8(output.stderr).unwrap(),
+            )
+        };
+        let session = [
+            "--stop-after",
+            "auth",
+            "--trust-first-use",
+            "--identity-dir",
+            dir.to_str().unwrap(),
+        ];
+        let (stdout, stderr) = run(&session);
+        assert!(
+            stderr.contains("identity certificate expired on"),
+            "{stderr}"
+        );
+        assert!(!stdout.contains("source_identity"), "{stdout}");
+
+        let allowed = [&session[..], &["--allow-expired-identity"]].concat();
+        let (stdout, stderr) = run(&allowed);
+        assert!(
+            stdout.lines().any(|l| l == "source_identity_expired=true"),
+            "{stdout}"
+        );
+        assert!(!stderr.contains("identity"), "{stderr}");
+
+        let (_, stderr) = run(&["--allow-expired-identity"]);
+        assert!(stderr.contains("needs --identity-dir"), "{stderr}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

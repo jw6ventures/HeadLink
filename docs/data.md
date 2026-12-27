@@ -157,3 +157,9 @@ the head-unit pins. Use only an identity you are authorized to use. This reposit
 does not provide one, and importing one does not guarantee that a vehicle will accept
 it.
 
+An identity has expired once any certificate in the file is past its end date. HeadLink refuses
+to import one, and says when it expired, unless **Allow an expired identity** is on in the same
+card. With that on, it asks you to confirm before replacing the current identity: some vehicles
+might not accept an expired one, and possibly none will. A certificate that is not valid yet is
+always refused.
+

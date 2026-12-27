@@ -137,6 +137,8 @@ data class AttemptSettings(
      * [WirelessLink] has already opened to the head unit, instead of the USB accessory.
      */
     val wireless: Boolean = false,
+    /** Use the source identity even if it has expired: [SessionSettings.allowExpiredIdentity]. */
+    val allowExpiredIdentity: Boolean = false,
 ) {
     /** The transport, as reports name it. */
     val transport: String
@@ -168,6 +170,9 @@ class Attempt(val generation: Long, val settings: AttemptSettings) {
 
     /** The foreground service now owns the rest of this attempt. */
     var serviceRequested = false
+
+    /** Whether the source identity had expired when native code loaded it for this attempt; null until then. */
+    var identityExpired: Boolean? = null
 }
 
 /**
@@ -239,17 +244,23 @@ object SessionController {
     private var audioSourceReport = ""
     private var mediaControlSectionReport = ""
 
-    /** Latest native identity report (`source_identity_*`, `tls_self_test`), or empty. */
-    var identityReport = ""
+    /** The source identity as last loaded. */
+    var identity = SourceIdentity("", expiredAllowed = false)
         private set
     var identityBusy = false
         private set
 
-    /** The source identity loaded and passed the in-memory TLS self-test. */
+    /**
+     * Whether an attempt may use the source identity now. Loading covers both "busy" and
+     * "not yet started": a cold process handles an attach before the worker has reported.
+     * [allowExpired] is the saved setting, except for a lab run, which passes its own.
+     */
+    fun identityState(allowExpired: Boolean = identity.expiredAllowed): AutoStart.Identity =
+        if (identityBusy) AutoStart.Identity.LOADING else identity.state(System.currentTimeMillis(), allowExpired)
+
+    /** The source identity loaded, passed the in-memory TLS self-test, and may be used as of now. */
     val identityReady: Boolean
-        get() = !identityBusy && parseReport(identityReport.toByteArray()).let {
-            it["source_identity_fingerprint_sha256"] != null && it["tls_self_test"]?.startsWith("pass") == true
-        }
+        get() = identityState() == AutoStart.Identity.READY
 
     fun addListener(listener: () -> Unit) {
         listeners += listener
@@ -285,10 +296,10 @@ object SessionController {
         notifyListeners()
     }
 
-    fun identityLoaded(report: String) {
+    fun identityLoaded(report: String, allowExpired: Boolean) {
         identityBusy = false
-        identityReport = report
-        log("identity " + (parseReport(report.toByteArray()).let { it["identity_error"] ?: it["tls_self_test"] } ?: "-"))
+        identity = SourceIdentity(report, allowExpired)
+        log("identity " + (identity.error ?: identity.selfTest ?: "-"))
     }
 
     /** Idle → Armed with a fresh attempt. Returns null unless idle. */
@@ -342,6 +353,7 @@ object SessionController {
         if (attempt !== which) return
         nativeReport = report.toString(Charsets.UTF_8)
         val fields = parseReport(report)
+        fields[SourceIdentity.EXPIRED]?.toBooleanStrictOrNull()?.let { which.identityExpired = it }
         val reached = NATIVE_MILESTONES.indexOf(fields["last_completed_stage"])
         for (milestone in NATIVE_MILESTONES.take(reached + 1)) {
             if (!isCurrent(which) || MILESTONES.indexOf(milestone) <= MILESTONES.indexOf(lastCompleted)) continue
