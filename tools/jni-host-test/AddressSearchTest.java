@@ -11,27 +11,18 @@
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.jw6ventures.headlink.AddressQuery;
 import com.jw6ventures.headlink.AddressSearch;
 import com.jw6ventures.headlink.AddressText;
 import com.jw6ventures.headlink.CityType;
-import com.jw6ventures.headlink.GeoBox;
 import com.jw6ventures.headlink.HouseNumber;
-import com.jw6ventures.headlink.Interpolation;
-import com.jw6ventures.headlink.ObfBuilding;
+import com.jw6ventures.headlink.MatchQuality;
 import com.jw6ventures.headlink.ObfCity;
 import com.jw6ventures.headlink.ObfFile;
-import com.jw6ventures.headlink.ObfPoi;
-import com.jw6ventures.headlink.ObfSource;
-import com.jw6ventures.headlink.ObfStreet;
-import com.jw6ventures.headlink.PoiKind;
 import com.jw6ventures.headlink.SearchStats;
 import com.jw6ventures.headlink.Suggestion;
 import com.jw6ventures.headlink.SuggestionKind;
@@ -186,155 +177,6 @@ public final class AddressSearchTest {
         return false;
     }
 
-    // ---- the fake file ---------------------------------------------------------------------
-
-    /** A hand-built file: Austin, Round Rock, Aubrey and the ZIP 78701 in Texas. */
-    private static final class Fake implements ObfSource {
-        final String name;
-        final List<ObfCity> cities = new ArrayList<>();
-        final Map<ObfCity, List<ObfStreet>> streets = new HashMap<>();
-        final Map<ObfStreet, List<ObfBuilding>> buildings = new HashMap<>();
-        final List<ObfPoi> pois = new ArrayList<>();
-        final AtomicInteger reads = new AtomicInteger();
-        Runnable onStreets = () -> { };
-        boolean failCities;
-        long handles;
-
-        Fake(String name) {
-            this.name = name;
-        }
-
-        @Override public String getName() {
-            return name;
-        }
-
-        @Override public GeoBox getBounds() {
-            return new GeoBox(29.0, -99.0, 31.5, -96.0);
-        }
-
-        @Override public List<ObfCity> cities() {
-            reads.incrementAndGet();
-            if (failCities) throw sneaky(new IOException("short read"));
-            return cities;
-        }
-
-        @Override public List<ObfStreet> streets(ObfCity city) {
-            reads.incrementAndGet();
-            onStreets.run();
-            return streets.getOrDefault(city, List.of());
-        }
-
-        @Override public List<ObfBuilding> buildings(ObfStreet street) {
-            reads.incrementAndGet();
-            return buildings.getOrDefault(street, List.of());
-        }
-
-        @Override public List<ObfPoi> pois(GeoBox box, Set<? extends PoiKind> kinds, int limit, double centreLat,
-                double centreLon, String nameQuery) {
-            reads.incrementAndGet();
-            List<ObfPoi> out = new ArrayList<>();
-            for (ObfPoi p : pois) {
-                if (!box.contains(p.getLatitude(), p.getLongitude())) continue;
-                if (nameQuery != null && !p.getName().toLowerCase(Locale.ROOT).contains(nameQuery.toLowerCase(Locale.ROOT))) continue;
-                if (nameQuery == null && !kinds.contains(p.getKind())) continue;
-                out.add(p);
-            }
-            return out;
-        }
-
-        ObfCity city(String n, CityType type, double lat, double lon) {
-            ObfCity c = new ObfCity(n, null, type, lat, lon, name, ++handles);
-            cities.add(c);
-            streets.put(c, new ArrayList<>());
-            return c;
-        }
-
-        ObfStreet street(ObfCity c, String n, double lat, double lon, ObfBuilding... bs) {
-            ObfStreet s = new ObfStreet(n, null, lat, lon, c, ++handles);
-            streets.get(c).add(s);
-            buildings.put(s, List.of(bs));
-            return s;
-        }
-    }
-
-    /** Kotlin declares no checked exceptions, as the reader's IOException arrives. */
-    @SuppressWarnings("unchecked")
-    private static <T extends Throwable> RuntimeException sneaky(Throwable t) throws T {
-        throw (T) t;
-    }
-
-    private static ObfBuilding house(String number, double lat, double lon) {
-        return new ObfBuilding(number, lat, lon, null, null, null, Interpolation.NONE, 0, null);
-    }
-
-    private static ObfBuilding house(String number, double lat, double lon, String postcode) {
-        return new ObfBuilding(number, lat, lon, null, null, null, Interpolation.NONE, 0, postcode);
-    }
-
-    private static ObfBuilding range(String from, double lat, double lon, String to, double lat2, double lon2,
-            Interpolation kind, int step) {
-        return new ObfBuilding(from, lat, lon, to, lat2, lon2, kind, step, null);
-    }
-
-    private static Fake texas() {
-        Fake f = new Fake("Us_texas_test_northamerica.obf");
-        ObfCity austin = f.city("Austin", CityType.CITY, 30.2711, -97.7437);
-        // Main Street in two stretches: north has 101..200, south 1001 and 1050.
-        f.street(austin, "Main Street (North)", 30.300, -97.740,
-            house("101", 30.3001, -97.7401), house("103", 30.3003, -97.7401), house("105", 30.3005, -97.7401),
-            house("200", 30.3020, -97.7402));
-        f.street(austin, "Main Street (South)", 30.250, -97.740,
-            house("1001", 30.2501, -97.7401), house("1050", 30.2550, -97.7402));
-        // Oak Lane: TIGER-style odd and even ranges, 101..199 and 100..198.
-        f.street(austin, "Oak Lane", 30.285, -97.750,
-            range("101", 30.280, -97.750, "199", 30.290, -97.750, Interpolation.ODD, 0),
-            range("100", 30.280, -97.7502, "198", 30.290, -97.7502, Interpolation.EVEN, 0));
-        // Elm Court: every 4th number from 10 to 50.
-        f.street(austin, "Elm Court", 30.260, -97.760,
-            range("10", 30.260, -97.760, "50", 30.264, -97.760, Interpolation.STEP, 4));
-        // Pine Road: 12A to 12F.
-        f.street(austin, "Pine Road", 30.270, -97.770,
-            range("12A", 30.270, -97.770, "12F", 30.275, -97.770, Interpolation.ALPHABETIC, 0));
-        // Cedar Way: an all-numbers range, and a descending one.
-        f.street(austin, "Cedar Way", 30.240, -97.730,
-            range("300", 30.240, -97.730, "310", 30.241, -97.730, Interpolation.ALL, 0),
-            range("420", 30.245, -97.730, "400", 30.244, -97.730, Interpolation.EVEN, 0));
-        f.street(austin, "Quiet Trail", 30.231, -97.721);
-        f.street(austin, "Congress Avenue", 30.276, -97.740, house("1100", 30.2747, -97.7404, "78701"),
-            house("1099", 30.2726, -97.7411), house("1301", 30.2765, -97.7396));
-        // As in the real file: a range on South Congress holds 1101, downtown Congress has none.
-        f.street(austin, "South Congress Avenue", 30.250, -97.749, house("1100", 30.2520, -97.7490),
-            range("1001", 30.2540, -97.7480, "1199", 30.2500, -97.7500, Interpolation.ODD, 0));
-        f.street(austin, "Congressional Circle", 30.282, -97.842, house("1100", 30.2820, -97.8420));
-        f.street(austin, "Farm to Market Road 1431", 30.500, -97.900, house("500", 30.5001, -97.9001));
-        f.street(austin, "Austin Avenue", 30.264, -97.730);
-        ObfCity roundRock = f.city("Round Rock", CityType.CITY, 30.5083, -97.6789);
-        f.street(roundRock, "Main Street", 30.508, -97.679, house("123", 30.5081, -97.6791));
-        f.street(roundRock, "Oak Lane", 30.510, -97.680, house("123", 30.5101, -97.6801));
-        ObfCity aubrey = f.city("Aubrey", CityType.VILLAGE, 33.30, -96.98);
-        f.street(aubrey, "Main Street", 33.30, -96.98, house("123", 33.3001, -96.9801));
-        // The file's own point for a postcode can be far off, as the real 78701's is.
-        ObfCity zip = f.city("78701", CityType.POSTCODE, 30.3410, -97.7045);
-        f.street(zip, "Congress Avenue", 30.276, -97.740, house("1100", 30.2747, -97.7404, "78701"));
-        f.street(zip, "East 6th Street", 30.267, -97.738);
-        f.street(zip, "North Lamar Boulevard", 30.421, -97.674);
-        f.pois.add(new ObfPoi(1, 30.2657, -97.7497, "Torchy's Tacos", null, "sustenance", "fast_food", PoiKind.FOOD,
-            "Torchy's Tacos", null, f.name));
-        f.pois.add(new ObfPoi(2, 30.2591, -97.7117, "H-E-B", null, "shop", "supermarket", PoiKind.SHOP, "H-E-B", null, f.name));
-        f.pois.add(new ObfPoi(3, 30.2394, -97.7546, "Oltorf (HEB)", null, "transportation", "bus_stop", null, null, null, f.name));
-        f.pois.add(new ObfPoi(4, 32.0, -97.0, "Torchy's Tacos", null, "sustenance", "fast_food", PoiKind.FOOD, null, null, f.name));
-        // Rockdale, about 90 km from the phone, with US 79 through it and two Walmarts.
-        ObfCity rockdale = f.city("Rockdale", CityType.CITY, 30.6555, -97.0014);
-        f.street(rockdale, "US 79", 30.6510, -97.0010);
-        f.street(rockdale, "US 79", 30.6480, -96.9850);
-        f.street(rockdale, "Main Street", 30.6560, -97.0030);
-        f.pois.add(new ObfPoi(5, 30.6490, -96.9900, "Walmart Supercenter", null, "shop", "supermarket", PoiKind.SHOP,
-            "Walmart", null, f.name));
-        f.pois.add(new ObfPoi(6, 30.6700, -97.0200, "Walmart Neighborhood Market", null, "shop", "supermarket", PoiKind.SHOP,
-            "Walmart", null, f.name));
-        return f;
-    }
-
     private static List<Suggestion> ask(AddressSearch s, String text) {
         return s.suggest(text, NEAR_LAT, NEAR_LON, 8, () -> false);
     }
@@ -342,7 +184,7 @@ public final class AddressSearchTest {
     // ---- search ----------------------------------------------------------------------------
 
     private static void anExactNumberComesFirst() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "1100 Congress Ave Austin");
         check(r.get(0).getKind() == SuggestionKind.EXACT && r.get(0).getLabel().equals("1100 Congress Avenue, Austin"),
@@ -354,7 +196,7 @@ public final class AddressSearchTest {
             "a two-word city: " + show(r));
         r = ask(s, "123 Main St Au");
         check(r.stream().noneMatch(x -> x.getLabel().contains("Round Rock")), "a city being typed narrows to Au...: " + show(r));
-        check(r.stream().anyMatch(x -> x.getLabel().contains("Main Street") && x.getDetail().startsWith("Austin")),
+        check(r.stream().anyMatch(x -> x.getLabel().endsWith("Main Street, Austin")),
             "'123 Main St Au' already suggests Main Street in Austin: " + show(r));
         r = ask(s, "500 FM 1431");
         check(r.get(0).getKind() == SuggestionKind.EXACT && r.get(0).getLabel().startsWith("500 Farm to Market Road 1431"),
@@ -365,12 +207,12 @@ public final class AddressSearchTest {
     }
 
     private static void aRangeGivesAnEstimate() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "123 Oak Ln Austin");
         Suggestion e = r.get(0);
-        check(e.getKind() == SuggestionKind.INTERPOLATED && e.getLabel().equals("123 Oak Lane (estimated)")
-            && e.getDetail().equals("Austin"), "odd range: " + show(r));
+        check(e.getKind() == SuggestionKind.INTERPOLATED && e.getLabel().equals("123 Oak Lane, Austin")
+            && e.getMatch() == MatchQuality.ESTIMATED, "odd range: " + show(r));
         check(near(e, 30.280 + 0.010 * 22 / 98.0, -97.750, 1), "placed along the odd line, not the even one: " + show(r));
         r = ask(s, "124 Oak Ln Austin");
         check(r.get(0).getKind() == SuggestionKind.INTERPOLATED && near(r.get(0), 30.280 + 0.010 * 24 / 98.0, -97.7502, 1),
@@ -380,16 +222,16 @@ public final class AddressSearchTest {
             "a step range holds 22: " + show(r));
         r = ask(s, "20 Elm Ct Austin");
         check(r.get(0).getKind() == SuggestionKind.CLOSEST, "a step range doesn't hold 20: " + show(r));
-        check(labels(r).contains("No 20 on Elm Court — 18 Elm Court") && labels(r).contains("No 20 on Elm Court — 22 Elm Court"),
+        check(labels(r).contains("18 Elm Court, Austin") && labels(r).contains("22 Elm Court, Austin"),
             "its neighbours on the range instead: " + show(r));
-        check(r.stream().allMatch(x -> x.getKind() != SuggestionKind.CLOSEST || x.getDetail().contains("estimated")),
+        check(r.stream().allMatch(x -> x.getKind() != SuggestionKind.CLOSEST || x.getReason().contains("estimated")),
             "a neighbour worked out from a range says so: " + show(r));
         r = ask(s, "12C Pine Rd Austin");
-        check(r.get(0).getKind() == SuggestionKind.INTERPOLATED && r.get(0).getLabel().equals("12C Pine Road (estimated)")
+        check(r.get(0).getKind() == SuggestionKind.INTERPOLATED && r.get(0).getLabel().equals("12C Pine Road, Austin")
             && near(r.get(0), 30.270 + 0.005 * 2 / 5.0, -97.770, 1), "letters: " + show(r));
         r = ask(s, "12G Pine Rd Austin");
         check(r.stream().noneMatch(x -> x.getKind() == SuggestionKind.INTERPOLATED)
-            && labels(r).contains("No 12G on Pine Road — 12F Pine Road"), "12G is past 12F: " + show(r));
+            && labels(r).contains("12F Pine Road, Austin"), "12G is past 12F: " + show(r));
         r = ask(s, "305 Cedar Way Austin");
         check(r.get(0).getKind() == SuggestionKind.INTERPOLATED && near(r.get(0), 30.2405, -97.730, 1), "all numbers: " + show(r));
         r = ask(s, "416 Cedar Way Austin");
@@ -398,39 +240,40 @@ public final class AddressSearchTest {
     }
 
     private static void theClosestNumberKeepsToItsSide() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "102 Main St Austin");
         check(r.size() >= 2 && r.get(0).getKind() == SuggestionKind.CLOSEST && r.get(1).getKind() == SuggestionKind.CLOSEST,
             "two closest: " + show(r));
         // Nothing even below 102, so 101 (other side); above, 200 is even.
-        check(labels(r).contains("No 102 on Main Street — 101 Main Street"), "below, other side: " + show(r));
-        check(labels(r).contains("No 102 on Main Street — 200 Main Street"), "above, same side over 103: " + show(r));
-        Suggestion below = find(r, "— 101 ");
-        Suggestion above = find(r, "— 200 ");
-        check(below.getDetail().equals("Austin · below, other side") && above.getDetail().equals("Austin · above"),
-            "line two says which: " + below.getDetail() + " / " + above.getDetail());
+        check(labels(r).contains("101 Main Street, Austin"), "below, other side: " + show(r));
+        check(labels(r).contains("200 Main Street, Austin"), "above, same side over 103: " + show(r));
+        Suggestion below = find(r, "101 Main");
+        Suggestion above = find(r, "200 Main");
+        check(below.getReason().equals("No 102 on this street. Nearest is 101, across the street.")
+            && above.getReason().equals("No 102 on this street. Nearest above is 200."),
+            "the reason says which: " + below.getReason() + " / " + above.getReason());
         check(near(above, 30.3020, -97.7402, 1), "at 200's own position");
         r = ask(s, "104 Main St Austin");
-        check(labels(r).contains("No 104 on Main Street — 103 Main Street"), "nearest below of either side when none on this one");
+        check(labels(r).contains("103 Main Street, Austin"), "nearest below of either side when none on this one");
         r = ask(s, "50 Main St Austin");
-        check(r.stream().filter(x -> x.getKind() == SuggestionKind.CLOSEST && x.getLabel().startsWith("No 50 on Main Street"))
-            .count() == 1 && labels(r).contains("No 50 on Main Street — 200 Main Street"), "only above when below is empty: " + show(r));
+        check(r.stream().filter(x -> x.getKind() == SuggestionKind.CLOSEST && x.getLabel().endsWith("Main Street, Austin"))
+            .count() == 1 && labels(r).contains("200 Main Street, Austin"), "only above when below is empty: " + show(r));
         r = ask(s, "103B Main St Austin");
-        check(labels(r).contains("No 103B on Main Street — 103 Main Street"), "123B falls back to 123: " + show(r));
+        check(labels(r).contains("103 Main Street, Austin"), "123B falls back to 123: " + show(r));
         r = ask(s, "5 Quiet Trl Austin");
-        check(r.get(0).getKind() == SuggestionKind.STREET && r.get(0).getLabel().equals("Quiet Trail, Austin (no house numbers)")
+        check(r.get(0).getKind() == SuggestionKind.STREET && r.get(0).getLabel().equals("Quiet Trail, Austin") && r.get(0).getMatch() == MatchQuality.STREET_ONLY
             && near(r.get(0), 30.231, -97.721, 1), "a street with no numbers: " + show(r));
     }
 
     private static void aSplitStreetIsOneStreet() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "107 Main St Austin");
         // Above 107 on the same side, nothing odd on the north stretch: 1001 on the south one.
-        check(labels(r).contains("No 107 on Main Street — 105 Main Street")
-            && labels(r).contains("No 107 on Main Street — 1001 Main Street"), "across stretches: " + show(r));
-        check(near(find(r, "— 1001 "), 30.2501, -97.7401, 1), "at the other stretch's building");
+        check(labels(r).contains("105 Main Street, Austin")
+            && labels(r).contains("1001 Main Street, Austin"), "across stretches: " + show(r));
+        check(near(find(r, "1001 Main"), 30.2501, -97.7401, 1), "at the other stretch's building");
         r = ask(s, "Main St Austin");
         long streets = r.stream().filter(x -> x.getKind() == SuggestionKind.STREET && x.getLabel().equals("Main Street, Austin")).count();
         check(streets == 1, "two stretches, one suggestion: " + show(r));
@@ -438,7 +281,7 @@ public final class AddressSearchTest {
     }
 
     private static void streetsCitiesAndPostcodes() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "Au");
         check(r.get(0).getKind() == SuggestionKind.CITY && r.get(0).getLabel().equals("Austin"), "Au is Austin first: " + show(r));
@@ -460,7 +303,7 @@ public final class AddressSearchTest {
     }
 
     private static void theOrderIsThePlans() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         // Exact (Round Rock, a nearby city) before estimated (Austin's Oak Lane would be) before closest.
         List<Suggestion> r = ask(s, "123 Oak Ln");
@@ -472,8 +315,9 @@ public final class AddressSearchTest {
         check(r.stream().noneMatch(x -> x.getLabel().contains("Congressional")), "'Congress Ave' is not 'Congressional Cir'");
         r = ask(s, "1101 Congress Ave");
         check(r.get(0).getKind() == SuggestionKind.CLOSEST && r.get(1).getKind() == SuggestionKind.CLOSEST
-            && r.get(0).getLabel().startsWith("No 1101 on Congress Avenue — ") && r.get(1).getLabel().startsWith("No 1101 on Congress Avenue — ")
-            && r.get(2).getKind() == SuggestionKind.INTERPOLATED && r.get(2).getLabel().equals("1101 South Congress Avenue (estimated)"),
+            && r.get(0).getLabel().endsWith(" Congress Avenue, Austin") && r.get(1).getLabel().endsWith(" Congress Avenue, Austin")
+            && r.get(0).getAsked().equals("1101 Congress Avenue")
+            && r.get(2).getKind() == SuggestionKind.INTERPOLATED && r.get(2).getLabel().equals("1101 South Congress Avenue, Austin"),
             "the street as typed before the kind: closest on Congress Avenue, then the estimate on South Congress: " + show(r));
         r = ask(s, "1100 Congress");
         check(r.get(0).getLabel().equals("1100 Congress Avenue, Austin") && r.get(1).getLabel().equals("1100 South Congress Avenue, Austin"),
@@ -491,10 +335,10 @@ public final class AddressSearchTest {
     }
 
     private static void theStateDropsOtherStatesFiles() {
-        Fake tx = texas();
-        Fake ok = new Fake("Us_oklahoma_test_northamerica.obf");
+        FakeMap tx = FakeMap.texas();
+        FakeMap ok = new FakeMap("Us_oklahoma_test_northamerica.obf");
         ObfCity ada = ok.city("Ada", CityType.CITY, 34.77, -96.68);
-        ok.street(ada, "Main Street", 34.77, -96.68, house("123", 34.7701, -96.6801));
+        ok.street(ada, "Main Street", 34.77, -96.68, FakeMap.house("123", 34.7701, -96.6801));
         AddressSearch s = new AddressSearch(() -> List.of(tx, ok));
         List<Suggestion> r = ask(s, "123 Main St Ada OK");
         check(!r.isEmpty() && r.get(0).getKind() == SuggestionKind.EXACT && r.get(0).getFile().equals(ok.name), "OK: " + show(r));
@@ -502,33 +346,33 @@ public final class AddressSearchTest {
         r = ask(s, "123 Main St Ada Texas");
         check(r.stream().noneMatch(x -> x.getFile().equals(ok.name)) && ok.reads.get() == before,
             "Texas never opens Oklahoma's file: " + show(r));
-        Fake ny = new Fake("Us_new-york_test_northamerica.obf");
+        FakeMap ny = new FakeMap("Us_new-york_test_northamerica.obf");
         ObfCity albany = ny.city("Albany", CityType.CITY, 42.65, -73.75);
-        ny.street(albany, "State Street", 42.65, -73.75, house("1", 42.6501, -73.7501));
+        ny.street(albany, "State Street", 42.65, -73.75, FakeMap.house("1", 42.6501, -73.7501));
         r = new AddressSearch(() -> List.of(tx, ny)).suggest("1 State St Albany New York", null, null, 8, () -> false);
         check(!r.isEmpty() && r.get(0).getFile().equals(ny.name), "a hyphenated region name: " + show(r));
     }
 
     private static void plainNamesFindPlaces() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         List<Suggestion> r = ask(s, "Torchy");
         check(r.size() == 1 && r.get(0).getKind() == SuggestionKind.POI && r.get(0).getLabel().equals("Torchy's Tacos")
-            && r.get(0).getDetail().equals("fast food"), "a place by name, near the phone only: " + show(r));
+            && r.get(0).getDetail().equals("Fast food"), "a place by name, near the phone only: " + show(r));
         r = ask(s, "HEB");
         check(r.size() == 2 && r.get(0).getLabel().equals("H-E-B") && r.get(1).getLabel().equals("Oltorf (HEB)"),
             "HEB finds H-E-B, the store before its bus stop: " + show(r));
         r = ask(s, "123 Torchy");
         check(r.stream().noneMatch(x -> x.getKind() == SuggestionKind.POI), "a house number is never a place");
         r = s.suggest("Torchy", null, null, 8, () -> false);
-        check(r.isEmpty(), "no position, no place search");
+        check(!r.isEmpty() && r.get(0).getMetres() == null, "no position: found all the same, with no distance: " + show(r));
         r = ask(s, "Congress Ave");
-        check(r.stream().noneMatch(x -> x.getKind() == SuggestionKind.POI), "a street found, no place search");
+        check(r.stream().noneMatch(x -> x.getKind() == SuggestionKind.POI), "no place has that name");
     }
 
     /** Rockdale, about 90 km from the phone: the voice assistant's "in <town>" and "on <road>". */
     private static void aNamedTownAndRoad() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         ObfCity town = s.town("rockdale", NEAR_LAT, NEAR_LON);
         check(town != null && town.getName().equals("Rockdale"), "town finds Rockdale: " + town);
@@ -538,7 +382,7 @@ public final class AddressSearchTest {
         check(labels(r).contains("Walmart Supercenter") && labels(r).contains("Walmart Neighborhood Market"),
             "both Rockdale stores around Rockdale: " + show(r));
         r = s.suggest("walmart", NEAR_LAT, NEAR_LON, 10, () -> false);
-        check(r.stream().noneMatch(x -> x.getLabel().startsWith("Walmart")), "neither from Austin: " + show(r));
+        check(labels(r).contains("Walmart Supercenter"), "and from Austin, 90 km away, with none nearer: " + show(r));
         List<kotlin.Pair<Double, Double>> pts = s.roadPoints("79", 30.6555, -97.0014);
         check(pts.size() == 2 && hasPoint(pts, 30.6510, -97.0010) && hasPoint(pts, 30.6480, -96.9850),
             "79 is the two US 79 points: " + pts);
@@ -553,7 +397,7 @@ public final class AddressSearchTest {
     }
 
     private static void aNewerKeystrokeCancels() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AtomicBoolean stale = new AtomicBoolean();
         AtomicInteger readsAfter = new AtomicInteger(-1);
         f.onStreets = () -> {
@@ -569,17 +413,18 @@ public final class AddressSearchTest {
         check(s.getStats().snapshot().getCancelled() == 1, "counted as cancelled");
         f.onStreets = () -> { };
         check(!ask(s, "1100 Congress Ave").isEmpty(), "the next search runs whole");
-        Fake g = texas();
+        FakeMap g = FakeMap.texas();
         AddressSearch w = new AddressSearch(() -> List.of(g));
         w.warm(NEAR_LAT, NEAR_LON, () -> false);
-        int warmed = g.reads.get();
-        check(warmed == 1 + 4, "warming reads the cities and the nearest places' streets: " + warmed);
+        check(g.placeReads.get() == 1, "warming reads the places");
         check(ask(w, "Main St").get(0).getLabel().equals("Main Street, Austin"), "and a search after it answers as before");
+        ask(w, "Kongress Ave");
+        check(g.placeReads.get() == 1, "every place is read once, ahead: " + g.placeReads.get());
     }
 
     private static void aFileThatFailsIsCountedAndSkipped() {
-        Fake good = texas();
-        Fake bad = new Fake("Us_texas_broken_northamerica.obf");
+        FakeMap good = FakeMap.texas();
+        FakeMap bad = new FakeMap("Us_texas_broken_northamerica.obf");
         bad.failCities = true;
         AddressSearch s = new AddressSearch(() -> List.of(bad, good));
         List<Suggestion> r = ask(s, "1100 Congress Ave Austin");
@@ -595,7 +440,7 @@ public final class AddressSearchTest {
     }
 
     private static void theReportHasCountsOnly() {
-        Fake f = texas();
+        FakeMap f = FakeMap.texas();
         AddressSearch s = new AddressSearch(() -> List.of(f));
         ask(s, "1100 Congress Ave Austin");
         ask(s, "123 Oak Ln Austin");
@@ -647,7 +492,7 @@ public final class AddressSearchTest {
 
             r = s.suggest("1101 Congress Ave Austin", capLat, capLon, 8, () -> false);
             check(!r.isEmpty() && r.get(0).getKind() == SuggestionKind.CLOSEST
-                && r.get(0).getLabel().startsWith("No 1101 on Congress Avenue — "),
+                && r.get(0).getLabel().contains(" Congress Avenue") && r.get(0).getAsked().startsWith("1101 Congress Avenue"),
                 "real: 1101 is not on Congress Avenue; its closest numbers come before an estimate on Congress Avenue South: " + show(r));
             for (Suggestion x : r.subList(0, Math.min(4, r.size()))) {
                 System.out.printf(Locale.ROOT, "address-search: 1101 Congress Ave -> %s %s [%s] %d m from the Capitol%n",

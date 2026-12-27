@@ -94,8 +94,10 @@ class ObfFile @Throws(IOException::class) constructor(private val channel: FileC
         limit: Int,
         centreLat: Double,
         centreLon: Double,
-        nameQuery: String?,
-    ): List<ObfPoi> = poi.pois(box, kinds, limit, centreLat, centreLon, nameQuery)
+    ): List<ObfPoi> = poi.pois(box, kinds, limit, centreLat, centreLon)
+
+    @Throws(IOException::class)
+    override fun places(visitor: PlaceVisitor) = poi.places(visitor)
 
     /** Each POI section's category keys and their subcategory keys, as the file's own table has them. */
     @Throws(IOException::class)
