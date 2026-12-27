@@ -1,0 +1,1 @@
+Recent destinations: Home now lists the last five places you set as a destination, whether or not you drove there. Tap one to route there; touch and hold to save it as a favorite or remove it; Clear all empties the list. Favorites are not listed twice. The car's screen still shows only the newest, now from when you set it rather than when you arrive. Not yet tried in a car.
