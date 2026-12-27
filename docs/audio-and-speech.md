@@ -656,7 +656,7 @@ conversation on the car's screen ([dashboard.md](dashboard.md), "Voice assistant
 | Reading an utterance as a command or an answer, and the recognizer's prompt (pure) | `VoiceCommands.kt` (`VoiceCommands`, `VoiceAnswers`, `VoiceListenPrompt`) |
 | Contacts: matching a spoken name and choosing a number, then the loader | `VoiceContacts.kt` (`ContactMatch`, `VoiceContacts`) |
 | Settings → Voice input: the switch, the parts, the microphone test | `VoiceInputViews.kt` (`VoiceInputPrefs`, `VoiceInputCard`) |
-| A named town and road for a destination | `AddressSearch.town`, `AddressSearch.roadPoints` |
+| Places for a destination, with a named town and road; how one is said (pure) | `VoicePlaces.kt` (`VoicePlaces`, `PlaceWording`), over the phone's own `AddressSearch` |
 | A notification's own reply action | `MediaAccessService.replyOf`, `NotificationFeed.offerReply` |
 | "Play <name>" | `MediaControl.playFromSearch` |
 
@@ -716,14 +716,23 @@ opens with "What can I do?", the start tone plays, and the assistant listens for
   ("navigate to", "take me to"), text, call, reply. Anything else is unknown.
 - **Navigate.** The words split into what, an optional road ("on 79") and an optional
   town ("in Rockdale"). A favourite of that exact name is offered first. Otherwise
-  `AddressSearch` searches: a named town (`town`, the exact city or village, the best
-  kind and then the nearest) becomes the search's centre wherever the car is, since POIs
-  are found only around the centre. A named road re-ranks what was found: results within
+  the phone's own search looks ([navigation.md](navigation.md#osmand-maps-search-and-places)),
+  so misheard names, places far off and closest house numbers are found here too. A named
+  town (`town`, the exact city or village, the best kind and then the nearest) limits streets
+  to it and becomes the centre places are looked for from, wherever the car is. A named
+  road re-ranks what was found: results within
   1.5 km of a point of that road (`roadPoints`, streets of that name in cities within
   15 km; all-digit words compare whole, so "79" never matches "179") come first, nearest
   first. One result is asked as "<place>, <distance>. Go there?"; two or three are read
   out with their distances; four or five are said as "numbered on the map" and shown as
-  numbered pins. A pick routes at once, the pick being the confirmation. Routes start
+  numbered pins. A pick routes at once, the pick being the confirmation.
+  **Not a direct match** is always said first: "I couldn't find <what>. The closest is
+  <place>, <distance>. Go there?", or "Its estimated position is <distance> away" for a
+  number worked out from those around it. Among several, the ones that aren't exact are said
+  to be, and marked on the panel's rows. A spoken pick of one is asked about once more,
+  since the ear may have missed it; a tap on its row routes at once. When there are direct
+  matches, only those are offered. "I couldn't find" is said on its own only when nothing is
+  even close. Routes start
   through `Navigation.set` with the voice source (`routing_origin=voice`).
 - **Text.** The contact's name, then perhaps the message. Several matches are asked
   between (at most three); several numbers use the primary, else the only mobile. With
