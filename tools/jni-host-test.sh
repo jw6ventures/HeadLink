@@ -319,6 +319,9 @@
 #   and recents first, each filter of the phone's search screen, along a route, and what is
 #   known while names are still being read. OBF_DIR with Texas files adds real searches and
 #   host timings with every name in memory.
+# * VoicePlacesTest: spoken Navigate requests through the same search - closest numbers and
+#   misheard streets, the nearest gas station, far places, "on <road> in <town>" - and that
+#   "I couldn't find" is said exactly when nothing found is a direct match.
 # * DashboardPoiTest: P11.5's Gas, Food and Shop buttons along the top of the map pane at 1080p,
 #   726x480 and 800x480 both sides, clear of the bubbles, credits and cards; their presses; a
 #   tapped marker's card with Go and Close, and the three-place list with its own button that
@@ -449,6 +452,7 @@ java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" OsmAndRoutingTest "${OBF_DIR:-
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" ObfMapTilesTest
 java -cp "$out:$classes:$stdlib" AddressSearchTest "${OBF_DIR:-}"
 java -Xmx512m -cp "$out:$classes:$stdlib:$osmand" SearchMatchTest "${OBF_DIR:-}"
+java -cp "$out:$classes:$stdlib" VoicePlacesTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$vtm:$osmand" SearchAheadTest "${OBF_DIR:-}"
 java -cp "$out:$classes:$stdlib" WirelessProbeTest
 java -cp "$out:$classes:$stdlib" WirelessBootstrapTest

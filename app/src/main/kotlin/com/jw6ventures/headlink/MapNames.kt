@@ -116,7 +116,8 @@ internal class TownStreets private constructor(private val lines: String, privat
 internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
     private class PerFile {
         var cities: CityIndex? = null
-        val towns = HashMap<ObfCity, TownStreets>()
+        /** By [ObfCity.handle] and type, which are the same when the file is opened again. */
+        val towns = HashMap<Pair<Long, CityType>, TownStreets>()
         var townsRead = false
         var places: PlaceNames? = null
         val bytes: Long get() = towns.values.sumOf { it.bytes } + (places?.bytes ?: 0L)
@@ -124,15 +125,22 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
         @Volatile var ready = false
     }
 
-    private val files = LinkedHashMap<ObfSource, PerFile>(8, 0.75f, true)
+    private val files = LinkedHashMap<String, PerFile>(8, 0.75f, true)
 
-    /** Forgets every file not among [open]: closed, or replaced by a newer one. */
-    fun retain(open: List<ObfSource>) = synchronized(files) {
-        files.keys.retainAll(open.toSet())
-        Unit
+    /**
+     * Forgets every file not among [open]: replaced by a newer one, or gone. With none open
+     * nothing is forgotten: the maps close whenever no screen needs them, and the names are
+     * still theirs when they open again.
+     */
+    fun retain(open: List<ObfSource>) {
+        if (open.isEmpty()) return
+        synchronized(files) { files.keys.retainAll(open.map { it.version }.toSet()) }
     }
 
-    private fun of(source: ObfSource): PerFile = synchronized(files) { files.getOrPut(source) { PerFile() } }
+    /** Forgets everything; the next search reads the names again. */
+    fun forget() = synchronized(files) { files.clear() }
+
+    private fun of(source: ObfSource): PerFile = synchronized(files) { files.getOrPut(source.version) { PerFile() } }
 
     /** Whether everything about [source] is in memory: a search of it reads next to nothing. */
     fun ready(source: ObfSource): Boolean = of(source).ready
@@ -141,18 +149,14 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
         val file = of(source)
         val list = source.cities()
         return synchronized(file) {
-            file.cities?.takeIf { it.list === list } ?: CityIndex(list).also {
-                file.cities = it
-                file.towns.clear()
-                file.townsRead = false
-            }
+            file.cities?.takeIf { it.list === list } ?: CityIndex(list).also { file.cities = it }
         }
     }
 
     /** The street names of [city], a town or a ZIP code of [source]. */
     fun streets(source: ObfSource, city: ObfCity): TownStreets {
         val file = of(source)
-        return synchronized(file) { file.towns.getOrPut(city) { TownStreets.of(source.streets(city)) } }
+        return synchronized(file) { file.towns.getOrPut(city.handle to city.type) { TownStreets.of(source.streets(city)) } }
     }
 
     /**

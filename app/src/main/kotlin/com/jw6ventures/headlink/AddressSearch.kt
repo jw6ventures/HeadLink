@@ -24,6 +24,9 @@ class AddressSearch(private val sources: () -> List<ObfSource>) {
 
     private val names = MapNames()
 
+    /** Lets go of the names read ahead, for a phone short of memory. */
+    fun forget() = names.forget()
+
     /**
      * What [request] finds, best first. Empty when nothing matches or [cancelled] says a newer
      * keystroke has superseded this one. While a file's names have still to be read, [partial]

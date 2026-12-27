@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * The voice assistant while a dashboard projects (spec §2.1 as amended 30 November 2026):
  * a press opens the conversation panel, [VoiceDialog] decides each turn, and this speaks
  * it ([Speaker.assistant]), listens through the car's microphone ([CarMic]),
- * transcribes on its own thread ([SpeechModel]), searches the maps ([AddressSearch]) and
+ * transcribes on its own thread ([SpeechModel]), searches the maps ([VoicePlaces]) and
  * acts. Main thread only. Notes carry the command kind, the step and the outcome; never a
  * word, a name, a number or a place.
  */
@@ -44,13 +44,6 @@ object VoiceAssistant {
     private const val GUIDANCE_RECHECK_MS = 250L
     private const val GUIDANCE_WAIT_MS = 10_000L
 
-    /** Results kept for the pick list, and asked for when a road will re-rank them. */
-    private const val MAX_PLACES = 5
-    private const val ROAD_LIMIT = 10
-
-    /** A result this close to a point of the road named is "on" it. */
-    private const val ROAD_NEAR_M = 1_500.0
-
     val tally = VoiceTally()
 
     private val main = Handler(Looper.getMainLooper())
@@ -59,7 +52,6 @@ object VoiceAssistant {
     private var media: (() -> MediaControl?)? = null
     private var panel: ((VoicePanelContent?) -> Unit)? = null
     private var executor: ExecutorService? = null
-    private var search: AddressSearch? = null
 
     private var dialog: VoiceDialog? = null
     private var generation = 0
@@ -118,7 +110,6 @@ object VoiceAssistant {
         this.panel = panel
         val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "voice").apply { isDaemon = true } }
         this.executor = executor
-        search = AddressSearch { ObfLibrary.sources(app) }
         if (SpeechModel.file(app) != null) executor.execute { SpeechModel.engine(app) }
     }
 
@@ -139,7 +130,6 @@ object VoiceAssistant {
             executor.shutdown()
         }
         executor = null
-        search = null
         media = null
         panel = null
         appContext = null
@@ -207,6 +197,7 @@ object VoiceAssistant {
         if (parts.text == PartState.ON || parts.call == PartState.ON) {
             offMain { contacts = VoiceContacts.load(app) }
         }
+        if (parts.destinations == PartState.ON) SearchEngine.warm(app, Navigation.vehicleFix?.invoke())
         // The model must load before the microphone opens: a file that is not a model, or
         // a processor that cannot run it, is said at once rather than after the driver spoke.
         val opening = open(dialog)
@@ -538,14 +529,14 @@ object VoiceAssistant {
     }
 
     private fun search(query: PlaceQuery) {
-        val search = search ?: return
+        val search = SearchEngine.of(appContext ?: return)
         phase = Phase.WORKING
         status(VoiceSay.WORKING)
         val near = Navigation.vehicleFix?.invoke()
         val gen = generation
         offMain {
             val started = SystemClock.elapsedRealtime()
-            val places = findPlaces(search, query, near)
+            val places = VoicePlaces.find(search, query, near)
             val ms = SystemClock.elapsedRealtime() - started
             main.post {
                 if (gen != generation) return@post
@@ -553,47 +544,6 @@ object VoiceAssistant {
                 dialog?.let { apply(it.found(places)) }
             }
         }
-    }
-
-    /**
-     * On the voice thread. A named town becomes the search's centre wherever the car is,
-     * since POIs are searched only around the centre; a named road re-ranks what was found
-     * by nearness to its streets.
-     */
-    private fun findPlaces(search: AddressSearch, query: PlaceQuery, near: Pair<Double, Double>?): List<Place> {
-        val what = query.what
-        val road = query.road
-        val numbered = what.firstOrNull()?.isDigit() == true
-        val limit = if (road != null && !numbered) ROAD_LIMIT else MAX_PLACES
-        val withRoad = if (road != null && numbered) "$what $road" else what
-        var centre = near
-        val found = if (query.town != null) {
-            val town = search.town(query.town, near?.first, near?.second)
-            if (town != null) {
-                centre = town.latitude to town.longitude
-                if (numbered) {
-                    search.suggest("$withRoad, ${query.town}", near?.first, near?.second, limit)
-                } else {
-                    search.suggest(what, town.latitude, town.longitude, limit)
-                }
-            } else {
-                search.suggest("$what, ${query.town}", near?.first, near?.second, limit)
-            }
-        } else {
-            search.suggest(withRoad, near?.first, near?.second, limit)
-        }
-        val ranked = if (road != null && !numbered && centre != null) byRoad(found, search.roadPoints(road, centre.first, centre.second)) else found
-        return ranked.take(MAX_PLACES).map { s ->
-            Place(s.label, s.detail, s.latitude, s.longitude, near?.let { PoiRules.metres(it.first, it.second, s.latitude, s.longitude) })
-        }
-    }
-
-    /** Results within [ROAD_NEAR_M] of the road first, nearest first; the rest after, in their own order. */
-    private fun byRoad(found: List<Suggestion>, points: List<Pair<Double, Double>>): List<Suggestion> {
-        if (points.isEmpty()) return found
-        val metres = found.associateWith { s -> points.minOf { (lat, lon) -> PoiRules.metres(lat, lon, s.latitude, s.longitude) } }
-        val (on, off) = found.partition { metres.getValue(it) <= ROAD_NEAR_M }
-        return on.sortedBy { metres.getValue(it) } + off
     }
 
     private fun perform(action: VoiceAction, done: (ActOutcome) -> Unit) {

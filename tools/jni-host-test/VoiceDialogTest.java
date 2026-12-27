@@ -10,6 +10,7 @@ import com.jw6ventures.headlink.ActOutcome;
 import com.jw6ventures.headlink.Contact;
 import com.jw6ventures.headlink.ContactNumber;
 import com.jw6ventures.headlink.ListenKind;
+import com.jw6ventures.headlink.MatchQuality;
 import com.jw6ventures.headlink.Next;
 import com.jw6ventures.headlink.NumberKind;
 import com.jw6ventures.headlink.PartState;
@@ -47,6 +48,8 @@ public final class VoiceDialogTest {
         twoMisunderstandingsSendNothing();
         twoPlacesWithPins();
         fivePlacesOnTheMap();
+        aPlaceThatIsNotExactSaysSo();
+        inexactPlacesInAList();
         changeTheMessage();
         aPartTurnedOff();
         callAsksWhichNumber();
@@ -219,6 +222,76 @@ public final class VoiceDialogTest {
         check("Sorry, which one? Say a number from one to five.".equals(retry.getSay()), "the place retry");
         Turn go = dialog.heard("four", world(List.of()));
         check(act(go).equals(new VoiceAction.Route(places.get(3))), "four routes to the fourth");
+    }
+
+    private static Place inexact(String label, double metres, MatchQuality match, String asked) {
+        return new Place(label, "", 30.65, -97.0 + metres / 100000.0, metres, match, asked);
+    }
+
+    // (d3)
+    private static void aPlaceThatIsNotExactSaysSo() {
+        Place nearest = inexact("1100 Congress Avenue", 3200.0, MatchQuality.NEAREST_NUMBER, "1101 Congress Avenue");
+        VoiceDialog dialog = dialog(new VoiceTally());
+        dialog.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        Turn ask = dialog.found(List.of(nearest));
+        check(("I couldn't find 1101 Congress Avenue. The closest is 1100 Congress Avenue, " + distance(3200.0) + ". Go there?").equals(ask.getSay()),
+            "said before asking: " + ask.getSay());
+        check(ask.getNext() instanceof Next.Listen && ask.getPanel().getRows().get(0).getDetail().equals("Not an exact match · " + distance(3200.0)),
+            "nothing starts, and the panel says so: " + ask.getPanel().getRows().get(0).getDetail());
+        check(act(dialog.heard("yes", world(List.of()))).equals(new VoiceAction.Route(nearest)), "a yes routes");
+
+        VoiceDialog refused = dialog(new VoiceTally());
+        refused.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        refused.found(List.of(nearest));
+        check("OK, not navigating.".equals(refused.heard("no", world(List.of())).getSay()), "a no doesn't");
+
+        Place estimated = inexact("123 Oak Lane", 800.0, MatchQuality.ESTIMATED, "123 Oak Lane");
+        VoiceDialog guess = dialog(new VoiceTally());
+        guess.heard("navigate to 123 Oak Lane", world(List.of()));
+        String say = guess.found(List.of(estimated)).getSay();
+        check(("I couldn't find 123 Oak Lane exactly. Its estimated position is " + distance(800.0) + " away. Go there?").equals(say), "an estimate: " + say);
+
+        VoiceDialog none = dialog(new VoiceTally());
+        none.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        check("I couldn't find 1101 Congress Avenue.".equals(none.found(List.of()).getSay()), "alone only when there is nothing close");
+    }
+
+    // (d4)
+    private static void inexactPlacesInAList() {
+        Place a = inexact("1099 Congress Avenue", 800.0, MatchQuality.NEAREST_NUMBER, "1101 Congress Avenue");
+        Place b = inexact("1301 Congress Avenue", 3200.0, MatchQuality.NEAREST_NUMBER, "1101 Congress Avenue");
+        VoiceDialog dialog = dialog(new VoiceTally());
+        dialog.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        Turn pick = dialog.found(List.of(a, b));
+        check(("I couldn't find 1101 Congress Avenue. The closest are: First, 1099 Congress Avenue, " + distance(800.0)
+            + ". Second, 1301 Congress Avenue, " + distance(3200.0) + ". Which one?").equals(pick.getSay()), "two closest: " + pick.getSay());
+        check(pick.getPanel().getRows().stream().allMatch(r -> r.getDetail().startsWith("Not an exact match")), "each marked on the panel");
+        Turn asked = dialog.heard("second", world(List.of()));
+        check(asked.getNext() instanceof Next.Listen
+            && ("1301 Congress Avenue, " + distance(3200.0) + ", is not an exact match. Go there?").equals(asked.getSay()),
+            "a spoken pick is asked about: " + asked.getSay());
+        check(act(dialog.heard("yes", world(List.of()))).equals(new VoiceAction.Route(b)), "then routes");
+
+        VoiceDialog tapped = dialog(new VoiceTally());
+        tapped.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        tapped.found(List.of(a, b));
+        check(act(tapped.row(1)).equals(new VoiceAction.Route(b)), "a tap is enough");
+
+        Place exact = place("Store 1", 1000.0);
+        VoiceDialog mixed = dialog(new VoiceTally());
+        mixed.heard("navigate to the store", world(List.of()));
+        check(("I found 2 places. First, Store 1, " + distance(1000.0) + ". Second, 1099 Congress Avenue, " + distance(800.0)
+            + ", not an exact match. Which one?").equals(mixed.found(List.of(exact, a)).getSay()), "the one that isn't is named");
+        check(act(mixed.heard("first", world(List.of()))).equals(new VoiceAction.Route(exact)), "a direct one routes on the pick");
+
+        VoiceDialog many = dialog(new VoiceTally());
+        many.heard("navigate to the store", world(List.of()));
+        String say = many.found(List.of(exact, a, exact, b)).getSay();
+        check("I found 4 places, numbered on the map. Numbers 2 and 4 are not exact matches. Say a number, or tap one.".equals(say), "by number: " + say);
+        VoiceDialog all = dialog(new VoiceTally());
+        all.heard("navigate to 1101 Congress Avenue", world(List.of()));
+        say = all.found(List.of(a, b, a, b)).getSay();
+        check("I couldn't find 1101 Congress Avenue. The closest are numbered on the map. Say a number, or tap one.".equals(say), "or all of them: " + say);
     }
 
     // (e)

@@ -742,6 +742,7 @@ public final class DashboardPoiTest {
             this.bounds = bounds;
         }
 
+        @Override public String getVersion() { return name; }
         @Override public String getName() { return name; }
         @Override public GeoBox getBounds() { return bounds; }
         @Override public List<ObfCity> cities() { return List.of(); }

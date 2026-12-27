@@ -39,9 +39,6 @@ object PhoneSearch {
     /** Bumped by every keystroke; a search whose number is no longer current stops. */
     private val generation = AtomicLong()
 
-    @Volatile
-    private var engine: AddressSearch? = null
-
     private var pending: Runnable? = null
 
     // Counts, for the report. Main thread writes these except [failures] and [cancelled].
@@ -81,7 +78,7 @@ object PhoneSearch {
                     return@execute
                 }
                 val found = try {
-                    engine(app).suggest(query, point?.first, point?.second, SHOWN, stale)
+                    SearchEngine.of(app).suggest(query, point?.first, point?.second, SHOWN, stale)
                 } catch (e: Exception) {
                     // A file replaced mid-read, a malformed one: no suggestions this time.
                     failures++
@@ -125,15 +122,9 @@ object PhoneSearch {
         return DestinationParser.parseText(text) !is ParsedDestination.Found
     }
 
-    private fun engine(context: Context): AddressSearch =
-        engine ?: synchronized(this) {
-            engine ?: AddressSearch { ObfLibrary.sources(context) }.also { engine = it }
-        }
-
     /** `[routing]` line: counts only, never what was typed or chosen. */
     fun report(): String =
         "search_queries=$queries search_cancelled=$cancelled search_failures=$failures " +
             "search_suggestions_shown=$suggestionsShown search_empty=$emptyResults search_picks=$picks\n" +
-            // The engine's own counts: results by kind and query times.
-            (engine?.stats?.snapshot()?.line()?.let { "$it\n" } ?: "")
+            SearchEngine.report()
 }

@@ -148,6 +148,9 @@ fun interface PlaceVisitor {
  * replaced mid-read); callers count and drop rather than crash.
  */
 interface ObfSource {
+    /** Tells one version of a file from any other: the same each time an unchanged file is opened. */
+    val version: String
+
     /** Display name of the file. */
     val name: String
 

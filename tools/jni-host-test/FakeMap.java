@@ -33,6 +33,7 @@ final class FakeMap implements ObfSource {
         this.name = name;
     }
 
+    @Override public String getVersion() { return name; }
     @Override public String getName() {
         return name;
     }

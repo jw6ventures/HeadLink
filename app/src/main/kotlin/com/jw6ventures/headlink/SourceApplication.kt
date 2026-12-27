@@ -38,6 +38,12 @@ class SourceApplication : Application() {
         CallControl.resetAtStartup(this)
         LegacyData.clear(this)
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // In the background, with no projection: the maps' names cost only time to read again.
+        if (level >= TRIM_MEMORY_BACKGROUND) SearchEngine.trim()
+    }
 }
 
 /**

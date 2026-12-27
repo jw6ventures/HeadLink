@@ -75,6 +75,8 @@ class ObfFile @Throws(IOException::class) constructor(private val channel: FileC
         GeoBox(minOf(a.south, b.south), minOf(a.west, b.west), maxOf(a.north, b.north), maxOf(a.east, b.east))
     }
 
+    override val version: String = "$name|${toc.dateCreated}|${channel.size()}"
+
     private val address = ObfAddressReader(bytes, name, addressSections)
     private val poi = ObfPoiReader(bytes, name, poiSections)
 
