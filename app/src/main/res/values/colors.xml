@@ -12,4 +12,10 @@
     <color name="status_busy">#FFDCE9FA</color>
     <color name="status_good">#FFDDF2E1</color>
     <color name="status_problem">#FFFBE0DD</color>
+    <!-- Search: a filter not chosen, "Not an exact match", and a place's hours. Text holds 4.5:1 on its ground. -->
+    <color name="chip">#FFE0E4EA</color>
+    <color name="not_exact">#FFFFE7C7</color>
+    <color name="on_not_exact">#FF7A4300</color>
+    <color name="open_now">#FF1B7032</color>
+    <color name="closed_now">#FFB3261E</color>
 </resources>

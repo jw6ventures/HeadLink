@@ -10,4 +10,9 @@
     <color name="status_busy">#FF1C2C44</color>
     <color name="status_good">#FF1B3524</color>
     <color name="status_problem">#FF42201D</color>
+    <color name="chip">#FF2F353E</color>
+    <color name="not_exact">#FF44300F</color>
+    <color name="on_not_exact">#FFFFCB85</color>
+    <color name="open_now">#FF7FD494</color>
+    <color name="closed_now">#FFFFA79E</color>
 </resources>

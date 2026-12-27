@@ -15,8 +15,6 @@ import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
-import android.location.Location
-import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -257,16 +255,12 @@ class ConnectionActivity : Activity() {
     private lateinit var navigationLanesRow: View
     private lateinit var navigationScriptRow: View
     private lateinit var sensorLocationRow: View
-    private lateinit var routeInput: EditText
-    /** P11.4: live suggestions from OsmAnd's maps under [routeInput]. */
-    private lateinit var searchSuggestions: SearchSuggestions
     /** P11.1: Maps → OsmAnd maps. */
     private lateinit var osmAndMapsCard: OsmAndMapsCard
     private lateinit var speechModelRows: SpeechModelRows
     private lateinit var homeAssistantCard: HomeAssistantCard
     private lateinit var dawarichCard: DawarichCard
     private lateinit var voiceInputCard: VoiceInputCard
-    private lateinit var routeButton: Button
     private lateinit var clearRouteButton: Button
     private lateinit var previewButton: Button
     private lateinit var favoritesText: TextView
@@ -627,7 +621,6 @@ class ConnectionActivity : Activity() {
 
     override fun onStop() {
         Favorites.removeListener(recentsListener)
-        searchSuggestions.hide()
         ObfLibrary.hold(MAPS_HOLDER, false)
         // A microphone test never outlives the screen that started it.
         voiceInputCard.stop()
@@ -1299,30 +1292,6 @@ class ConnectionActivity : Activity() {
     }
 
     /**
-     * Two points route between them, as in P6.3. One point — typed, or a `geo:` URI or
-     * OsmAnd link pasted in — is a destination, routed from wherever the vehicle or the
-     * phone is, the same as a share.
-     */
-    private fun computeRoute() {
-        val text = routeInput.text.toString()
-        val request = RouteRequest.parse(text)
-        if (request != null) {
-            Routing.request(this, request, DestinationSource.TYPED.label, "typed")
-            render()
-            return
-        }
-        val message = when (val parsed = DestinationParser.parseText(text)) {
-            is ParsedDestination.Found -> Navigation.set(this, parsed.destination, DestinationSource.TYPED)
-            is ParsedDestination.Refused -> {
-                Navigation.refuse(parsed.reason, DestinationSource.TYPED)
-                getString(if (parsed.reason == Refusal.ADDRESS_ONLY) R.string.destination_address_only else R.string.route_input_invalid)
-            }
-        }
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-        render()
-    }
-
-    /**
      * A place for the dashboard's favorites tile: a name and a location in any form the
      * destination box takes. Opens on the current destination when there is one, since
      * a place just shared from OsmAnd is the likeliest thing to want kept.
@@ -1405,25 +1374,6 @@ class ConnectionActivity : Activity() {
         } catch (e: android.content.ActivityNotFoundException) {
             SessionController.note("no folder picker available: $e")
         }
-    }
-
-    /**
-     * Where typed search ranks from: the vehicle while projecting, else the
-     * phone's newest cached fix. Read on the main thread when a search starts; it goes to
-     * the search engine only, never a note or the report.
-     */
-    private fun searchPoint(): Pair<Double, Double>? =
-        Navigation.vehicleFix?.invoke() ?: lastKnownLocation()?.let { it.latitude to it.longitude }
-
-    /**
-     * A tapped suggestion routes there as a share does (P11.4): the same [Navigation.set]
-     * and toast. The log says only that it came from search; the place stays on the phone.
-     */
-    private fun routeToSuggestion(suggestion: Suggestion) {
-        SessionController.note("search suggestion picked")
-        val message = Navigation.set(this, Destination(suggestion.latitude, suggestion.longitude, suggestion.label), DestinationSource.SEARCH)
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-        render()
     }
 
     /**
@@ -1720,9 +1670,6 @@ class ConnectionActivity : Activity() {
         }
         clearRouteButton.isEnabled = Navigation.destination != null || Routing.line != null || Routing.pending != 0L
         previewButton.isEnabled = Routing.previewRequest() != null
-        // Routing is not tied to an attempt or a scene: a route can be computed with no head
-        // unit attached, which is how its cost on the phone is measured.
-        routeButton.isEnabled = Routing.pending == 0L && ObfLibrary.chosen(this)
         keepaliveSpinner.isEnabled = idle
         forgetPinsButton.isEnabled = idle
         replaceIdentityButton.isEnabled = idle && !SessionController.identityBusy
@@ -1985,7 +1932,7 @@ class ConnectionActivity : Activity() {
      * because trust is only allowed while idle, as it is elsewhere.
      */
     private fun renderSetup(idle: Boolean, pins: Int, sessionNotifications: Boolean, access: Boolean) {
-        val location = hasLocation()
+        val location = PhoneLocation.granted(this)
         val wanted = SetupCheck.notificationAccessWanted(
             mediaInfoCheck.isChecked, notificationsOnDashboardCheck.isChecked, callControlsCheck.isChecked,
             CallControl.fullControlsGranted(this),
@@ -2245,27 +2192,6 @@ class ConnectionActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         } catch (e: RuntimeException) {
             openAppSettings()
-        }
-    }
-
-    private fun hasLocation(): Boolean =
-        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    /**
-     * The phone's newest cached fix of any age: where typed search ranks from (P11.4) when
-     * nothing projects, and where the Weather card's own read asks about. Never requests a
-     * fix, and never leaves the phone.
-     */
-    private fun lastKnownLocation(): Location? {
-        if (!hasLocation()) return null
-        val manager = getSystemService(LocationManager::class.java) ?: return null
-        return try {
-            manager.getProviders(true)
-                .mapNotNull { manager.getLastKnownLocation(it) }
-                .maxByOrNull { it.elapsedRealtimeNanos }
-        } catch (e: SecurityException) {
-            null
         }
     }
 
@@ -2747,7 +2673,7 @@ class ConnectionActivity : Activity() {
             return
         }
         weatherReading = true
-        Weather.readOnce(this, lastKnownLocation()?.let { it.latitude to it.longitude }) { state ->
+        Weather.readOnce(this, PhoneLocation.last(this)?.let { it.latitude to it.longitude }) { state ->
             weatherReading = false
             if (isDestroyed) return@readOnce
             weatherCardState = state
@@ -3036,15 +2962,6 @@ class ConnectionActivity : Activity() {
             addView(exclusionsText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(quietButton(R.string.notification_exclusions_choose) { chooseExclusions() })
         }
-        routeInput = EditText(this).apply {
-            setHint(R.string.route_input_hint)
-            // One line of input, but the hint may wrap to a second on a narrow phone
-            // rather than be cut off mid-word.
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-            setHorizontallyScrolling(false)
-            maxLines = 2
-        }
-        searchSuggestions = SearchSuggestions(this, ui, routeInput, ::searchPoint) { routeToSuggestion(it) }
         osmAndMapsCard = OsmAndMapsCard(this, ui) { chooseMapsFolder() }
         speechModelRows = SpeechModelRows(this, ui) { chooseSpeechModel() }
         homeAssistantCard = HomeAssistantCard(this, ui)
@@ -3059,7 +2976,6 @@ class ConnectionActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), REQUEST_CONTACTS_PHONE)
             },
         )
-        routeButton = button(R.string.compute_route) { computeRoute() }
         clearRouteButton = button(R.string.clear_route) {
             Navigation.clear()
             render()
@@ -3186,10 +3102,10 @@ class ConnectionActivity : Activity() {
             // Between drives only: getting back to the car comes before planning the next drive.
             parkingCard,
             ui.card(
-                ui.title(R.string.route_title), routeSummaryText, routeInput, searchSuggestions.view, ui.row(routeButton, clearRouteButton),
-                previewButton.also {
-                    it.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                },
+                ui.title(R.string.route_title), routeSummaryText,
+                ui.searchBox { startActivity(Intent(this, SearchActivity::class.java)) },
+                clearRouteButton,
+                previewButton,
             ),
             // P8.1: the engine that speaks, and where it is chosen.
             ui.card(speechText, quietButton(R.string.speech_settings) { openSpeechSettings() }),

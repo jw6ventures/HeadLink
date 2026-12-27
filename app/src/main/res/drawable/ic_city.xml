@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A city or ZIP code in the search results: buildings. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4,10H10V20H4zM11.5,4H20V20H11.5zM13.5,6.5V8.5H15V6.5zM16.5,6.5V8.5H18V6.5zM13.5,11V13H15V11zM16.5,11V13H18V11z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF" />
+</vector>
