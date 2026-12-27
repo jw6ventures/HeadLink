@@ -26,6 +26,7 @@ final class FakeMap implements ObfSource {
     final AtomicInteger reads = new AtomicInteger();
     final AtomicInteger placeReads = new AtomicInteger();
     Runnable onStreets = () -> { };
+    Runnable onPlaces = () -> { };
     boolean failCities;
     long handles;
 
@@ -66,6 +67,7 @@ final class FakeMap implements ObfSource {
     @Override public void places(PlaceVisitor visitor) {
         reads.incrementAndGet();
         placeReads.incrementAndGet();
+        onPlaces.run();
         pois.forEach(visitor::visit);
     }
 

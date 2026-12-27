@@ -1554,6 +1554,8 @@ assistant, held by `SearchEngine`). Pure JVM; entirely over the open `.obf` file
   position between known numbers, the nearest number, a street the map has no numbers for,
   or a similar name. Anything but direct comes with one sentence saying why, shown on the
   phone and spoken by the assistant. The nearest number prefers the same side of the street.
+- **Bus stops** are named after what is beside them, so one never ends the widening and
+  comes after every other direct match. The assistant leaves it out when there is another.
 - **Similar names** are those within one edit from four letters and two from eight
   (`Spelling`): a letter changed, added, dropped, or two swapped. Under four letters nothing
   is similar.
@@ -1568,9 +1570,9 @@ assistant, held by `SearchEngine`). Pure JVM; entirely over the open `.obf` file
   report holds counts and times: results by kind, how many were not direct, which filters
   were used, and the median, 95th percentile and slowest search.
 
-**Verified:** host tests (`AddressSearchTest`, `SearchMatchTest`, `SearchFiltersTest`,
+**Verified:** host tests (`AddressSearchTest`, `SearchMatchTest`, `SearchLoadingTest`, `SearchFiltersTest`,
 `VoicePlacesTest`) on a made-up map and on the real Austin and Dallas files, where on a
-desktop a search with the names in memory took 66 ms at the median and 144 ms at the 95th
+desktop a search with the names in memory took 66 ms at the median and 162 ms at the 95th
 percentile. Not timed on a phone.
 
 **Markers** (`PoiMarkers`, `PoiMarkerArt`, `MapEngine.setPois`). Gas, Food and Shop

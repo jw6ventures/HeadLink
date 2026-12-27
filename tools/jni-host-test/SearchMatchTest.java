@@ -52,6 +52,8 @@ public final class SearchMatchTest {
         aKindOfPlaceNeedsNoName();
         aPlaceInANamedTown();
         savedPlacesComeFirst();
+        savedPlacesMatchShortStreetWords();
+        aBusStopIsNotThePlace();
         theFiltersNarrow();
         openNowLeavesOutUnknownHours();
         alongTheRoute();
@@ -223,6 +225,33 @@ public final class SearchMatchTest {
     }
 
     // ---- the driver's own, and filters -----------------------------------------------------
+
+    private static void savedPlacesMatchShortStreetWords() {
+        AddressSearch s = engine(FakeMap.texas());
+        String full = "1100 North Congress Avenue, Austin";
+        String brief = "1100 N Congress Ave, Austin";
+        Ask a = new Ask("");
+        for (String name : new String[] {full, brief}) {
+            a.saved = List.of(new SavedPlace(name, 30.30, -97.70, true));
+            for (String typed : new String[] {full, brief, "1100 N Congress Avenue Austin", "1100 North Congress Ave Aus", "N Congress Ave"}) {
+                a.text = typed;
+                check(a.of(s).stream().anyMatch(x -> x.getKind() == SuggestionKind.RECENT), "'" + typed + "' finds the recent '" + name + "'");
+            }
+            a.text = "1100 S Congress Ave";
+            check(a.of(s).stream().noneMatch(x -> x.getKind() == SuggestionKind.RECENT), "another direction doesn't");
+        }
+        a.saved = List.of(new SavedPlace("Walmart", 30.30, -97.70, false));
+        a.text = "West";
+        check(a.of(s).stream().noneMatch(x -> x.getKind() == SuggestionKind.FAVORITE), "west, short for which is w, is not the start of Walmart");
+    }
+
+    private static void aBusStopIsNotThePlace() {
+        FakeMap f = FakeMap.texas();
+        f.pois.add(new ObfPoi(80, 30.28, LON, "Target", null, "transportation", "bus_stop", null, null, null, f.name));
+        f.pois.add(shop(81, 30.45, LON, "Target Store", null));
+        List<Suggestion> r = engine(f).suggest("Target", LAT, LON, 5, () -> false);
+        check(labels(r).equals(List.of("Target Store", "Target")), "a stop near by doesn't end the search, nor come first: " + show(r));
+    }
 
     private static void savedPlacesComeFirst() {
         AddressSearch s = engine(FakeMap.texas());

@@ -727,7 +727,7 @@ opens with "What can I do?", the start tone plays, and the assistant listens for
   out with their distances; four or five are said as "numbered on the map" and shown as
   numbered pins. A pick routes at once, the pick being the confirmation.
   **Not a direct match** is always said first: "I couldn't find <what>. The closest is
-  <place>, <distance>. Go there?", or "Its estimated position is <distance> away" for a
+  <place>, <distance>. Go there?", or "The closest is the estimated position of <place>" for a
   number worked out from those around it. Among several, the ones that aren't exact are said
   to be, and marked on the panel's rows. A spoken pick of one is asked about once more,
   since the ear may have missed it; a tap on its row routes at once. When there are direct

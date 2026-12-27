@@ -24,7 +24,9 @@ internal class PlaceFinder(
         val level: Int = NameLevel.PREFIX,
     )
 
-    private class Hit(val names: PlaceNames, val i: Int, val level: Int, val metres: Double)
+    private class Hit(val names: PlaceNames, val i: Int, val level: Int, val metres: Double) {
+        val isStop: Boolean get() = names.what(i).isStop
+    }
 
     private val request = run.request
     private val asked: List<Asked> by lazy { listOfNotNull(asWhole()) + withTown() }
@@ -108,19 +110,22 @@ internal class PlaceFinder(
             enoughWithin(hits, listOf(ring), NameLevel.FULL)?.let { return it }
         }
         // Not enough whole names anywhere: the nearest that only start with the words will do.
-        val whole = hits.any { it.level >= NameLevel.FULL }
+        val whole = hits.any { it.level >= NameLevel.FULL && !it.isStop }
         return enoughWithin(hits, rings, NameLevel.PREFIX).takeUnless { whole } ?: hits.filter { it.metres <= rings.last() }
     }
 
-    /** The hits within the first of [rings] that holds enough of [level] or better; null when none does. */
+    /**
+     * The hits within the first of [rings] that holds enough of [level] or better; null when
+     * none does. A bus stop doesn't count: it is only named after the place meant.
+     */
     private fun enoughWithin(hits: List<Hit>, rings: List<Double>, level: Int): List<Hit>? =
         rings.map { ring -> hits.filter { it.metres <= ring } }
-            .firstOrNull { within -> within.count { it.level >= level } >= request.enough }
+            .firstOrNull { within -> within.count { it.level >= level && !it.isStop } >= request.enough }
 
     private fun scan(source: ObfSource, asked: Asked): List<Hit> {
         val hits = ArrayList<Hit>()
         run.reading(source) {
-            val places = names.places(source)
+            val places = names.places(source, run::check)
             run.check()
             fun take(i: Int, level: Int) {
                 if (level < asked.level || !accepts(places, i, asked.kind)) return
@@ -141,7 +146,7 @@ internal class PlaceFinder(
         for (source in files) {
             if (!run.reach.touches(source, radius)) continue
             run.reading(source) {
-                val places = names.places(source)
+                val places = names.places(source, run::check)
                 run.check()
                 fun within(i: Int): Double? {
                     if (!accepts(places, i, asked.kind) || places.what(i).isStop) return null
@@ -174,7 +179,7 @@ internal class PlaceFinder(
 
     private fun add(asked: Asked, hits: List<Hit>) {
         hits.sortedWith(
-            compareByDescending<Hit> { it.level }.thenBy { it.names.what(it.i).isStop }.thenBy { it.metres },
+            compareBy<Hit> { it.isStop }.thenByDescending { it.level }.thenBy { it.metres },
         ).take(request.limit).forEach { suggest(it, asked, 0) }
     }
 
@@ -187,7 +192,7 @@ internal class PlaceFinder(
                 if (similar) MatchQuality.SIMILAR_NAME else MatchQuality.DIRECT, if (similar) asked.typed else "",
                 if (similar) CallOut.place(asked.typed) else "", null, poi,
             ),
-            Rank(hit.level, unlikeness, if (asked.town != null) Rank.TOWN_NAMED else Rank.TOWN_NEAR, isStop = hit.names.what(hit.i).isStop),
+            Rank(hit.level, unlikeness, if (asked.town != null) Rank.TOWN_NAMED else Rank.TOWN_NEAR, isStop = hit.isStop),
         )
     }
 

@@ -87,8 +87,8 @@ internal class SearchRun(
             buildings.getOrPut(street) { source.buildings(street) }
         })
 
-    /** How many direct matches there are whose name is whole, not the start of another. */
-    fun direct(): Int = found.values.count { it.suggestion.isDirect && it.rank.level >= NameLevel.FULL }
+    /** How many direct matches there are whose name is whole, not the start of another, bus stops aside. */
+    fun direct(): Int = found.values.count { it.suggestion.isDirect && it.rank.level >= NameLevel.FULL && !it.rank.isStop }
 
     val isEmpty: Boolean get() = found.isEmpty()
 
@@ -122,18 +122,18 @@ internal class SearchRun(
     private companion object {
         /**
          * What was asked for before what is only like it, and a number that is there before a
-         * guess at one. Then the name match (as typed, full, prefix) before the kind, so the
+         * guess at one; of those a bus stop last. Then the name match (as typed, full, prefix) before the kind, so the
          * nearest real number on the street typed beats an estimate on a street that only
          * shares its name ("1101 Congress Ave"); at one name match the driver's own places,
          * addresses, then the map's places.
          */
         val ORDER: Comparator<Candidate> = compareBy<Candidate> { it.rank.unlikeness }
             .thenBy { !it.suggestion.isDirect }
+            .thenBy { it.rank.isStop }
             .thenByDescending { it.rank.level }
             .thenBy { group(it.suggestion.kind) }
             .thenBy { kindOrder(it.suggestion.kind) }
             .thenByDescending { it.rank.town }
-            .thenBy { it.rank.isStop }
             .thenBy { it.rank.gap }
             .thenBy { it.suggestion.metres ?: 0.0 }
             .thenBy { it.suggestion.label }

@@ -11,7 +11,8 @@ object VoicePlaces {
 
     /**
      * The places for [query], best first, from the vehicle at [near]. Only direct matches when
-     * there are any: a driver is not read what is merely like a thing that was found.
+     * there are any: a driver is not read what is merely like a thing that was found, nor the
+     * bus stop beside it, which by ear has the same name.
      */
     fun find(search: AddressSearch, query: PlaceQuery, near: Pair<Double, Double>?): List<Place> {
         val road = query.road
@@ -25,7 +26,7 @@ object VoicePlaces {
             town == null || numbered -> search.suggest("$what, ${query.town}", near?.first, near?.second, limit)
             else -> inTown(search, what, town, limit)
         }
-        val answers = found.filter { it.isDirect }.ifEmpty { found }
+        val answers = found.filter(::answers).ifEmpty { found.filter { it.isDirect } }.ifEmpty { found }
         val centre = town?.let { it.latitude to it.longitude } ?: near
         val ranked = if (road == null || numbered || centre == null) answers else byRoad(answers, search.roadPoints(road, centre.first, centre.second))
         return ranked.take(MAX_PLACES).map { s ->
@@ -38,10 +39,14 @@ object VoicePlaces {
     private fun inTown(search: AddressSearch, what: String, town: ObfCity, limit: Int): List<Suggestion> {
         fun ask(area: SearchArea, type: ResultType?) = search.search(SearchRequest(what, area, type, limit = limit, enough = 1))
         val there = ask(SearchArea.Town(town.name, town.latitude, town.longitude), null)
-        if (there.any { it.isDirect }) return there
+        if (there.any(::answers)) return there
         val outside = ask(SearchArea.Around(town.latitude, town.longitude), ResultType.PLACES)
-        return if (there.isEmpty() || outside.any { it.isDirect }) outside else there
+        return if (there.isEmpty() || outside.any(::answers)) outside else there
     }
+
+    /** Whether [found] is what was asked for, and not a bus stop named after it. */
+    private fun answers(found: Suggestion): Boolean =
+        found.isDirect && found.poi?.let { PlaceNames.isStop(it.category, it.subcategory, it.kind) } != true
 
     /** Results within [ROAD_NEAR_M] of the road first, nearest first; the rest after, in their own order. */
     private fun byRoad(found: List<Suggestion>, points: List<Pair<Double, Double>>): List<Suggestion> {
@@ -61,7 +66,7 @@ internal object PlaceWording {
         place.isDirect -> "${spoken(place, unit)}. Go there?"
         picked -> "${spoken(place, unit)}, is ${VoiceSay.NOT_EXACT}. Go there?"
         place.match == MatchQuality.ESTIMATED ->
-            "I couldn't find ${place.asked} exactly. Its estimated position is ${place.metres?.let { "${distance(it, unit)} away" } ?: "known"}. Go there?"
+            "I couldn't find ${place.asked} exactly. The closest is the estimated position of ${spoken(place, unit)}. Go there?"
         else -> "I couldn't find ${place.asked}. The closest is ${spoken(place, unit)}. Go there?"
     }
 

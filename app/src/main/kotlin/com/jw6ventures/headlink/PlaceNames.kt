@@ -93,8 +93,7 @@ internal class PlaceNames private constructor(
 
     /** What a place is, by the file's own keys. */
     class What(val category: String, val subcategory: String, val kind: PoiKind?) {
-        /** A stop or platform: named after the place beside it, and never the place meant. */
-        val isStop: Boolean = kind == null && category == "transportation" && STOP_WORDS.any { it in subcategory }
+        val isStop: Boolean = isStop(category, subcategory, kind)
     }
 
     fun latitude(i: Int): Double = latitudes[i] / MICRO
@@ -239,5 +238,9 @@ internal class PlaceNames private constructor(
         private const val BYTES_PER_PLACE = 32L
 
         private val STOP_WORDS = listOf("stop", "platform")
+
+        /** A stop or platform: named after the place beside it, and never the place meant. */
+        fun isStop(category: String, subcategory: String, kind: PoiKind?): Boolean =
+            kind == null && category == "transportation" && STOP_WORDS.any { it in subcategory }
     }
 }

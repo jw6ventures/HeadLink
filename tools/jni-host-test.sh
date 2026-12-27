@@ -319,6 +319,8 @@
 #   and recents first, each filter of the phone's search screen, along a route, and what is
 #   known while names are still being read. OBF_DIR with Texas files adds real searches and
 #   host timings with every name in memory.
+# * SearchLoadingTest: a search while another thread reads the maps' names - no file is lost,
+#   streets come without waiting for the places, and a search overtaken stops waiting.
 # * SearchFiltersTest: the phone search screen's rules - how its filters combine into a search,
 #   what it says when there is nothing to list, and how a result's row reads.
 # * VoicePlacesTest: spoken Navigate requests through the same search - closest numbers and
@@ -454,6 +456,7 @@ java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" OsmAndRoutingTest "${OBF_DIR:-
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" ObfMapTilesTest
 java -cp "$out:$classes:$stdlib" AddressSearchTest "${OBF_DIR:-}"
 java -Xmx512m -cp "$out:$classes:$stdlib:$osmand" SearchMatchTest "${OBF_DIR:-}"
+java -cp "$out:$classes:$stdlib" SearchLoadingTest
 java -cp "$out:$classes:$stdlib" SearchFiltersTest
 java -cp "$out:$classes:$stdlib" VoicePlacesTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$vtm:$osmand" SearchAheadTest "${OBF_DIR:-}"

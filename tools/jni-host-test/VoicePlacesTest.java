@@ -53,6 +53,14 @@ public final class VoicePlacesTest {
         check(r.stream().noneMatch(p -> p.getLabel().startsWith("Quiet Trail")), "a street only in another town is not offered: " + labels(r));
         r = say(search, "navigate to HEB in Rockdale");
         check(r.get(0).getLabel().equals("H-E-B"), "a place is looked for outward from the town: " + labels(r));
+        map.pois.add(new ObfPoi(202, 30.6556, -97.0015, "Fry's", null, "transportation", "bus_stop", null, null, null, "f"));
+        map.pois.add(new ObfPoi(203, 30.40, -97.70, "Fry's", null, "shop", "electronics", PoiKind.SHOP, null, null, "f"));
+        AddressSearch later = new AddressSearch(() -> List.of(map));
+        r = say(later, "navigate to Frys in Rockdale");
+        check(r.size() == 1 && r.get(0).getMetres() < 20_000, "a bus stop in the town is not the place outside it: " + labels(r));
+        map.pois.add(new ObfPoi(204, 30.2760, -97.7404, "Tuesday Morning", null, "transportation", "bus_stop", null, null, null, "f"));
+        AddressSearch stopOnly = new AddressSearch(() -> List.of(map));
+        check(say(stopOnly, "navigate to Tuesday Morning").size() == 1, "a stop is offered when nothing else has the name");
         check(say(search, "navigate to Qwertyuiop").isEmpty(), "nothing close is nothing");
         System.out.println("jni-host-test: ok " + passed + " voice place checks");
     }

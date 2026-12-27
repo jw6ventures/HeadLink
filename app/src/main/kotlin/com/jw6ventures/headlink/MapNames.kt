@@ -1,5 +1,8 @@
 package com.jw6ventures.headlink
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+
 /** A file's cities with their normalised names. */
 internal class CityIndex(val list: List<ObfCity>) {
     val entries = list.map { NamedCity(it) }
@@ -111,7 +114,9 @@ internal class TownStreets private constructor(private val lines: String, privat
  * the file used longest ago are dropped, and read again if asked for. No street is kept here,
  * only its name; the reader keeps the last streets it read, bounded too ([ObfFile]).
  *
- * Threads: any. One file's names are built by one thread at a time; another that needs them waits.
+ * Threads: any. A file's towns are guarded by its [PerFile], held for one town at a time. Its
+ * places, which take seconds to read, have a lock of their own: a search for a street is not
+ * held up by them, and one that does wait for them can still be cancelled.
  */
 internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
     private class PerFile {
@@ -119,8 +124,12 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
         /** By [ObfCity.handle] and type, which are the same when the file is opened again. */
         val towns = HashMap<Pair<Long, CityType>, TownStreets>()
         var townsRead = false
-        var places: PlaceNames? = null
-        val bytes: Long get() = towns.values.sumOf { it.bytes } + (places?.bytes ?: 0L)
+
+        /** The bytes of [towns], counted as they come: adding them up would walk a map another thread adds to. */
+        @Volatile var townBytes = 0L
+        val placesLock = ReentrantLock()
+        @Volatile var places: PlaceNames? = null
+        val bytes: Long get() = townBytes + (places?.bytes ?: 0L)
 
         @Volatile var ready = false
     }
@@ -156,7 +165,11 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
     /** The street names of [city], a town or a ZIP code of [source]. */
     fun streets(source: ObfSource, city: ObfCity): TownStreets {
         val file = of(source)
-        return synchronized(file) { file.towns.getOrPut(city.handle to city.type) { TownStreets.of(source.streets(city)) } }
+        return synchronized(file) {
+            file.towns.getOrPut(city.handle to city.type) {
+                TownStreets.of(source.streets(city)).also { file.townBytes += it.bytes }
+            }
+        }
     }
 
     /**
@@ -175,12 +188,17 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
 
     /**
      * The places of [source]. The first call reads them all, which cannot be stopped halfway:
-     * typing would otherwise start it over at every key and never let it end.
+     * typing would otherwise start it over at every key and never let it end. While another
+     * thread reads them, [check] runs now and then and may throw to stop waiting.
      */
-    fun places(source: ObfSource): PlaceNames {
+    fun places(source: ObfSource, check: () -> Unit): PlaceNames {
         val file = of(source)
-        val places = synchronized(file) {
+        file.places?.let { return it }
+        while (!file.placesLock.tryLock(CHECK_MS, TimeUnit.MILLISECONDS)) check()
+        val places = try {
             file.places ?: PlaceNames.Builder(source.name).also(source::places).build().also { file.places = it }
+        } finally {
+            file.placesLock.unlock()
         }
         finished(file)
         return places
@@ -204,5 +222,8 @@ internal class MapNames(private val maxBytes: Long = MAX_BYTES) {
     private companion object {
         /** All of Texas is an estimated 25 MB, from the Austin and Dallas files' 5 and 9. */
         const val MAX_BYTES = 40_000_000L
+
+        /** How often a search waiting for another thread's read asks whether it is still wanted. */
+        const val CHECK_MS = 20L
     }
 }

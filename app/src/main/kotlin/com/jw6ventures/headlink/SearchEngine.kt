@@ -24,7 +24,7 @@ object SearchEngine {
     /**
      * Reads the maps' names ahead of a search that is likely soon, starting around [near]. On a
      * thread of its own at background priority: a search asked for meanwhile is not queued
-     * behind it, and shares what it has read. Once at a time; quick when nothing is left to read.
+     * behind it, except for places still being read, and shares what it has read. Once at a time; quick when nothing is left to read.
      */
     fun warm(context: Context, near: Pair<Double, Double>?) {
         val search = of(context)

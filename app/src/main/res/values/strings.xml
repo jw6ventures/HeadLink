@@ -417,5 +417,4 @@ Incomplete from a previous run: %3$s</string>
     <string name="poi_corridor_help">How far either side of the route a place may be and still count as along it.</string>
     <string name="poi_candidates_label">Candidates to check</string>
     <string name="poi_candidates_help">How many of the nearest places ahead get their detour worked out. More finds a better stop and takes longer.</string>
-    <!-- P11.4: typed search under the destination box. -->
 </resources>

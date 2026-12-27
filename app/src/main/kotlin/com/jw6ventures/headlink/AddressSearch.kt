@@ -129,7 +129,7 @@ class AddressSearch(private val sources: () -> List<ObfSource>) {
                 }
             }
             for (source in files.sortedBy { !run.reach.touches(it, SearchArea.Town.RADIUS_M) }) run.reading(source) {
-                names.places(source)
+                names.places(source, run::check)
                 names.forEachTown(source, run::check) { _, _ -> }
             }
         } catch (e: SearchCancelled) {

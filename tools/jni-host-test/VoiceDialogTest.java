@@ -245,11 +245,11 @@ public final class VoiceDialogTest {
         refused.found(List.of(nearest));
         check("OK, not navigating.".equals(refused.heard("no", world(List.of())).getSay()), "a no doesn't");
 
-        Place estimated = inexact("123 Oak Lane", 800.0, MatchQuality.ESTIMATED, "123 Oak Lane");
+        Place estimated = inexact("123 Oak Lane, Austin", 800.0, MatchQuality.ESTIMATED, "123 Oak Lane");
         VoiceDialog guess = dialog(new VoiceTally());
         guess.heard("navigate to 123 Oak Lane", world(List.of()));
         String say = guess.found(List.of(estimated)).getSay();
-        check(("I couldn't find 123 Oak Lane exactly. Its estimated position is " + distance(800.0) + " away. Go there?").equals(say), "an estimate: " + say);
+        check(("I couldn't find 123 Oak Lane exactly. The closest is the estimated position of 123 Oak Lane, Austin, " + distance(800.0) + ". Go there?").equals(say), "an estimate names its town: " + say);
 
         VoiceDialog none = dialog(new VoiceTally());
         none.heard("navigate to 1101 Congress Avenue", world(List.of()));
