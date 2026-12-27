@@ -26,10 +26,11 @@ use aap_tls::{
 };
 use std::{
     fmt::Write as _,
+    io,
     os::fd::{FromRawFd, OwnedFd, RawFd},
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
@@ -162,7 +163,7 @@ pub enum EventKind {
     /// Delivered on the thread calling `start`, before it returns, to that call's own
     /// [`Events`], so the reason cannot reach another attempt. `identity_error` and
     /// `identity_error_kind` if it did not load; `source_identity_expired` if it did, or
-    /// if expiry is why not. Not sent when the worker thread could not be created.
+    /// if expiry is why not.
     StartRefused = 19,
 }
 
@@ -678,9 +679,19 @@ impl Inner {
     }
 }
 
+/// Starts the session thread. A field of [`Manager`] so a test can make it fail.
+type Spawn = fn(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
+
+fn spawn_session_thread(run: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("aap-session".to_owned())
+        .spawn(run)
+}
+
 pub struct Manager {
     inner: Mutex<Inner>,
     options: Options,
+    spawn: Spawn,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -698,6 +709,7 @@ impl Manager {
         Self {
             inner: Mutex::new(Inner::default()),
             options,
+            spawn: spawn_session_thread,
         }
     }
 
@@ -735,14 +747,7 @@ impl Manager {
         if let Some(code) = inner.refusal(config.generation) {
             // The callback must not run under the lock.
             drop(inner);
-            if config.session.tls.is_some() {
-                let expired = identity_expired_line(&config);
-                events.event(
-                    config.generation,
-                    EventKind::StartRefused,
-                    expired.as_bytes(),
-                );
-            }
+            report_judged_identity(&config, events.as_mut());
             return code;
         }
         let generation = config.generation;
@@ -773,19 +778,30 @@ impl Manager {
         let waker = stop.clone();
         mic.set_waker(Arc::new(move || waker.wake()));
         let report = Arc::new(Mutex::new(Vec::new()));
-        let worker = Worker {
+        let mut worker = Worker {
             config,
             options: self.options.clone(),
             stop: stop.clone(),
             report: report.clone(),
             events,
         };
-        let spawned = thread::Builder::new()
-            .name("aap-session".to_owned())
-            .spawn(move || worker.run(fd));
+        // Handed over only once the thread exists: a failed spawn drops its closure, and
+        // the callback is still needed here to say what was found of the identity.
+        let (hand_over, handed) = mpsc::sync_channel::<(Worker, OwnedFd)>(1);
+        let spawned = (self.spawn)(Box::new(move || {
+            if let Ok((worker, fd)) = handed.recv() {
+                worker.run(fd);
+            }
+        }));
         match spawned {
-            Err(_) => START_SPAWN_FAILED,
+            Err(_) => {
+                drop(inner);
+                report_judged_identity(&worker.config, worker.events.as_mut());
+                START_SPAWN_FAILED
+            }
             Ok(handle) => {
+                // Cannot fail: the thread is waiting for exactly this.
+                let _ = hand_over.send((worker, fd));
                 inner.last_generation = generation;
                 inner.current = Some(Entry {
                     generation,
@@ -1077,6 +1093,19 @@ fn identity_lines(config: &StartConfig) -> String {
     )
 }
 
+/// For a start refused after its identity loaded: whether that had expired. Nothing for a
+/// session that needs no identity. Never call it with the manager locked.
+fn report_judged_identity(config: &StartConfig, events: &mut dyn Events) {
+    if config.session.tls.is_some() {
+        let expired = identity_expired_line(config);
+        events.event(
+            config.generation,
+            EventKind::StartRefused,
+            expired.as_bytes(),
+        );
+    }
+}
+
 fn identity_expired_line(config: &StartConfig) -> String {
     let tls = config.session.tls.as_ref();
     format!(
@@ -1106,4 +1135,70 @@ fn render(
         }
     }
     text.into_bytes()
+}
+
+/// What needs the private `spawn` seam; the rest of the contract is in `tests/manager.rs`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Read, os::unix::net::UnixStream};
+
+    struct Recorder {
+        manager: Arc<Manager>,
+        seen: mpsc::Sender<(u64, EventKind, String, ThreadId)>,
+    }
+    impl Events for Recorder {
+        fn event(&mut self, generation: u64, kind: EventKind, report: &[u8]) -> bool {
+            assert!(self.manager.inner.try_lock().is_ok(), "called while locked");
+            let report = String::from_utf8(report.to_vec()).unwrap();
+            self.seen
+                .send((generation, kind, report, thread::current().id()))
+                .is_ok()
+        }
+    }
+
+    #[test]
+    fn a_failed_spawn_still_says_whether_the_identity_had_expired() {
+        let manager = Arc::new(Manager {
+            spawn: |_| Err(io::ErrorKind::WouldBlock.into()),
+            ..Manager::default()
+        });
+        // 2020-01-01 to 2020-01-02, and to 2100-01-01.
+        for (generation, not_after, expired) in
+            [(1, 1_577_923_200, true), (2, 4_102_444_800, false)]
+        {
+            let dir = std::env::temp_dir()
+                .join(format!("aap-jni-spawn-{generation}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let pem = hu_sim::source_identity_pem(1_577_836_800, not_after);
+            std::fs::write(dir.join(identity::FILE_NAME), pem).unwrap();
+            let config = format!(
+                "generation={generation}\nsession_uuid=0f5a4c1e-8b2d-4e6f-9a3c-5d7e1b2c3d4e\n\
+                 profile=legacy-1.5\nstop_after=discovery\nidentity_dir={}\n\
+                 tls_profile=tls12-aead\npeer_policy=first-use\nallow_expired_identity=true\n",
+                dir.display()
+            );
+            let (local, mut peer) = UnixStream::pair().unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (seen, events) = mpsc::channel();
+            let recorder = Recorder {
+                manager: manager.clone(),
+                seen,
+            };
+
+            let started = manager.start(local.into(), config.as_bytes(), Box::new(recorder));
+
+            assert_eq!(started, START_SPAWN_FAILED);
+            let expected = (
+                generation,
+                EventKind::StartRefused,
+                format!("source_identity_expired={expired}\n"),
+                thread::current().id(),
+            );
+            assert_eq!(events.try_iter().collect::<Vec<_>>(), [expected]);
+            assert_eq!(peer.read(&mut [0]).unwrap(), 0, "the descriptor is closed");
+            assert!(lock(&manager.inner).current.is_none(), "nothing is running");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 }
