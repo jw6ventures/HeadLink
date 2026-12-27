@@ -6,6 +6,9 @@ internal object CallOut {
     fun town(typed: String): String = "Closest town name to '$typed'."
     fun place(typed: String): String = "Closest place name to '$typed'."
 
+    /** The place is named as typed; its [town] is only like the one typed. */
+    fun place(townTyped: String, town: String): String = "In $town, the closest town name to '$townTyped'."
+
     /** The number isn't in the map, but lies between two that are. */
     const val ESTIMATED = "Position estimated from the house numbers around it."
 

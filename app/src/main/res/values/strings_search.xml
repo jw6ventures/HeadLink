@@ -45,6 +45,7 @@
     <string name="search_nothing">Nothing found. Check the spelling, or that the map for that area is in your maps folder.</string>
     <string name="search_nothing_filtered">Nothing found with these filters.</string>
     <string name="search_nothing_open">Nothing found with these filters. Open now leaves out places whose hours aren\'t in the map.</string>
+    <string name="search_no_location">Your location isn\'t known, so there is nothing to measure a distance from. Search in a town instead, or use any distance.</string>
     <string name="search_no_maps">No OsmAnd maps to search. Choose their folder in Maps → OsmAnd maps.</string>
 
     <string name="search_kind_address">Address</string>

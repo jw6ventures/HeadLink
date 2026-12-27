@@ -52,25 +52,32 @@ data class SearchFilters(
         else -> this
     }
 
+    /** Where to search, given [points]. */
+    private fun area(points: SearchPoints): SearchArea = when (where) {
+        SearchWhere.NEAR_ME -> around(points.here)
+        SearchWhere.TOWN -> town ?: around(points.here)
+        SearchWhere.NEAR_DESTINATION -> around(points.destination ?: points.here)
+        SearchWhere.ALONG_ROUTE -> points.route ?: around(points.here)
+    }
+
+    /** Whether there is anything to measure a distance from. */
+    fun measures(points: SearchPoints): Boolean = area(points) !== SearchArea.Anywhere
+
     /** The search for [text], which is taken as nothing typed while it is too short to search. */
     fun request(text: String, points: SearchPoints, saved: List<SavedPlace>, nowMs: Long, zone: ZoneId): SearchRequest {
-        val area = when (where) {
-            SearchWhere.NEAR_ME -> around(points.here)
-            SearchWhere.TOWN -> town ?: around(points.here)
-            SearchWhere.NEAR_DESTINATION -> around(points.destination ?: points.here)
-            SearchWhere.ALONG_ROUTE -> points.route ?: around(points.here)
-        }
         return SearchRequest(
-            if (long(text)) text.trim() else "", area, type, category, maxMetres, if (openNow) nowMs else null, zone, saved, LIMIT, ENOUGH,
+            if (long(text)) text.trim() else "", area(points), type, category, maxMetres,
+            if (openNow) nowMs else null, zone, saved, LIMIT, ENOUGH,
         )
     }
 
     private fun around(point: Pair<Double, Double>?): SearchArea =
         if (point == null) SearchArea.Anywhere else SearchArea.Around(point.first, point.second)
 
-    /** What the screen says besides its [results]: null for nothing. */
-    fun note(results: Int, text: String, maps: Boolean): SearchNote? = when {
+    /** What the screen says besides its [results], found from [points]: null for nothing. */
+    fun note(results: Int, text: String, maps: Boolean, points: SearchPoints): SearchNote? = when {
         !maps -> SearchNote.NO_MAPS
+        maxMetres != null && !measures(points) -> SearchNote.NO_LOCATION
         results > 0 -> null
         !long(text) && !listsPlaces -> SearchNote.START
         openNow -> SearchNote.NOTHING_OPEN
@@ -103,7 +110,7 @@ data class SearchFilters(
 }
 
 /** What the search screen says when a list alone doesn't. */
-enum class SearchNote { NO_MAPS, START, NOTHING, NOTHING_FILTERED, NOTHING_OPEN }
+enum class SearchNote { NO_MAPS, NO_LOCATION, START, NOTHING, NOTHING_FILTERED, NOTHING_OPEN }
 
 /** One result as the screen writes it. */
 class SearchRow(

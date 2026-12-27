@@ -90,13 +90,22 @@ public final class SearchFiltersTest {
 
     private static void notes() {
         SearchFilters gas = NONE.withCategory(PoiKind.GAS);
-        check(NONE.note(0, "main", false) == SearchNote.NO_MAPS && NONE.note(3, "", false) == SearchNote.NO_MAPS,
+        check(NONE.note(0, "main", false, points(null)) == SearchNote.NO_MAPS && NONE.note(3, "", false, points(null)) == SearchNote.NO_MAPS,
             "no maps is said over saved places too");
-        check(NONE.note(0, "", true) == SearchNote.START && NONE.note(0, "ma", true) == SearchNote.START, "nothing typed yet");
-        check(NONE.note(2, "", true) == null && gas.note(2, "main", true) == null, "results speak for themselves");
-        check(NONE.note(0, "main", true) == SearchNote.NOTHING, "nothing found");
-        check(gas.note(0, "", true) == SearchNote.NOTHING_FILTERED, "nothing found with filters");
-        check(gas.withOpenNow(true).note(0, "", true) == SearchNote.NOTHING_OPEN, "and with hours, which few places have");
+        check(NONE.note(0, "", true, points(null)) == SearchNote.START && NONE.note(0, "ma", true, points(null)) == SearchNote.START, "nothing typed yet");
+        check(NONE.note(2, "", true, points(null)) == null && gas.note(2, "main", true, points(null)) == null, "results speak for themselves");
+        check(NONE.note(0, "main", true, points(null)) == SearchNote.NOTHING, "nothing found");
+        check(gas.note(0, "", true, points(null)) == SearchNote.NOTHING_FILTERED, "nothing found with filters");
+        check(gas.withOpenNow(true).note(0, "", true, points(null)) == SearchNote.NOTHING_OPEN, "and with hours, which few places have");
+
+        SearchPoints lost = new SearchPoints(null, null, null);
+        SearchFilters near = new SearchFilters(null, null, SearchWhere.NEAR_ME, null, 1_000.0, false);
+        check(!near.measures(lost) && near.note(0, "", true, lost) == SearchNote.NO_LOCATION, "a limit with nothing to measure from says so");
+        check(near.fitting(lost).equals(near), "and is not dropped behind the driver's back");
+        check(near.note(0, "main", true, points(null)) == SearchNote.NOTHING_FILTERED, "with a position it is a filter like others");
+        check(NONE.note(0, "main", true, lost) == SearchNote.NOTHING, "without a limit no position is needed");
+        SearchFilters inTown = new SearchFilters(null, null, SearchWhere.TOWN, new SearchArea.Town("Austin", 30.27, -97.74), 1_000.0, false);
+        check(inTown.measures(lost) && inTown.note(0, "", true, lost) != SearchNote.NO_LOCATION, "a town is something to measure from");
     }
 
     private static void rows() {

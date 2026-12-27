@@ -94,6 +94,7 @@ internal class SearchRun(
 
     /** Adds [s] unless it lies outside the request's reach. */
     fun add(s: Suggestion, rank: Rank) {
+        if (!reach.inTown(s.kind, s.latitude, s.longitude)) return
         val metres = reach.metres(s.latitude, s.longitude) ?: return
         val candidate = Candidate(if (reach.measures) s.measured(metres) else s, rank)
         if (rank.unlikeness == 0) {

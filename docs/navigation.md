@@ -1558,7 +1558,7 @@ assistant, held by `SearchEngine`). Pure JVM; entirely over the open `.obf` file
   comes after every other direct match. The assistant leaves it out when there is another.
 - **Similar names** are those within one edit from four letters and two from eight
   (`Spelling`): a letter changed, added, dropped, or two swapped. Under four letters nothing
-  is similar.
+  is similar. A place typed with a misspelled town is looked for in the town like it.
 - **Order.** Direct before not; among equals a favorite or a recent first, then by how well
   the name matches, then by distance.
 - **Memory and time.** The names are read once per file version, packed as bytes and

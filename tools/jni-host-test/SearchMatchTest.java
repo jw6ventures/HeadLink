@@ -55,6 +55,8 @@ public final class SearchMatchTest {
         savedPlacesMatchShortStreetWords();
         aBusStopIsNotThePlace();
         theFiltersNarrow();
+        aTownHoldsEveryKindOfResult();
+        aDistanceNeedsAPosition();
         openNowLeavesOutUnknownHours();
         alongTheRoute();
         unfinishedAnswersComeWhileNamesAreRead();
@@ -220,6 +222,15 @@ public final class SearchMatchTest {
         AddressSearch s = engine(f);
         List<Suggestion> r = ask(s, "Walmart Rockdale");
         check(r.size() == 2 && r.get(0).getLabel().startsWith("Walmart"), "a place, then its town: " + show(r));
+        // A Walmart by the driver too: the town typed, though misspelled, is where one is wanted.
+        f.pois.add(shop(82, 30.28, LON, "Walmart", null));
+        s = engine(f);
+        for (String typed : new String[] {"Walmart Rokdale", "Walmart, Rokdale", "Walmart in Rokdale"}) {
+            r = ask(s, typed);
+            check(r.size() == 2 && r.stream().allMatch(x -> x.getLongitude() > -97.1 && x.getMatch() == MatchQuality.SIMILAR_NAME
+                && x.getReason().equals("In Rockdale, the closest town name to 'Rokdale'.")), "'" + typed + "' is in the town like it: " + show(r));
+        }
+        check(ask(s, "Walmart").get(0).getLatitude() == 30.28, "with no town, the nearest");
         r = ask(s, "gas station in Rockdale");
         check(r.size() == 1 && r.get(0).getLabel().equals("Rockdale Fuel"), "and a kind: " + show(r));
     }
@@ -276,6 +287,47 @@ public final class SearchMatchTest {
         a.saved = List.of(new SavedPlace("Gym", 30.40, -97.70, false));
         r = a.of(engine(f));
         check(r.size() == 2 && r.get(0).getKind() == SuggestionKind.FAVORITE, "above a map result as good, though farther: " + show(r));
+    }
+
+    private static void aTownHoldsEveryKindOfResult() {
+        FakeMap f = FakeMap.texas();
+        // The same first word on a town and a ZIP code by Rockdale and by Austin.
+        f.city("Milano", CityType.VILLAGE, 30.70, -96.95);
+        f.city("Milam", CityType.CITY, 30.30, -97.70);
+        f.city("76567", CityType.POSTCODE, 30.655, -97.00);
+        f.city("76599", CityType.POSTCODE, 30.30, -97.70);
+        for (int i = 0; i < 10; i++) f.city("Mil" + (char) ('a' + i), CityType.CITY, 31.2 + i * 0.01, -98.5);
+        AddressSearch s = engine(f);
+        Ask a = new Ask("");
+        a.area = new SearchArea.Town("Rockdale", 30.6555, -97.0014);
+        a.saved = List.of(new SavedPlace("Mill here", 30.66, -97.00, false), new SavedPlace("Mill Austin", 30.28, LON, false),
+            new SavedPlace("Mill trip here", 30.65, -97.01, true), new SavedPlace("Mill trip Austin", 30.29, LON, true));
+        check(new java.util.HashSet<>(labels(a.of(s))).equals(java.util.Set.of("Mill here", "Mill trip here")), "saved places, nothing typed: " + show(a.of(s)));
+        a.text = "mil";
+        check(new java.util.HashSet<>(labels(a.of(s))).equals(java.util.Set.of("Mill here", "Mill trip here", "Milano")),
+            "saved places and towns by name, the far ones not crowding out the near: " + show(a.of(s)));
+        a.text = "765";
+        check(labels(a.of(s)).equals(List.of("76567")), "ZIP codes: " + show(a.of(s)));
+        a.text = "Austin";
+        check(a.of(s).isEmpty(), "nothing of another town: " + show(a.of(s)));
+        a.text = "Main St";
+        check(labels(a.of(s)).equals(List.of("Main Street, Rockdale")), "streets as before: " + show(a.of(s)));
+    }
+
+    private static void aDistanceNeedsAPosition() {
+        AddressSearch s = engine(FakeMap.texas());
+        List<SavedPlace> saved = List.of(new SavedPlace("Austin home", 30.28, LON, false));
+        for (String typed : new String[] {"", "Austin", "Main St", "1100 Congress Ave", "Torchy", "78701", "gas"}) {
+            Ask a = new Ask(typed);
+            a.saved = saved;
+            a.area = SearchArea.Anywhere.INSTANCE;
+            a.metres = 1_000.0;
+            check(a.of(s).isEmpty(), "'" + typed + "' within a distance of nowhere is nothing: " + show(a.of(s)));
+        }
+        Ask a = new Ask("Main St");
+        a.area = new SearchArea.Town("Rockdale", 30.6555, -97.0014);
+        a.metres = 1_000.0;
+        check(labels(a.of(s)).equals(List.of("Main Street, Rockdale")), "a town is a position: " + show(a.of(s)));
     }
 
     private static void theFiltersNarrow() {

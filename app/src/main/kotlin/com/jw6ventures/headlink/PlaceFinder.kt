@@ -22,6 +22,8 @@ internal class PlaceFinder(
         val town: ObfCity? = null,
         /** The least [NameLevel] that counts. */
         val level: Int = NameLevel.PREFIX,
+        /** What was typed for [town] when that is only like its name, else "". */
+        val townTyped: String = "",
     )
 
     private class Hit(val names: PlaceNames, val i: Int, val level: Int, val metres: Double) {
@@ -35,8 +37,14 @@ internal class PlaceFinder(
         for (asked in asked) add(asked, if (asked.town != null) around(asked, asked.town) else widening(asked))
     }
 
-    /** Places named like the one typed: near the search point if there are any, else anywhere. */
+    /**
+     * Places named like the one typed, near the search point if there are any, else anywhere;
+     * and those named as typed in a town named like the one typed ("Walmart Rokdale").
+     */
     fun similar() {
+        for ((asked, town) in inSimilarTown()) {
+            for (hit in best(around(asked, town.city)).take(MAX_SIMILAR)) suggest(hit, asked, town.unlikeness)
+        }
         for (asked in asked) {
             val words = asked.words
             if (words == null || asked.level > NameLevel.PREFIX || Spelling.allowance(words.words.maxOf { it.length }) == 0) continue
@@ -53,21 +61,31 @@ internal class PlaceFinder(
         return of(words, readings.any { it.houseNumber != null }, null)
     }
 
-    private fun withTown(): List<Asked> {
-        if (request.area is SearchArea.Town) return emptyList()
-        return readings.filter { (it.city != null || it.zip != null) && it.streetRaw.isNotEmpty() }.mapNotNull { q ->
-            val town = town(q) ?: return@mapNotNull null
-            of(PlaceCategory.bare(listOfNotNull(q.houseNumber?.text) + q.streetRaw.split(' ')), q.houseNumber != null, town)
-        }
+    private fun withTown(): List<Asked> = townReadings().mapNotNull { q -> town(q)?.let { inTown(q, it) } }
+
+    /** The readings whose town no map has, with each town spelled like it. */
+    private fun inSimilarTown(): List<Pair<Asked, TownMatch>> = townReadings().filter { it.city != null && town(it) == null }.flatMap { q ->
+        val towns = TownFinder(names, run)
+        val alike = ArrayList<TownMatch>()
+        for (source in files) run.reading(source) { alike += towns.similar(names.cities(source), q.city.orEmpty(), MAX_SIMILAR_TOWNS) }
+        alike.sortedBy { it.unlikeness }.take(MAX_SIMILAR_TOWNS).mapNotNull { town -> inTown(q, town.city, q.cityTyped)?.let { it to town } }
     }
 
-    private fun of(words: List<String>, numbered: Boolean, town: ObfCity?): Asked? {
+    /** The readings that are a place and then a town; none when the search is of one town already. */
+    private fun townReadings(): List<AddressQuery> =
+        if (request.area is SearchArea.Town) emptyList()
+        else readings.filter { (it.city != null || it.zip != null) && it.streetRaw.isNotEmpty() }
+
+    private fun inTown(q: AddressQuery, town: ObfCity, townTyped: String = ""): Asked? =
+        of(PlaceCategory.bare(listOfNotNull(q.houseNumber?.text) + q.streetRaw.split(' ')), q.houseNumber != null, town, townTyped)
+
+    private fun of(words: List<String>, numbered: Boolean, town: ObfCity?, townTyped: String = ""): Asked? {
         val typed = words.joinToString(" ")
         val kind = PlaceCategory.of(words)
-        if (kind != null) return if (request.category == null || request.category == kind) Asked(null, kind, typed, town) else null
+        if (kind != null) return if (request.category == null || request.category == kind) Asked(null, kind, typed, town, townTyped = townTyped) else null
         // A house number is never part of a place's name, but for the places that are all of it: "7 Eleven".
         val level = if (numbered) NameLevel.EXACT else NameLevel.PREFIX
-        return PlaceWords.of(words)?.let { Asked(it, request.category, typed, town, level) }
+        return PlaceWords.of(words)?.let { Asked(it, request.category, typed, town, level, townTyped) }
     }
 
     /** The town a reading names in full, the largest and nearest of several. */
@@ -178,19 +196,22 @@ internal class PlaceFinder(
     // ---- results ---------------------------------------------------------------------------
 
     private fun add(asked: Asked, hits: List<Hit>) {
-        hits.sortedWith(
-            compareBy<Hit> { it.isStop }.thenByDescending { it.level }.thenBy { it.metres },
-        ).take(request.limit).forEach { suggest(it, asked, 0) }
+        best(hits).take(request.limit).forEach { suggest(it, asked, 0) }
     }
+
+    private fun best(hits: List<Hit>): List<Hit> =
+        hits.sortedWith(compareBy<Hit> { it.isStop }.thenByDescending { it.level }.thenBy { it.metres })
 
     private fun suggest(hit: Hit, asked: Asked, unlikeness: Int) {
         val poi = hit.names.poi(hit.i)
         val similar = unlikeness > 0
+        val typed = listOf(asked.typed, asked.townTyped).filter { it.isNotEmpty() }.joinToString(", ")
+        val reason = if (asked.townTyped.isEmpty()) CallOut.place(typed) else CallOut.place(asked.townTyped, asked.town?.name.orEmpty())
         run.add(
             Suggestion(
                 PoiRules.title(poi), PoiRules.kindWord(poi), poi.latitude, poi.longitude, SuggestionKind.POI, poi.file,
-                if (similar) MatchQuality.SIMILAR_NAME else MatchQuality.DIRECT, if (similar) asked.typed else "",
-                if (similar) CallOut.place(asked.typed) else "", null, poi,
+                if (similar) MatchQuality.SIMILAR_NAME else MatchQuality.DIRECT, if (similar) typed else "",
+                if (similar) reason else "", null, poi,
             ),
             Rank(hit.level, unlikeness, if (asked.town != null) Rank.TOWN_NAMED else Rank.TOWN_NEAR, isStop = hit.isStop),
         )
@@ -203,5 +224,6 @@ internal class PlaceFinder(
         /** Similar names are looked for this near first: a likely one here beats a likelier one across the state. */
         const val SIMILAR_M = 50_000.0
         const val MAX_SIMILAR = 6
+        const val MAX_SIMILAR_TOWNS = 4
     }
 }

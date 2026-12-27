@@ -199,8 +199,8 @@ up. Back, or its arrow, closes it and changes nothing.
 | Gas, Food, Shop | One kind of place. Works with nothing typed: the nearest are listed |
 | Open now | Only places whose hours in the map say so; those with no hours are left out |
 | Type | Addresses, places, cities and ZIP codes, saved and recent |
-| Where to search | Near me; in a town, by name; near the destination; along the route, within the search-ahead width. The last two only while there is one |
-| Distance | From the search point: 1 to 50 mi, or 2 to 100 km |
+| Where to search | Near me; in a town, by name: its streets, and anything else within 15 km of its middle; near the destination; along the route, within the search-ahead width. The last two only while there is one |
+| Distance | From the search point: 1 to 50 mi, or 2 to 100 km. With no position known it says so, and lists nothing rather than guess |
 
 Filters combine and act at once. **Clear** removes them all, and they end with the screen. A
 kind of place or Open now is about places only, so choosing one lets go of another type, and

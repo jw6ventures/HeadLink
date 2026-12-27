@@ -22,7 +22,8 @@ internal class TownFinder(private val names: MapNames, private val run: SearchRu
     /** Suggests the towns or ZIP codes [q] is only the name of ("Austin", "Au", "78701", "787"). */
     fun suggest(source: ObfSource, q: AddressQuery) {
         val typed = q.city ?: q.zip ?: return
-        for (town in matching(names.cities(source), typed, MAX_SHOWN, ::metres)) add(source, town, "")
+        val towns = matching(names.cities(source), typed, Int.MAX_VALUE, ::metres).filter { run.reach.townMetres(it.city) != null }
+        for (town in towns.take(MAX_SHOWN)) add(source, town, "")
     }
 
     /** Suggests the towns whose names are like [q]'s. */

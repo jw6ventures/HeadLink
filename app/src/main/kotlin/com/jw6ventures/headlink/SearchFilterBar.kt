@@ -127,10 +127,27 @@ class SearchFilterBar(
     }
 
     private fun chooseDistance() {
+        if (!filters.measures(points())) {
+            explainNoLocation()
+            return
+        }
         val metres = listOf(null) + SearchFilters.distances(unit).map { SearchFilters.metres(it, unit) }
         choose(R.string.search_distance, metres.map(::distanceLabel), metres.indexOf(filters.maxMetres)) {
             change(filters.copy(maxMetres = metres[it]))
         }
+    }
+
+    /** No distance to choose while there is nothing to measure it from; one chosen before can be let go. */
+    private fun explainNoLocation() {
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.search_distance)
+            .setMessage(R.string.search_no_location)
+            .setPositiveButton(R.string.search_where) { _, _ -> chooseWhere() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .apply {
+                if (filters.maxMetres != null) setNeutralButton(R.string.search_distance_any) { _, _ -> change(filters.copy(maxMetres = null)) }
+            }
+            .show()
     }
 
     private fun choose(title: Int, labels: List<String>, current: Int, pick: (Int) -> Unit) {

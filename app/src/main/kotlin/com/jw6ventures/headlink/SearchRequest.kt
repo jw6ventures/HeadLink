@@ -21,7 +21,7 @@ sealed class SearchArea {
     /** Everywhere, in no order of distance: no position is known. */
     object Anywhere : SearchArea()
 
-    /** One town: its own streets, and the places within [RADIUS_M] of its middle. */
+    /** One town: its own streets, and everything else within [RADIUS_M] of its middle. */
     class Town(val name: String, val latitude: Double, val longitude: Double) : SearchArea() {
         override fun toString(): String = "Town"
 
@@ -47,7 +47,7 @@ class SearchRequest(
     val type: ResultType? = null,
     /** Only places of this kind; null for any. */
     val category: PoiKind? = null,
-    /** Nothing farther than this from the search point; null for no limit. */
+    /** Nothing farther than this from the search point, so nothing at all with no such point; null for no limit. */
     val maxMetres: Double? = null,
     /** Only places the map says are open at this time, in ms; null to ask nothing of the hours. */
     val openAt: Long? = null,
@@ -79,6 +79,7 @@ internal class Reach(area: SearchArea, private val maxMetres: Double?) {
         else -> null
     }
     private val along = area as? SearchArea.AlongRoute
+    private val inTown = area is SearchArea.Town
 
     /** Boxes round the route's stretches: most points are outside all of them, and are told so cheaply. */
     private val boxes: List<GeoBox> = along?.let { it.corridor.pieces(BOX_M, it.widthM) }.orEmpty()
@@ -96,10 +97,20 @@ internal class Reach(area: SearchArea, private val maxMetres: Double?) {
                 at.aheadM
             }
             centre != null -> PoiRules.metres(centre.lat, centre.lon, lat, lon)
+            // How far is not known, which is not the same as near.
+            maxMetres != null -> return null
             else -> 0.0
         }
         return if (maxMetres != null && metres > maxMetres) null else metres
     }
+
+    /**
+     * Whether a result of [kind] there is in the town searched, if it is one town. A street
+     * belongs to a town by the map, however far out it runs; the rest by distance alone.
+     */
+    fun inTown(kind: SuggestionKind, lat: Double, lon: Double): Boolean =
+        !inTown || centre == null || kind in ResultType.ADDRESSES.kinds ||
+            PoiRules.metres(centre.lat, centre.lon, lat, lon) <= SearchArea.Town.RADIUS_M
 
     /** [metres], or the end of the world for a point outside: for choosing the nearest of several. */
     fun rough(lat: Double, lon: Double): Double = metres(lat, lon) ?: Double.MAX_VALUE
@@ -113,8 +124,10 @@ internal class Reach(area: SearchArea, private val maxMetres: Double?) {
             if (boxes.none { grown(it, TOWN_M).contains(town.latitude, town.longitude) }) return null
             return along.corridor.project(town.latitude, town.longitude)?.offsetM
         }
-        val metres = centre?.let { PoiRules.metres(it.lat, it.lon, town.latitude, town.longitude) } ?: 0.0
-        return if (maxMetres != null && metres > maxMetres + TOWN_M) null else metres
+        val metres = centre?.let { PoiRules.metres(it.lat, it.lon, town.latitude, town.longitude) }
+            ?: return if (maxMetres == null) 0.0 else null
+        val limit = min(maxMetres ?: Double.MAX_VALUE, if (inTown) SearchArea.Town.RADIUS_M else Double.MAX_VALUE)
+        return if (metres > limit + TOWN_M) null else metres
     }
 
     /** Whether any of [source] may be within [radius] of the search point, or on the route. */

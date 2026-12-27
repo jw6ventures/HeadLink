@@ -193,23 +193,28 @@ class SearchActivity : Activity() {
         }
         busy.visibility = View.VISIBLE
         var first = true
-        val request = { filterBar.filters.request(text, points(), saved(), System.currentTimeMillis(), ZoneId.systemDefault()) }
+        var from = points()
+        val request = {
+            from = points()
+            filterBar.filters.request(text, from, saved(), System.currentTimeMillis(), ZoneId.systemDefault())
+        }
         PhoneSearch.search(this, delayMs, request) { found, whole ->
             if (isDestroyed) return@search
             rows.show(found)
             if (first) list.setSelection(0)
             first = false
             busy.visibility = if (whole) View.INVISIBLE else View.VISIBLE
-            showNote(filterBar.filters.note(found.size, text, ObfLibrary.chosen(this)), whole)
+            showNote(filterBar.filters.note(found.size, text, ObfLibrary.chosen(this), from), whole)
         }
     }
 
     private fun showNote(note: SearchNote?, whole: Boolean) {
         val says = when {
             note == SearchNote.NO_MAPS -> R.string.search_no_maps
+            note == SearchNote.NO_LOCATION -> R.string.search_no_location
             !whole -> R.string.search_reading
             else -> when (note) {
-                null, SearchNote.NO_MAPS -> null
+                null, SearchNote.NO_MAPS, SearchNote.NO_LOCATION -> null
                 SearchNote.START -> R.string.search_start
                 SearchNote.NOTHING -> R.string.search_nothing
                 SearchNote.NOTHING_FILTERED -> R.string.search_nothing_filtered
@@ -218,7 +223,7 @@ class SearchActivity : Activity() {
         }
         noteCard.visibility = if (says == null) View.GONE else View.VISIBLE
         says?.let(noteText::setText)
-        val filtered = whole && (note == SearchNote.NOTHING_FILTERED || note == SearchNote.NOTHING_OPEN)
+        val filtered = whole && note in FILTERED_OUT
         noteClear.visibility = if (filtered) View.VISIBLE else View.GONE
     }
 
@@ -280,6 +285,9 @@ class SearchActivity : Activity() {
 
     private companion object {
         const val MAPS_HOLDER = "search"
+
+        /** The filters are why nothing is listed: clearing them is offered. */
+        val FILTERED_OUT = setOf(SearchNote.NOTHING_FILTERED, SearchNote.NOTHING_OPEN, SearchNote.NO_LOCATION)
     }
 }
 
