@@ -22,7 +22,10 @@ turned off for all of it, so none of it is copied to a cloud backup or a new pho
   of head units you have trusted**. These are how the car and the phone recognise each
   other.
 - **Map, routing and address files** you import. HeadLink never downloads them.
-- **Saved places and recent destinations.**
+- **Saved places**, until you remove them.
+- **Recent destinations:** the name and coordinates of the last five places you set as a
+  destination, including ones you did not drive to. A saved place is not kept here as
+  well. You can remove one, or clear them all, on the Home screen.
 - **Where you parked:** the car's last position when a drive ends, so you can walk back
   to it. Only the latest one is kept, and **Forget** on the Home screen deletes it.
 - **Your learned driving pace**, if Learn my pace is on: how your driving time compared

@@ -56,7 +56,7 @@ import java.util.concurrent.ExecutionException
  * UI thread.
  *
  * **P7.7: one activity, five tabs.** Home (the status in words, one large
- * Connect/Stop, the route and the favorites), Setup (what is missing, each with the button
+ * Connect/Stop, the route, the recent destinations and the favorites), Setup (what is missing, each with the button
  * that fixes it), Maps & routing, Settings, and Diagnostics, shown only with the
  * Diagnostics switch on. Every control that existed before is still here: the protocol
  * and diagnostic ones, identity and pins, report export and the live report moved to
@@ -315,6 +315,9 @@ class ConnectionActivity : Activity() {
     private lateinit var parkingCard: LinearLayout
     private lateinit var parkingText: TextView
     private lateinit var favoritesList: LinearLayout
+    private lateinit var recentsCard: RecentsCard
+    /** A destination set or a place saved anywhere reaches Home's recents while it is on screen. */
+    private val recentsListener: (List<Favorite>, Favorite?) -> Unit = { _, _ -> recentsCard.render() }
     private lateinit var saveDestinationButton: Button
     private var shownFavorites: List<Favorite>? = null
     private lateinit var setupList: LinearLayout
@@ -455,9 +458,10 @@ class ConnectionActivity : Activity() {
         val favorites = intent?.getStringExtra(EXTRA_LAB_FAVORITES)
         if (favorites != null && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             Favorites.replace(this, labFavorites(favorites))
+            Favorites.clearRecents(this)
             val recent = intent.getStringExtra(EXTRA_LAB_RECENT)?.let { labFavorites(it).firstOrNull() }
-            if (recent != null) Favorites.setRecent(this, recent) else Favorites.clearRecent(this)
-            SessionController.note("lab favorites: ${Favorites.list(this).size} saved, ${if (recent != null) "a" else "no"} recent one")
+            val recorded = recent != null && Favorites.recordRecent(this, recent)
+            SessionController.note("lab favorites: ${Favorites.list(this).size} saved, ${if (recorded) "a" else "no"} recent one")
         }
         // P8.1: the emulator has no A2DP output, so the lab lets Speaker's Bluetooth gate
         // pass on any output. Debug builds only; the report says speech_gate=lab.
@@ -596,11 +600,13 @@ class ConnectionActivity : Activity() {
     /** P11.1: OsmAnd's maps stay open while this screen is in front, for typed search. */
     override fun onStart() {
         super.onStart()
+        Favorites.addListener(recentsListener)
         ObfLibrary.listener = { if (!isDestroyed) render() }
         ObfLibrary.hold(MAPS_HOLDER, true)
     }
 
     override fun onStop() {
+        Favorites.removeListener(recentsListener)
         searchSuggestions.hide()
         ObfLibrary.hold(MAPS_HOLDER, false)
         // A microphone test never outlives the screen that started it.
@@ -1365,6 +1371,14 @@ class ConnectionActivity : Activity() {
         render()
     }
 
+    /** A tap on a recent destination routes there as a favorite does, and puts it back on top. */
+    private fun routeToRecent(place: Favorite) {
+        SessionController.note("phone recent destination tapped")
+        val message = Navigation.set(this, Destination(place.latitude, place.longitude, place.name), DestinationSource.RECENT)
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        render()
+    }
+
     /** A long press: Rename, Move to top or Remove, each naming exactly the place it changes. */
     private fun favoriteActions(favorite: Favorite) {
         val actions = arrayOf(getString(R.string.rename_favorite), getString(R.string.favorite_to_top), getString(R.string.remove_favorite))
@@ -1468,10 +1482,17 @@ class ConnectionActivity : Activity() {
     /**
      * Saves the destination in one tap: a place just shared from OsmAnd is the
      * likeliest one to keep. Named by its own label, else its coordinates; Rename is a
-     * long press away. A place already saved at the same point is not saved twice.
+     * long press away.
      */
     private fun saveDestination() {
-        val destination = Navigation.destination ?: return
+        saveFavorite(Navigation.destination ?: return)
+    }
+
+    /**
+     * Adds [destination] to the favorites and says how that went. A place already saved at
+     * the same point is not saved twice, and none is dropped to make room for it.
+     */
+    private fun saveFavorite(destination: Destination) {
         val current = Favorites.list(this)
         current.firstOrNull { it.latitude == destination.latitude && it.longitude == destination.longitude }?.let {
             Toast.makeText(this, getString(R.string.favorite_exists, it.name), Toast.LENGTH_LONG).show()
@@ -1788,6 +1809,7 @@ class ConnectionActivity : Activity() {
         }
 
         // The places are the operator's own and may be listed here, as the destination is.
+        recentsCard.render()
         val favorites = Favorites.list(this)
         favoritesText.text = getString(R.string.favorites_title, favorites.size, Favorite.MAX)
         addFavoriteButton.isEnabled = favorites.size < Favorite.MAX
@@ -1801,37 +1823,15 @@ class ConnectionActivity : Activity() {
     }
 
     /**
-     * One saved place: its name large, its coordinates small, the whole row a touch
-     * target. Tap routes there; a long press offers Rename, Move to top and Remove; the
+     * One saved place. Tap routes there; a long press offers Rename, Move to top and Remove; the
      * handle at the end drags the row to another position.
      */
-    private fun favoriteRow(favorite: Favorite): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        minimumHeight = ui.dp(56)
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8))
-        val attributes = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
-        background = attributes.getDrawable(0)
-        attributes.recycle()
-        isClickable = true
-        isLongClickable = true
+    private fun favoriteRow(favorite: Favorite): View = ui.placeRow(favorite).apply {
         setOnClickListener { routeToFavorite(favorite) }
         setOnLongClickListener {
             favoriteActions(favorite)
             true
         }
-        val text = LinearLayout(this@ConnectionActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(ui.primary(TextView(this@ConnectionActivity)).apply {
-                text = favorite.name
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            })
-            addView(ui.caption().apply {
-                text = String.format(java.util.Locale.ROOT, "%.5f, %.5f", favorite.latitude, favorite.longitude)
-                setPadding(0, 0, 0, 0)
-            })
-        }
-        addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(favoriteHandle(this, favorite), LinearLayout.LayoutParams(ui.dp(48), ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
@@ -2979,6 +2979,11 @@ class ConnectionActivity : Activity() {
             render()
         }
         previewButton = button(R.string.preview_route) { openPreview() }
+        recentsCard = RecentsCard(
+            this, ui,
+            route = { routeToRecent(it) },
+            save = { saveFavorite(Destination(it.latitude, it.longitude, it.name)) },
+        )
         favoritesText = ui.title(R.string.favorites_label)
         favoritesList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         saveDestinationButton = button(R.string.save_destination) { saveDestination() }
@@ -3095,6 +3100,8 @@ class ConnectionActivity : Activity() {
             ),
             // P8.1: the engine that speaks, and where it is chosen.
             ui.card(speechText, quietButton(R.string.speech_settings) { openSpeechSettings() }),
+            // Above the favorites: at most five rows, where those may run to fifty.
+            recentsCard.view,
             ui.card(
                 favoritesHeader,
                 ui.caption().apply { setText(R.string.favorites_hint) },

@@ -45,8 +45,8 @@ not repeat them.
 ## Home
 
 From top to bottom: the status card, the large button, **Connect wirelessly**, the Your car
-card (between drives, once one has been saved), the Route card, the Speech card and the
-Favorites card.
+card (between drives, once one has been saved), the Route card, the Speech card, the Recent
+destinations card and the Favorites card.
 
 ### Status card and the large button
 
@@ -179,6 +179,24 @@ permission: "Speech: X (this engine can use the network)". **Text-to-speech sett
 opens Android's own screen, where the engine, voice and rate are chosen. The engine is
 looked up again whenever the screen returns. See [audio-and-speech.md](audio-and-speech.md).
 
+### Recent destinations
+
+The last five places set as a destination, newest first (`RecentsCard`, `Recents.MAX`),
+whether or not they were driven to. A favorite is never listed here. Each row shows the name
+large and the coordinates small. With none, the card shows a one-line caption instead.
+
+- **Tap** routes there and moves the place to the top.
+- **Touch and hold** offers Save as favorite or Remove. Saving follows the Favorites card's
+  rules and messages: refused at 50, and for a point already saved. The saved place leaves
+  this card. Remove asks for confirmation and finds the place again by value.
+- **Clear all** asks for confirmation. It is hidden while the list is empty.
+
+The card follows the list live while the screen is open. The event log records counts only
+("recent destination removed (4 kept)"). What records a recent is in
+[navigation.md](navigation.md#favorites-and-recent-destinations).
+**Verified:** the list's rules in host tests (`RecentsTest`). The card has not been run in
+the emulator or on a phone.
+
 ### Favorites
 
 The card heading reads "Favorites · N of 50" (`Favorite.MAX`). Each row shows the name
@@ -196,7 +214,7 @@ large and the coordinates small.
   the destination box. It is disabled at 50.
 
 Names and coordinates are shown on the phone and the car only. The event log records
-counts only ("favorite added (12 saved)"). The dashboard tile and the "recent" row are
+counts only ("favorite added (12 saved)"). The dashboard tile and its recent row are
 covered in [dashboard.md](dashboard.md) and [navigation.md](navigation.md).
 **Verified:** emulator lab.
 

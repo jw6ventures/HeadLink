@@ -1298,6 +1298,9 @@ https://osmand.net/map?pin=$glat,$glon#16/$glat/$glon"
             sleep 1
         done
         [ -n "$routed" ] || fail "no route came back for the shared destination"
+        # Setting it is what records it, before any of the drive (the event log is bounded, so
+        # this line is looked for now; the guidance checks look for changes after it).
+        report | grep -q "recent destination recorded (" || fail "the shared destination was not recorded as a recent one"
         log "route computed; the receiver drives once the cluster is active"
         if [ "$REROUTE_MODE" = fail ]; then
             # The debug build own hook (Routing.labFailFor): to the end of this attempt every
@@ -2268,10 +2271,10 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
                 || fail "no re-route was asked for and computed: $(grep "^guidance_reroutes" /out/app-report.txt)"
         fi
         grep -Eq "guidance_arrivals=1 " /out/app-report.txt || fail "guidance did not arrive exactly once"
-        # Arriving makes the destination the recent one on top of the favorites tile, never a
-        # saved place (the lab destination is none).
-        grep -q "arrived; destination is the recent one on top of the favorites tile" /out/app-report.txt \
-            || fail "arriving did not make the destination the recent one"
+        # The recent destinations changed when the destination was set and not again: neither the
+        # re-routes nor arriving recorded, removed or cleared any.
+        [ "$(grep -c "recent destination " /out/app-report.txt)" -le 1 ] \
+            || fail "the drive changed the recent destinations: $(grep "recent destination " /out/app-report.txt)"
         grep -q "guidance_fix_source=vehicle " /out/app-report.txt || fail "guidance did not follow the vehicle"
         grep -Eq "guidance_joined=[1-9]" /out/app-report.txt || fail "guidance never joined a route"
         grep -q "routing_origin=reroute " /out/app-report.txt || fail "the last route was not a re-route"

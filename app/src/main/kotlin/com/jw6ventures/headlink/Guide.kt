@@ -153,7 +153,7 @@ object Guide {
     private var headingFrom: Pair<Double, Double>? = null
     private var heading: Double? = null
 
-    /** The application, from the first fix: arriving, which only a fix can do, needs it ([Navigation.arrived]). */
+    /** The application, from the first fix: [LearnedPace] reads its file with it. */
     private var appContext: Context? = null
 
     /** Created on first use: the host tests load this class with no Android looper. */
@@ -528,7 +528,7 @@ object Guide {
             FollowState.ARRIVED -> if (previous != FollowState.ARRIVED) {
                 arrivals++
                 SessionController.note("arrived at the destination")
-                appContext?.let(Navigation::arrived)
+                Navigation.arrived()
                 scheduleArrivalEnd()
             }
             FollowState.OFF_ROUTE, FollowState.JOINING -> {}

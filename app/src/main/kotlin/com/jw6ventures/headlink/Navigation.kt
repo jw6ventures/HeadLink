@@ -121,11 +121,21 @@ object Navigation {
 
     /**
      * Takes [destination] from [source] and routes to it, replacing any route already
-     * shown: a driver who picks a second place does not want the first. Returns what the
+     * shown: a driver who picks a second place does not want the first. The place becomes
+     * the newest recent destination whether or not a route is found. Returns what the
      * phone should say; that text may name the place, the report never does.
      */
-    fun set(context: Context, destination: Destination, source: DestinationSource): String =
-        begin(destination, source, context)
+    fun set(context: Context, destination: Destination, source: DestinationSource): String {
+        val message = begin(destination, source, context)
+        recordRecent(context, destination)
+        return message
+    }
+
+    /** A destination with no usable name or point is still routed to, and only not listed. */
+    private fun recordRecent(context: Context, destination: Destination) {
+        val place = Favorite.of(describe(destination), destination.latitude, destination.longitude) ?: return
+        if (Favorites.recordRecent(context, place)) SessionController.note(Recents.note("recorded", Favorites.recents(context)))
+    }
 
     /** Holds [destination] as the new trip and routes to it. */
     private fun begin(destination: Destination, source: DestinationSource, context: Context): String {
@@ -334,28 +344,13 @@ object Navigation {
     }
 
     /**
-     * [Guide] saw the vehicle reach the destination: the trip ends here. It is no longer
-     * saved, and the place becomes the recent destination the favorites tile lists on top,
-     * so the next trip there is one tap, without joining the saved places: there is one
-     * recent slot, and every arrival replaces it, a favorite's too. The tile does not list
-     * a recent place that is a favorite twice ([Favorite.tile]), so arriving at one leaves
-     * just the favorites. Named by its label, else its coordinates, as the connection
-     * screen names a place added with no name. Only the outcome is noted, never the place.
+     * [Guide] saw the vehicle reach the destination: the trip ends here and is no longer
+     * saved. The recent destinations stay as they are: [set] recorded this one.
      */
-    fun arrived(context: Context) {
-        val destination = destination ?: return
-        if (arrived) return
+    fun arrived() {
+        if (destination == null || arrived) return
         arrived = true
         NavigationStore.changed()
-        val place = Favorite.of(describe(destination), destination.latitude, destination.longitude) ?: return
-        Favorites.setRecent(context, place)
-        SessionController.note(
-            if (source == DestinationSource.FAVORITE || Favorite.saved(Favorites.list(context), place.latitude, place.longitude)) {
-                "arrived at a favorite; it is the recent destination, listed once"
-            } else {
-                "arrived; destination is the recent one on top of the favorites tile"
-            },
-        )
     }
 
     /** An alternative was chosen: routes keep to its via point from now on, or to none. */

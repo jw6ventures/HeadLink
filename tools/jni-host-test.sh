@@ -11,8 +11,11 @@
 #   P7.6 also the zoom bubbles, the header's icons, signal and battery at 1080p and
 #   800x480, day/night resolution before and after the head unit's first NIGHT_DATA,
 #   and both chrome palettes' contrast.
-# * FavoritesTest: the saved places' stored form and bounds, which destination arrived
-#   at is already one of them, and the recent one listed above them; the dashboard tile that lists them is under DashboardTest.
+# * FavoritesTest: the saved places' stored form and bounds, which destination
+#   is already one of them, and the recent one listed above them; the dashboard tile that lists them is under DashboardTest.
+# * RecentsTest: the recent destinations - five, newest first, one per place within 50 m, never
+#   a saved one, an earlier build's single place read as the first, and notes with no place in
+#   them. The Home card and the preferences file need a phone.
 # * DashboardTripTest: P7.4 and P7.5 — the turn card and its maneuver icons, the trip
 #   panel in the favourites tile with End route, the marker moved down under the card, the
 #   idle media pane's player rows with Resume, and the empty favourites text, at 1080p,
@@ -394,6 +397,7 @@ java -cp "$out:$classes:$stdlib" PaneLayoutTest
 java -cp "$out:$classes:$stdlib" DashboardPanesTest
 java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
+java -cp "$out:$classes:$stdlib" RecentsTest
 java -cp "$out:$classes:$stdlib" AppSettingsTest
 java -cp "$out:$classes:$stdlib:$vtm:$osmand" SpeedLimitTest
 java -Xmx256m -cp "$out:$classes:$stdlib:$osmand" SpeedLimitLookupTest

@@ -72,7 +72,7 @@ classes, the vendored OsmAnd-java classes and VTM, and runs them on HotSpot. `an
 runs them after every build, and so does CI. They cover the app's pure logic: dashboard
 layout and hit-testing at 1080p, 800x480 and Ford's 726x480 content area, settings and
 their repair, routing, guidance, voice prompts, traffic, weather, OsmAnd reading and
-search, favorites, and the wireless state machines. Many also check that no place, name,
+search, favorites, recent destinations, and the wireless state machines. Many also check that no place, name,
 key or digit reaches a report.
 
 `JniContractTest` runs under `-Xcheck:jni` against a host build of `libaap_jni`. Any
@@ -198,7 +198,7 @@ position), `guidance`, `daynight`, `controls`, `endroute`, `calls`, `speech`, `c
 | `assistant` script (`LAB_REGION=austin`, the lab player) | the voice assistant on real synthesized speech: eSpeak NG clips (`tools/voice-clips.sh`, run by the script when a clip is missing from `$OPENAUTO_CACHE/voice-clips/`) recognised by whisper.cpp with `ggml-tiny.en.bin` (`$OPENAUTO_CACHE/whisper/`, or `LAB_WHISPER_MODEL`), built for x86_64 Android (x86-64-v2: the emulator's CPU model hides AVX2 from its guest; `emulator-cpu-flags.txt`) in the lab container and injected beside `libaap_jni.so`. The debug-only hooks take the model from `files/lab-speech-model.bin`, play queued clips from `files/lab-voice/` through the real end-of-speech detector instead of the car's microphone, and set the parts from `lab_voice_parts`. Contacts John Smith and Mom are added, the three permissions granted with `pm grant`, and the modem is on. Six scenes, pressed by the receiver on `/out/assistant-go-<n>`: a `VOICE_SESSION_REQUEST` to the Walmart in Rockdale (`routed`, one pin, the map moved; `renders/assistant-rockdale.png`), the mic bubble to the second Walmart in Round Rock (`routed` from a pick list; `dashboard_voice_pins_max=5` in a `lab_report` snapshot), key 84 with "What's the weather like" then "Cancel" (one retry, `cancelled`), the mic bubble texting John (`sms_sent`), key 84 calling Mom at home ("Calling Mom, home.", `called`, and the call log's outgoing call to the home number; the emulator's modem ends such a call at once as a remote hang-up), and the mic bubble with no clip (`mic_failed`: the real capture path gets no audio from a car microphone). Scenes 1 and 5 avoid "on 79" and "on mobile", which tiny.en misses on these clips (the known misses in `phrases.tsv`). Each scene waits for the `voice: outcome` note; the report must hold the six outcomes, a retry, every clip played, an assistant utterance per speaking turn, and no name, number, message, place or transcript. Not evidence of the head unit's microphone channel, real voices or cabin noise |
 | `card` script (the lab player; the `assistant` script's clips and speech model, no map) | a tapped notification's card: opened, its read stopped by a tap on it, drawn in both palettes, Back, a second row's card with no Reply, Dismiss, a silent update that must stay hidden and an alerting one that must bring the row back, the 30 s timeout, then Reply answered by two clips and sent through the lab player's inline reply action. Then two conversations of a group whose summary alerts for them, dismissed: hidden after an update with no summary, back after the summary alerts, whichever is posted first, without the sibling posted again silently. Last, *Notifications on the dashboard* turned off on the phone with a card open, which must empty the tile. `renders/card-*.png`; run it at 800x480, with `LAB_MARGINS=74x0`, and with `LAB_VIDEO_CONFIG=1920x1080`. 24 Dec 2026, all three passed: `20261224T203108Z`, `20261224T203113Z`, `20261224T203118Z` |
 | `LAB_PANES=auto` | let the dashboard's panes move by themselves; by default their switches are seeded off, since the receiver aims at the arrangement that stays put |
-| `LAB_FAVORITES`, `LAB_RECENT`, `LAB_REORDER=1` | seed the favorites tile and the recent slot; drag a row on the phone |
+| `LAB_FAVORITES`, `LAB_RECENT`, `LAB_REORDER=1` | seed the favorites tile and the newest recent destination; drag a row on the phone |
 | `LAB_NIGHT`, `LAB_MARKER`, `LAB_DIAGNOSTICS` | day/night signal and seeded display settings |
 | `LAB_NAVIGATION`, `LAB_NAVIGATION_CLUSTER`, `LAB_NAVIGATION_FORCE` | the cluster channel and Ford's no-announcement behaviour |
 | `LAB_NAVIGATION_LANES=1` | turns on *Send lanes to the cluster*; the receiver prints the lanes of each step that has some, and fails on a step whose lanes have none recommended. Not yet run |
@@ -315,6 +315,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Long press on the map to route | Host | the receiver cannot hold a press |
 | Address search, places, search ahead | Lab | release timings on the Pixel not measured |
 | Favorites tile, recent destination | Lab (rendered) | a row has never been tapped outside host tests; rows are ~52 px at 800x480 |
+| Recent destinations (phone) | Host | `RecentsTest`: the list's rules and stored form. The Home card, and the `guidance` script's check that setting the destination records it once and the drive changes nothing, have not been run |
 | Route preview and alternatives (phone) | Emulator | |
 | Live alternatives on the dashboard | Lab | |
 | Routes on the trip panel | Host, Lab | `DashboardTripTest`; the `endroute` lab script opens and closes it before End route (25 Nov 2026, `LAB_MARGINS=74x0`, `20261125T171801Z`: one look, "+1 min" shown). A bubble tap from Routes is host-tested only; not yet pressed on the truck |
@@ -379,7 +380,7 @@ Built but not proven on the truck:
 - The re-route U-turn penalty.
 - Route preferences.
 - Day/night Automatic: needs a drive with the truck's display not pinned dark.
-- Favorites tap-to-route, the recent slot, End route handing back the cluster.
+- Favorites tap-to-route, the recent destinations, End route handing back the cluster.
 - The dashboard's panes as a whole: each map share, tile choice, automatic change, expanded
   pane and the call pop-up, their reach and legibility from the seat, and the 5 s and 300 ms.
   The drive details' distance against the odometer, and the altitude's scale against a known

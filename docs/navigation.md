@@ -22,7 +22,7 @@ grepping reports for marker strings.
 | --- | --- |
 | Map | `MapEngine.kt`, `MapAssets.kt`, `MapLoaderInterrupts.kt`, `ObfMapSource.kt`, `ObfMapTiles.kt`, `app/src/main/resources/assets/oaa/dashboard-{dark,light}.xml` |
 | Routing | `vendor/osmand/`, `OsmAndRouter.kt`, `Routes.kt` (`RouteRequest`, `Route`, `RouteEngine`, `RoutePlanner`), `Routing.kt`, `RouteOptions.kt` |
-| Destinations | `DestinationParser.kt`, `DestinationActivity.kt`, `Navigation.kt`, `NavigationStore.kt`, `Favorite.kt`, `Favorites.kt` |
+| Destinations | `DestinationParser.kt`, `DestinationActivity.kt`, `Navigation.kt`, `NavigationStore.kt`, `Favorite.kt`, `Favorites.kt`, `Recents.kt`, `RecentsCard.kt` |
 | Guidance | `Guide.kt`, `RouteFollower.kt`, `Maneuvers.kt`, `TurnCommand.kt` |
 | Cluster | `core/aap-session/src/navigation.rs`, `core/aap-session/src/projection.rs`, `NativeBridge.submitGuidance` |
 | Preview, alternatives | `PreviewActivity.kt`, `RoutePreview.kt`, `LiveAlternatives.kt` |
@@ -371,7 +371,8 @@ replaces any route on show and routes; coverage is checked on the routing thread
 | Home's box: a point, a `geo:`, an OsmAnd link, or two points | `ConnectionActivity` | `typed` |
 | Address search suggestion | Home's box, see [OsmAnd maps](#osmand-maps-search-and-places) | `search` |
 | Long press on the projected map | `MapControl`, 800 ms within the pan slop, read at lift | `map` |
-| A row of the favorites tile | dashboard | `favorite` |
+| A row of the favorites tile, or of Home's Favorites card | dashboard, `ConnectionActivity` | `favorite` |
+| A row of Home's Recent destinations card | `RecentsCard` | `recent` |
 | Go on a POI marker's card | dashboard | `map-poi` |
 | Debug lab intent | `lab_route` | `lab` |
 
@@ -409,7 +410,7 @@ joined or re-routed like any other. The report says only `routing_restored=route
 share on the Pixel has not been recorded; the long press only in host tests (the lab
 receiver cannot hold a touch).
 
-## Favorites and the recent slot
+## Favorites and recent destinations
 
 `Favorite` (pure) and `Favorites` (preferences file `favorites`) hold up to 50 saved
 places, names up to 60 characters. They are edited on the phone: add (prefilled with the
@@ -417,19 +418,38 @@ current destination), remove, drag to reorder, "Move to top". Changes reach a ru
 dashboard live through a `Favorites` listener in `ProjectionService`. A row press on the
 dashboard's favorites tile routes there with source `favorite`.
 
-**Arrival fills one recent slot, never the saved list.** `Navigation.arrived` (called from
-`Guide`) calls `Favorites.setRecent`: one slot (prefs key `recent`) that each arrival
-replaces. `Favorite.tile(saved, recent)` puts it at the top of the dashboard tile with a
-history icon, unless it is within 50 m of a saved place, which is then listed once,
-unmarked. An earlier version added every arrival to the saved list; the owner did not want
-every destination ever as a favorite. Don't bring that back. Arrival also stops
-`NavigationStore` saving the trip, so unplugging during the "You have arrived" hold does
-not restore it next drive.
+**Setting a destination records a recent; arriving does not.** `Navigation.set`, where every
+source ends, passes the destination to `Favorites.recordRecent`, whether or not a route is
+found or the place is reached. Re-routes, retries, a chosen alternative, a trip restored at
+process start and a refused share do not go through it, so they record nothing. The rules
+are in `Recents` (pure):
+
+- Newest first, at most five (`Recents.MAX`). A sixth drops the oldest.
+- A destination within 50 m (`Favorite.SAME_PLACE_M`) of an entry replaces it and goes on top.
+- A saved place is never a recent. Setting one as the destination changes nothing, and
+  saving a place by any route removes the recents within 50 m of it (`Favorites.store`).
+  Removing the favorite later does not bring them back.
+- The name is the destination's label, else its coordinates, held to `Favorite.of`'s rules.
+  A destination with no usable name is routed to and not listed.
+
+They are kept in the `favorites` preferences file under the key `recent`, one place per line,
+newest first. Builds before 0.13.11 kept one place there, the last arrived at; it reads as
+the first entry.
+
+Home's Recent destinations card lists all five ([phone-app.md](phone-app.md#recent-destinations)).
+The dashboard's favorites tile gets only the newest: `Favorite.tile(saved, recent)` puts it on
+top with a history icon. A tap on that row reports source `favorite`, as every row of the tile
+does. The event log gets counts only ("recent destination recorded (3 kept)").
+
+**Destinations never join the saved list by themselves.** An earlier version added every
+arrival to it; the owner did not want every destination ever as a favorite. Don't bring that
+back. Arrival changes neither list. It does stop `NavigationStore` saving the trip, so
+unplugging during the "You have arrived" hold does not restore it next drive.
 
 Tile drawing, scrolling and row sizes are in [dashboard.md](dashboard.md).
 
-**Verified:** host tests and lab renders. A row tap has not been seen to route on the
-truck.
+**Verified:** host tests, and lab renders of the tile. A row tap has not been seen to route
+on the truck. The recents list and its card have not been run in the emulator or on a phone.
 
 ## Guidance
 
