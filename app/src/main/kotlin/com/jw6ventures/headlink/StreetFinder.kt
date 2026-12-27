@@ -39,11 +39,10 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
     fun nearby(source: ObfSource, readings: List<AddressQuery>) {
         val index = names.cities(source)
         for (asked in asked(readings)) {
-            val groups = townsFor(index, asked).flatMap { town ->
-                run.check()
+            val groups = inTowns(townsFor(index, asked), MAX_NAMED_TOWNS) { town ->
                 val streets = found(names.streets(source, town.city), asked, TownStreets::matching).keys
                 direct(source, town.city, if (asked.anyTown) unnamedRank(town.city) else town.rank, asked, streets)
-            }
+            }.flatMap { it.second }
             suggest(groups, asked, if (asked.q.houseNumber == null) MAX_STREETS_SHOWN else MAX_STREETS_NUMBERED)
         }
     }
@@ -60,11 +59,10 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
         if (onlyTown != null) return
         val hits = townHits(files, ::maxOf, TownStreets::matching).filter { it.town !in searched }
         val numbered = hits.any { it.asked.q.houseNumber != null }
-        hits.sortedWith(compareByDescending<TownHit> { it.best }.thenBy { it.metres })
-            .take(if (numbered) MAX_FAR_TOWNS_NUMBERED else MAX_FAR_TOWNS)
-            .forEach { hit ->
-                run.reading(hit.source) { suggest(direct(hit.source, hit.town, unnamedRank(hit.town), hit.asked, hit.streets), hit.asked, MAX_STREETS_NUMBERED) }
-            }
+        val best = hits.sortedWith(compareByDescending<TownHit> { it.best }.thenBy { it.metres })
+        run.firstGiving(best, if (numbered) MAX_FAR_TOWNS_NUMBERED else MAX_FAR_TOWNS) { hit ->
+            suggest(hit, MAX_STREETS_NUMBERED) { direct(hit.source, hit.town, unnamedRank(hit.town), hit.asked, hit.streets) }
+        }
     }
 
     /** Streets spelled like the one typed: in the town typed, if there is one of that name, else in any. */
@@ -73,21 +71,44 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
             val index = names.cities(source)
             for (asked in asked(readings)) {
                 if (asked.anyTown && onlyTown == null) continue
-                for (town in townsFor(index, asked).ifEmpty { similarTowns(index, asked) }) {
+                val towns = townsFor(index, asked)
+                val found = inTowns(towns.ifEmpty { similarTowns(index, asked) }, if (towns.isEmpty()) MAX_SIMILAR else MAX_NAMED_TOWNS) { town ->
                     val streets = names.streets(source, town.city)
                     val near = found(streets, asked, TownStreets::matching).keys + found(streets, asked, TownStreets::similar).keys
-                    suggest(alike(source, town, asked, near), asked, MAX_SIMILAR, town)
+                    alike(source, town, asked, near)
                 }
+                for ((town, groups) in found) suggest(groups, asked, MAX_SIMILAR, town)
             }
         }
         if (onlyTown != null) return
-        townHits(files, ::minOf, TownStreets::similar)
-            .sortedWith(compareBy<TownHit> { it.best }.thenBy { it.metres }).take(MAX_SIMILAR_TOWNS)
-            .forEach { hit ->
-                val town = TownMatch(hit.town, NameLevel.FULL)
-                run.reading(hit.source) { suggest(alike(hit.source, town, hit.asked, hit.streets), hit.asked, MAX_SIMILAR, town) }
-            }
+        val hits = townHits(files, ::minOf, TownStreets::similar).sortedWith(compareBy<TownHit> { it.best }.thenBy { it.metres })
+        run.firstGiving(hits, MAX_SIMILAR_TOWNS) { hit ->
+            suggest(hit, MAX_SIMILAR) { alike(hit.source, TownMatch(hit.town, NameLevel.FULL), hit.asked, hit.streets) }
+        }
     }
+
+    /** Suggests the [groups] of a town found by its streets; whether any is in reach. */
+    private fun suggest(hit: TownHit, max: Int, groups: () -> List<StreetGroup>): Boolean {
+        var given = false
+        run.reading(hit.source) { given = suggest(groups(), hit.asked, max) }
+        return given
+    }
+
+    /**
+     * What [find] finds in each of the first [max] of [towns]. One whose middle is out of
+     * reach is looked in too, as its streets may run into it, but counts only if one does.
+     */
+    private fun inTowns(towns: List<TownMatch>, max: Int, find: (TownMatch) -> List<StreetGroup>): List<Pair<TownMatch, List<StreetGroup>>> {
+        val found = ArrayList<Pair<TownMatch, List<StreetGroup>>>()
+        run.firstGiving(towns.filter(this.towns::mayReach), max) { town ->
+            val groups = find(town)
+            found += town to groups
+            run.reach.metres(town.city.latitude, town.city.longitude) != null || groups.any(::inReach)
+        }
+        return found
+    }
+
+    private fun inReach(group: StreetGroup): Boolean = group.segments.any { run.reach.metres(it.latitude, it.longitude) != null }
 
     private fun asked(readings: List<AddressQuery>): List<Asked> =
         readings.filter { it.street.isNotEmpty() }.map { Asked(it) }.filterNot { it.street.isBlank }
@@ -108,7 +129,7 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
     private fun nearest(index: CityIndex): List<ObfCity> = nearestTowns(index, run.reach::townMetres)
 
     private fun similarTowns(index: CityIndex, asked: Asked): List<TownMatch> =
-        asked.q.city?.let { towns.similar(index, it, MAX_SIMILAR) }.orEmpty()
+        asked.q.city?.let { towns.similar(index, it) }.orEmpty()
 
     /**
      * Every town in reach where [look] finds a street, for the readings that name no town, with
@@ -165,15 +186,17 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
         return byName.values.toList()
     }
 
-    private fun suggest(groups: List<StreetGroup>, asked: Asked, max: Int, town: TownMatch? = null) {
+    /** Suggests the best [max] of [groups]; whether any gave a result in reach. */
+    private fun suggest(groups: List<StreetGroup>, asked: Asked, max: Int, town: TownMatch? = null): Boolean {
         val best = groups.sortedWith(
             compareBy<StreetGroup> { it.unlikeness }.thenByDescending { it.level }.thenByDescending { it.town }
                 .thenBy { group -> group.segments.minOf { run.reach.rough(it.latitude, it.longitude) } },
-        ).take(max)
-        for (group in best) {
-            run.check()
-            StreetAnswer(group, asked.q, town).add()
-        }
+        )
+        val (within, outside) = best.partition(::inReach)
+        val given = run.firstGiving(within, max) { StreetAnswer(it, asked.q, town).add() }
+        if (asked.q.houseNumber == null) return given > 0
+        // A long street's own point may be out of reach and the house on it not. Few are tried: each is read from the file.
+        return run.firstGiving(outside.take(max), max - given) { StreetAnswer(it, asked.q, town).add() } + given > 0
     }
 
     /** What to suggest for one street found: itself, or the number asked for on it. */
@@ -188,54 +211,47 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
             else -> CallOut.street(q.streetTyped)
         }
 
-        fun add() {
-            val number = q.houseNumber
-            if (number == null) {
-                street(MatchQuality.DIRECT, "")
-                return
-            }
+        /** Whether any of it is in reach. */
+        fun add(): Boolean {
+            val number = q.houseNumber ?: return street(MatchQuality.DIRECT, "")
             val numbers = run.numbersOn(group.source, group.segments)
-            if (numbers.isEmpty) {
-                street(MatchQuality.STREET_ONLY, CallOut.NO_NUMBERS)
-                return
-            }
+            if (numbers.isEmpty) return street(MatchQuality.STREET_ONLY, CallOut.NO_NUMBERS)
             val exact = numbers.exact(number)
-            for (b in exact) {
+            if (exact.isNotEmpty()) return exact.count { b ->
                 suggest("${number.text} $place", b.postcode ?: "", Point(b.latitude, b.longitude), SuggestionKind.EXACT, MatchQuality.DIRECT, "")
-            }
-            if (exact.isNotEmpty()) return
+            } > 0
             val estimates = numbers.estimates(number)
-            for ((lat, lon) in estimates) {
+            if (estimates.isNotEmpty()) return estimates.count { (lat, lon) ->
                 suggest("${number.text} $place", "", Point(lat, lon), SuggestionKind.INTERPOLATED, MatchQuality.ESTIMATED, CallOut.ESTIMATED)
-            }
-            if (estimates.isEmpty()) nearest(number, numbers)
+            } > 0
+            return nearest(number, numbers)
         }
 
-        private fun nearest(asked: HouseNumber, numbers: HouseNumbers) {
+        private fun nearest(asked: HouseNumber, numbers: HouseNumbers): Boolean {
             val (below, above) = numbers.around(asked)
             val gaps = listOfNotNull(below, above).associateWith { abs(it.number.value - asked.value) }
-            val closest = gaps.entries.minByOrNull { it.value }?.key ?: return
-            for ((known, gap) in gaps) {
+            val closest = gaps.entries.minByOrNull { it.value }?.key ?: return false
+            return gaps.entries.count { (known, gap) ->
                 val word = if (known === closest) "" else if (known === below) " below" else " above"
                 suggest(
                     "${known.number.text} $place", "", Point(known.lat, known.lon), SuggestionKind.CLOSEST,
                     MatchQuality.NEAREST_NUMBER, CallOut.number(asked, known, word), gap,
                 )
-            }
+            } > 0
         }
 
-        private fun street(match: MatchQuality, reason: String) {
+        private fun street(match: MatchQuality, reason: String): Boolean {
             val at = group.segments.minBy { run.reach.rough(it.latitude, it.longitude) }
-            suggest(place, StreetName.area(at), Point(at.latitude, at.longitude), SuggestionKind.STREET, match, reason)
+            return suggest(place, StreetName.area(at), Point(at.latitude, at.longitude), SuggestionKind.STREET, match, reason)
         }
 
         private fun suggest(
             label: String, detail: String, at: Point, kind: SuggestionKind, match: MatchQuality, reason: String, gap: Int = 0,
-        ) {
+        ): Boolean {
             val quality = if (isSimilar) MatchQuality.SIMILAR_NAME else match
             val name = if (!isSimilar) group.name else listOf(q.streetTyped, q.cityTyped).filter { it.isNotEmpty() }.joinToString(", ")
             val asked = if (quality == MatchQuality.DIRECT) "" else listOfNotNull(q.houseNumber?.text, name).joinToString(" ")
-            run.add(
+            return run.add(
                 Suggestion(label, detail, at.lat, at.lon, kind, group.source.name, quality, asked,
                     listOf(nameReason, reason).filter { it.isNotEmpty() }.joinToString(" ")),
                 Rank(group.level, group.unlikeness, group.town, gap),
@@ -246,6 +262,9 @@ internal class StreetFinder(private val names: MapNames, private val run: Search
     companion object {
         /** Towns nearest the search point, read before the rest. */
         private const val MAX_NEAREST = 6
+
+        /** Towns a typed city part is looked for in ("Au" is Austin, Aubrey, Aurora...). */
+        private const val MAX_NAMED_TOWNS = 6
         private const val MAX_STREETS_SHOWN = 12
 
         /** Streets whose house numbers are read for one reading. */

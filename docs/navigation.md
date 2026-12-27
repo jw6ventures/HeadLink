@@ -1550,6 +1550,9 @@ assistant, held by `SearchEngine`). Pure JVM; entirely over the open `.obf` file
   nearest first. A town named limits streets to it. Places are looked for in widening rings
   round the search point until there are enough, then without limit. "gas", "food" and
   "shop", and words like them, also list places of that kind.
+- **Limits count what is in reach.** Only so many towns, streets and ZIP codes are shown or
+  looked in, and one that turns out to lie outside the area or distance asked for doesn't
+  count (`SearchRun.firstGiving`), so it can't crowd out one inside.
 - **Direct and not.** Every result carries a `MatchQuality`: direct, an estimated
   position between known numbers, the nearest number, a street the map has no numbers for,
   or a similar name. Anything but direct comes with one sentence saying why, shown on the

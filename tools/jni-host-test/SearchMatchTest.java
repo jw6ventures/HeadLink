@@ -56,6 +56,7 @@ public final class SearchMatchTest {
         aBusStopIsNotThePlace();
         theFiltersNarrow();
         aTownHoldsEveryKindOfResult();
+        whatIsOutOfReachTakesNoPlace();
         aDistanceNeedsAPosition();
         openNowLeavesOutUnknownHours();
         alongTheRoute();
@@ -230,6 +231,9 @@ public final class SearchMatchTest {
             check(r.size() == 2 && r.stream().allMatch(x -> x.getLongitude() > -97.1 && x.getMatch() == MatchQuality.SIMILAR_NAME
                 && x.getReason().equals("In Rockdale, the closest town name to 'Rokdale'.")), "'" + typed + "' is in the town like it: " + show(r));
         }
+        r = ask(s, "Walmrt Rokdale");
+        check(r.size() == 2 && r.stream().allMatch(x -> x.getLongitude() > -97.1 && x.getMatch() == MatchQuality.SIMILAR_NAME
+            && x.getReason().equals("Closest place name to 'walmrt, Rokdale'.")), "both misspelled, still in that town: " + show(r));
         check(ask(s, "Walmart").get(0).getLatitude() == 30.28, "with no town, the nearest");
         r = ask(s, "gas station in Rockdale");
         check(r.size() == 1 && r.get(0).getLabel().equals("Rockdale Fuel"), "and a kind: " + show(r));
@@ -312,6 +316,49 @@ public final class SearchMatchTest {
         check(a.of(s).isEmpty(), "nothing of another town: " + show(a.of(s)));
         a.text = "Main St";
         check(labels(a.of(s)).equals(List.of("Main Street, Rockdale")), "streets as before: " + show(a.of(s)));
+    }
+
+    /** A limit on how many are shown or looked in counts those within reach alone. */
+    private static void whatIsOutOfReachTakesNoPlace() {
+        FakeMap f = FakeMap.texas();
+        ObfCity milano = f.city("Milano", CityType.VILLAGE, 30.70, -96.98);
+        f.street(milano, "Main Street", 30.70, -96.98, FakeMap.house("5", 30.70, -96.98));
+        // Larger and as like the name typed, but 21 km from Rockdale: near enough for their streets to run into reach.
+        for (char c = 'a'; c <= 'j'; c++) {
+            ObfCity city = f.city("Milan" + c, CityType.CITY, 30.8455, -97.0014);
+            f.street(city, "Main Street", 30.8455, -97.0014, FakeMap.house("5", 30.8455, -97.0014));
+        }
+        // ZIP codes with their own point in Rockdale and all their streets in Austin, and one the other way about.
+        for (int i = 0; i < 10; i++) f.street(f.city("7650" + i, CityType.POSTCODE, 30.6555, -97.0014), "Main Street", 30.28, LON);
+        f.street(f.city("76567", CityType.POSTCODE, 30.8455, -97.0014), "Main Street", 30.6560, -97.0030);
+        // A larger town of Milano's name, across the state.
+        f.city("Milano", CityType.CITY, 31.4, -98.9);
+        AddressSearch s = engine(f);
+        Ask a = new Ask("mil");
+        a.area = new SearchArea.Town("Rockdale", 30.6555, -97.0014);
+        check(labels(a.of(s)).equals(List.of("Milano")), "a town by the start of its name: " + show(a.of(s)));
+        a.text = "Milanp";
+        check(labels(a.of(s)).equals(List.of("Milano")) && !a.of(s).get(0).isDirect(), "misspelled: " + show(a.of(s)));
+        a.text = "765";
+        check(labels(a.of(s)).equals(List.of("76567")), "a ZIP code, by where its streets are: " + show(a.of(s)));
+        a.area = new SearchArea.Town("Milano", 30.70, -96.98);
+        a.text = "Main St, Mil";
+        check(labels(a.of(s)).equals(List.of("Main Street, Milano")), "a street of the town searched: " + show(a.of(s)));
+
+        a.area = new SearchArea.Around(30.6555, -97.0014);
+        a.metres = 10_000.0;
+        a.text = "mil";
+        check(labels(a.of(s)).equals(List.of("Milano")), "a town within a distance: " + show(a.of(s)));
+        for (String typed : new String[] {"Main St, Mil", "Main St, Milanp"}) {
+            a.text = typed;
+            check(labels(a.of(s)).equals(List.of("Main Street, Milano")), "'" + typed + "', a street in one: " + show(a.of(s)));
+        }
+        a.text = "5 Main St, Mil";
+        check(labels(a.of(s)).equals(List.of("5 Main Street, Milano")), "and a number on it: " + show(a.of(s)));
+        a.text = "Walmart Milanp";
+        check(a.of(s).size() == 2 && a.of(s).stream().allMatch(x -> x.getReason().startsWith("In Milano, ")), "a place in one: " + show(a.of(s)));
+        a.text = "Walmart Milano";
+        check(a.of(s).size() == 2 && a.of(s).get(0).isDirect(), "of two towns of one name, the one in reach: " + show(a.of(s)));
     }
 
     private static void aDistanceNeedsAPosition() {

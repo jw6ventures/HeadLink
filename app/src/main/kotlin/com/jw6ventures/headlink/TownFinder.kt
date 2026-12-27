@@ -13,26 +13,30 @@ internal class TownMatch(
 
 /** Towns and ZIP codes by name, for one search. */
 internal class TownFinder(private val names: MapNames, private val run: SearchRun) {
-    /** The towns named by [q]'s city and ZIP, best first. */
+    /** Every town named by [q]'s city and ZIP, best first, in reach or not. */
     fun named(index: CityIndex, q: AddressQuery): List<TownMatch> = buildList {
-        q.city?.let { addAll(matching(index, it, MAX_SEARCHED, ::metres)) }
+        q.city?.let { addAll(matching(index, it, Int.MAX_VALUE, ::metres)) }
         q.zip?.let { zip -> index.postcodes[zip].orEmpty().forEach { add(TownMatch(it, NameLevel.FULL)) } }
     }
 
     /** Suggests the towns or ZIP codes [q] is only the name of ("Austin", "Au", "78701", "787"). */
     fun suggest(source: ObfSource, q: AddressQuery) {
         val typed = q.city ?: q.zip ?: return
-        val towns = matching(names.cities(source), typed, Int.MAX_VALUE, ::metres).filter { run.reach.townMetres(it.city) != null }
-        for (town in towns.take(MAX_SHOWN)) add(source, town, "")
+        val towns = matching(names.cities(source), typed, Int.MAX_VALUE, ::metres).filter(::mayReach)
+        run.firstGiving(towns, MAX_SHOWN) { add(source, it, "") }
     }
 
     /** Suggests the towns whose names are like [q]'s. */
     fun suggestSimilar(source: ObfSource, q: AddressQuery) {
         val typed = q.city ?: return
-        for (town in similar(names.cities(source), typed, MAX_SIMILAR)) add(source, town, q.cityTyped)
+        run.firstGiving(similar(names.cities(source), typed).filter(::mayReach), MAX_SIMILAR) { add(source, it, q.cityTyped) }
     }
 
-    private fun add(source: ObfSource, town: TownMatch, typed: String) {
+    /** Whether any of [town] can be within the request's reach. Its middle may yet lie outside. */
+    fun mayReach(town: TownMatch): Boolean = run.reach.townMetres(town.city) != null
+
+    /** Suggests [town]; false when its middle is out of reach. */
+    private fun add(source: ObfSource, town: TownMatch, typed: String): Boolean {
         val city = town.city
         val postcode = city.type == CityType.POSTCODE
         val detail = when (city.type) {
@@ -44,7 +48,7 @@ internal class TownFinder(private val names: MapNames, private val run: SearchRu
         // 8 km north); the middle of its streets is where it is.
         val at = if (postcode) postcodeMiddle(source, city) else Point(city.latitude, city.longitude)
         val similar = town.unlikeness > 0
-        run.add(
+        return run.add(
             Suggestion(
                 city.name, detail, at.lat, at.lon, if (postcode) SuggestionKind.POSTCODE else SuggestionKind.CITY, source.name,
                 if (similar) MatchQuality.SIMILAR_NAME else MatchQuality.DIRECT, typed, if (similar) CallOut.town(typed) else "",
@@ -67,20 +71,18 @@ internal class TownFinder(private val names: MapNames, private val run: SearchRu
 
     private fun metres(city: ObfCity): Double = run.reach.townMetres(city) ?: Double.MAX_VALUE
 
-    /** Towns spelled like [typed], the most alike first; a ZIP code is never like another. */
-    fun similar(index: CityIndex, typed: String, max: Int): List<TownMatch> {
+    /** Every town spelled like [typed], the most alike first, in reach or not; a ZIP code is never like another. */
+    fun similar(index: CityIndex, typed: String): List<TownMatch> {
         val allowed = Spelling.allowance(typed.count { it != ' ' })
         if (allowed == 0 || typed.any(Char::isDigit)) return emptyList()
         val matcher = Spelling.Matcher(typed)
         return index.places.mapNotNull { town ->
             val edits = listOfNotNull(town.norm, town.normEn).minOf { matcher.distance(it, 0, it.length, allowed) }
             if (edits in 1..allowed) TownMatch(town.city, NameLevel.FULL, edits) else null
-        }.sortedWith(compareBy<TownMatch> { it.unlikeness }.thenBy { it.city.type.ordinal }.thenBy { metres(it.city) }).take(max)
+        }.sortedWith(compareBy<TownMatch> { it.unlikeness }.thenBy { it.city.type.ordinal }.thenBy { metres(it.city) })
     }
 
     companion object {
-        /** Towns a typed city part is looked for in ("Au" is Austin, Aubrey, Aurora...). */
-        private const val MAX_SEARCHED = 6
         private const val MAX_SHOWN = 8
         private const val MAX_SIMILAR = 4
 

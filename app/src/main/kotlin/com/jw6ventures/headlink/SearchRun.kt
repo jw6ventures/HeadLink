@@ -92,10 +92,10 @@ internal class SearchRun(
 
     val isEmpty: Boolean get() = found.isEmpty()
 
-    /** Adds [s] unless it lies outside the request's reach. */
-    fun add(s: Suggestion, rank: Rank) {
-        if (!reach.inTown(s.kind, s.latitude, s.longitude)) return
-        val metres = reach.metres(s.latitude, s.longitude) ?: return
+    /** Adds [s] unless it lies outside the request's reach; whether it was within. */
+    fun add(s: Suggestion, rank: Rank): Boolean {
+        if (!reach.inTown(s.kind, s.latitude, s.longitude)) return false
+        val metres = reach.metres(s.latitude, s.longitude) ?: return false
         val candidate = Candidate(if (reach.measures) s.measured(metres) else s, rank)
         if (rank.unlikeness == 0) {
             when (s.kind) {
@@ -108,6 +108,22 @@ internal class SearchRun(
         val key = "${s.kind}|${s.label.lowercase()}|${Math.round(s.latitude * 1000)}|${Math.round(s.longitude * 1000)}"
         val old = found[key]
         if (old == null || ORDER.compare(candidate, old) < 0) found[key] = candidate
+        return true
+    }
+
+    /**
+     * Has [give] suggest each of [candidates], best first, until [max] of them gave a result
+     * within reach: one that turns out to lie outside must not take the place of one that doesn't.
+     * Returns how many gave one.
+     */
+    fun <T> firstGiving(candidates: List<T>, max: Int, give: (T) -> Boolean): Int {
+        var given = 0
+        for (candidate in candidates) {
+            if (given == max) break
+            check()
+            if (give(candidate)) given++
+        }
+        return given
     }
 
     /** The best results so far, best first. */
