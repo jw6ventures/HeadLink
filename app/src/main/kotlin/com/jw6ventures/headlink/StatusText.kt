@@ -24,7 +24,22 @@ enum class StatusAction(val label: String) {
 /** How the card is coloured: the sentence says what, the colour says whether to worry. */
 enum class StatusTone { QUIET, BUSY, GOOD, PROBLEM }
 
-class Status(val sentence: String, val action: StatusAction, val tone: StatusTone)
+/**
+ * [largeButton] is what Home's large button does while idle; it is Stop otherwise. It
+ * follows [action] unless the card offers something else beside a sentence that still
+ * names the large button.
+ */
+class Status(
+    val sentence: String,
+    val action: StatusAction,
+    val tone: StatusTone,
+    val largeButton: StatusAction = when (action) {
+        // No head unit trusted yet, or this one isn't: a plain Connect or a plug-in would
+        // only fail the pin check.
+        StatusAction.TRY_AGAIN, StatusAction.TRUST_AND_CONNECT -> action
+        else -> StatusAction.CONNECT
+    },
+)
 
 /**
  * The phone's status in plain words (docs/phone-app.md, "Status card and the large button"): one sentence and at most one action
@@ -121,7 +136,12 @@ object StatusText {
                 idle(finalCategory, authStatus, autoStart, unplugged, identityPreparing, trusted, refused)
             }
             if (attemptIdentityExpired && identityRefused(finalCategory, authStatus)) {
-                Status("${status.sentence}. $EXPIRY_MAY_BE_WHY", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
+                Status(
+                    "${status.sentence}. $EXPIRY_MAY_BE_WHY",
+                    StatusAction.IMPORT_IDENTITY,
+                    StatusTone.PROBLEM,
+                    status.largeButton,
+                )
             } else {
                 status
             }

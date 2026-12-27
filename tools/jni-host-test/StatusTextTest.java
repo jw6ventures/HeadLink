@@ -75,6 +75,18 @@ public final class StatusTextTest {
                     ending[0] + " with an expired identity");
             check(!plain.getSentence().contains("expired"), ending[0] + " is unchanged with one that had not");
         }
+        for (boolean expired : new boolean[] {false, true}) {
+            Status unknownCar = TEXT.of(Stage.IDLE, "TLS_ALERT_PEER", null, true, null, false, false, false, true, true,
+                    null, expired);
+            is(unknownCar, "This car is new to HeadLink. Tap Trust and connect to use it" + (expired ? why : ""),
+                    expired ? StatusAction.IMPORT_IDENTITY : StatusAction.TRUST_AND_CONNECT, "a refused car's TLS alert");
+            check(unknownCar.getLargeButton() == StatusAction.TRUST_AND_CONNECT,
+                    "the large button is the one the sentence names, expired " + expired);
+        }
+        check(refusal("TLS_ALERT_PEER", null, true).getLargeButton() == StatusAction.CONNECT,
+                "with a trusted car it stays Connect");
+        check(idle("USB_PERMISSION_DENIED", true).getLargeButton() == StatusAction.TRY_AGAIN
+                && idle("-", true).getLargeButton() == StatusAction.CONNECT, "and otherwise follows the action");
         for (String[] ending : new String[][] {{"AUTH_FAILED", "-1"}, {"AUTH_FAILED", null}, {"TLS_CERT_POLICY", null},
                 {"CANCELLED", null}, {"IO_ERROR", null}, {"NATIVE_START_FAILED", null}}) {
             Status plain = refusal(ending[0], ending[1], false);

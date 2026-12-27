@@ -1828,14 +1828,7 @@ class ConnectionActivity : Activity() {
         }
         statusActionButton.visibility = if (cardAction == StatusAction.NONE) View.GONE else View.VISIBLE
         statusActionButton.text = cardAction.label
-        primaryAction = when {
-            stage != Stage.IDLE -> StatusAction.STOP
-            status.action == StatusAction.TRY_AGAIN -> StatusAction.TRY_AGAIN
-            // No head unit trusted yet, or this one isn't: the first-use path is the large
-            // button, since a plain Connect or a plug-in would only fail the pin check.
-            status.action == StatusAction.TRUST_AND_CONNECT -> StatusAction.TRUST_AND_CONNECT
-            else -> StatusAction.CONNECT
-        }
+        primaryAction = if (stage == Stage.IDLE) status.largeButton else StatusAction.STOP
         primaryButton.text = when (primaryAction) {
             StatusAction.STOP -> getString(R.string.stop)
             StatusAction.CONNECT -> getString(R.string.connect)

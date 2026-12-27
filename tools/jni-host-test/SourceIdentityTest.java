@@ -5,6 +5,7 @@
 import java.time.Instant;
 import java.time.ZoneOffset;
 import com.jw6ventures.headlink.AutoStart;
+import com.jw6ventures.headlink.IdentityImport;
 import com.jw6ventures.headlink.SourceIdentity;
 import com.jw6ventures.headlink.Stage;
 import com.jw6ventures.headlink.WirelessAutoStart;
@@ -64,6 +65,11 @@ public final class SourceIdentityTest {
         SourceIdentity untested = new SourceIdentity(LOADED.replace("=pass", "=fail"), true);
         check(untested.state(BEFORE) == AutoStart.Identity.FAILED && untested.state(AFTER) == AutoStart.Identity.FAILED,
                 "a failed self-test is a failure, expired or not");
+        String why = IdentityImport.INSTANCE.refusal(untested, AFTER);
+        check(why.equals("identity validation failed: tls_self_test=fail version=TLSv1.2"),
+                "an import refused for that says so, not that it expired: " + why);
+        check(IdentityImport.INSTANCE.refusal(new SourceIdentity(REFUSED, false), AFTER)
+                .contains("turn on Allow an expired identity"), "one refused as expired points to the setting");
     }
 
     private static void reportLines() {

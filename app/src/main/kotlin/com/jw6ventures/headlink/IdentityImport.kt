@@ -59,8 +59,9 @@ object IdentityImport {
         }
     }
 
-    private fun refusal(identity: SourceIdentity, nowMillis: Long): String = when {
-        identity.expired(nowMillis) ->
+    /** Why a candidate that is not ready was refused, for the operator. */
+    fun refusal(identity: SourceIdentity, nowMillis: Long): String = when {
+        identity.state(nowMillis) == AutoStart.Identity.EXPIRED ->
             "The identity expired on ${identity.expiryDate()}. To import it anyway, turn on ${StatusText.ALLOW_EXPIRED}"
         // Native names the staged file, which means nothing to whoever picked the original.
         else -> "identity validation failed: " +

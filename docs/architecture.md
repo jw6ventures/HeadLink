@@ -122,9 +122,9 @@ against a host build of the library. Spec §5.3 is the contract.
 - **Identity.** `nativeEnsureIdentity` loads or creates the app-private source identity
   and runs the TLS self-test. It is slow (RSA key generation), so `IdentityWork` runs it
   on its own thread at process start, never while a head unit waits.
-  `IdentityImport` validates a supplied identity the same way before swapping it in. Its
-  third argument says whether an expired identity may load, as `allow_expired_identity` does
-  in a session's config. `SourceIdentity` holds the last result and judges expiry against the
+  `IdentityImport` validates a supplied identity the same way before swapping it in.
+  `nativeEnsureIdentity`'s third argument says whether an expired identity may load, as
+  `allow_expired_identity` does in a session's config. `SourceIdentity` holds the last result and judges expiry against the
   clock for every start.
 
 Release builds are not minified, so `app/proguard-rules.pro` is inert today. It keeps

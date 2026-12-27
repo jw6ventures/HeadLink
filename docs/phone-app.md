@@ -84,8 +84,8 @@ sentence (`StatusText.notification`) and has a **Stop** action.
   (`Attempt.identityExpired`), not from the clock when the card is drawn.
 - An unknown category is shown by its raw name, never hidden. Diagnostics still shows the
   raw `Stage:` and `Last result:` lines.
-- The large button is **Connect** (or **Try again** after a USB refusal) while idle, and
-  **Stop** otherwise. It is enabled under the same conditions as Diagnostics' own Connect
+- The large button is **Connect** (or **Try again** after a USB refusal, or **Trust and
+  connect** whenever the sentence says to tap it) while idle, and **Stop** otherwise. It is enabled under the same conditions as Diagnostics' own Connect
   and Stop. The card's own button carries only what the large one can't: Open
   Diagnostics, Trust and connect, Use it anyway.
 - **Open Diagnostics** shows the Diagnostics tab for this visit without saving the switch,
