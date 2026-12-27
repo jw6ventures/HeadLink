@@ -31,6 +31,8 @@ public final class WirelessAutoStartTest {
                 "identity still loading starts");
         is(decide(Stage.IDLE, false, false, true, 1, true, AutoStart.Identity.FAILED), WirelessAutoStart.IDENTITY_FAILED,
                 "identity failed");
+        is(decide(Stage.IDLE, false, false, true, 1, true, AutoStart.Identity.EXPIRED), WirelessAutoStart.IDENTITY_EXPIRED,
+                "identity expired and not allowed");
         for (Stage stage : Stage.values()) {
             if (stage == Stage.IDLE) continue;
             is(decide(stage, false, false, true, 1, true, ready), WirelessAutoStart.BUSY, "busy while " + stage);
@@ -62,6 +64,7 @@ public final class WirelessAutoStartTest {
                                     else if (pins == 0) want = WirelessAutoStart.NO_PINS;
                                     else if (!projection) want = WirelessAutoStart.NOT_PROJECTION;
                                     else if (identity == AutoStart.Identity.FAILED) want = WirelessAutoStart.IDENTITY_FAILED;
+                                    else if (identity == AutoStart.Identity.EXPIRED) want = WirelessAutoStart.IDENTITY_EXPIRED;
                                     else want = WirelessAutoStart.START;
                                     if (got != want) throw new AssertionError(
                                             "order: " + stage + " " + linking + " " + wired + " " + bluetooth + " " + pins

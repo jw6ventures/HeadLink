@@ -9,7 +9,7 @@ pub mod records;
 mod selftest;
 mod server;
 
-pub use identity::Identity;
+pub use identity::{ExpiryPolicy, Identity};
 
 /// The linked OpenSSL's version text, for reports (expected: the pinned 3.5 LTS build).
 pub fn library_version() -> &'static str {

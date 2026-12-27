@@ -44,6 +44,32 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// A supplied source identity as an importable PEM (certificate, then key), self-signed and
+/// valid between two Unix times. For tests of identities the source never generates, above
+/// all an expired one.
+pub fn source_identity_pem(not_before: i64, not_after: i64) -> Vec<u8> {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let mut name = X509NameBuilder::new().unwrap();
+    name.append_entry_by_nid(Nid::COMMONNAME, "hu-sim supplied source")
+        .unwrap();
+    let name = name.build();
+    let mut cert = X509::builder().unwrap();
+    cert.set_version(2).unwrap();
+    let serial = BigNum::from_u32(2).unwrap().to_asn1_integer().unwrap();
+    cert.set_serial_number(&serial).unwrap();
+    cert.set_subject_name(&name).unwrap();
+    cert.set_issuer_name(&name).unwrap();
+    cert.set_not_before(&Asn1Time::from_unix(not_before).unwrap())
+        .unwrap();
+    cert.set_not_after(&Asn1Time::from_unix(not_after).unwrap())
+        .unwrap();
+    cert.set_pubkey(&key).unwrap();
+    cert.sign(&key, MessageDigest::sha256()).unwrap();
+    let mut pem = cert.build().to_pem().unwrap();
+    pem.extend(key.private_key_to_pem_pkcs8().unwrap());
+    pem
+}
+
 /// Runs `hu` over a blocking stream whose reads time out (configured by the caller)
 /// until the source closes the stream or `limit` elapses, then returns it for
 /// inspection. Sends the version request first.

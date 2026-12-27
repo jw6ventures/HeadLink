@@ -115,38 +115,115 @@ object IdentityWork {
 
     fun trust(context: Context): TrustStore = TrustStore(directory(context))
 
-    /** Imports only while idle; an invalid candidate leaves the existing identity intact. */
+    /**
+     * An expired identity chosen to import, waiting for the operator to confirm it. The key
+     * is held only here, in memory, until [confirmImport] or [cancelImport] clears it.
+     */
+    class PendingImport(internal val pem: ByteArray, val expiryDate: String)
+
+    /** Main thread. */
+    var pendingImport: PendingImport? = null
+        private set
+
+    /** The operator may change the identity or how it is loaded: idle, with no identity work running. */
+    private val changeable: Boolean
+        get() = !SessionController.identityBusy && SessionController.stage == Stage.IDLE
+
+    /**
+     * Main thread. Imports only while idle; an invalid candidate leaves the existing
+     * identity intact, and an expired one that the setting allows becomes [pendingImport].
+     */
     fun importIdentity(context: Context, uri: android.net.Uri): Boolean {
-        if (SessionController.identityBusy || SessionController.stage != Stage.IDLE) return false
+        if (!changeable) return false
         val app = context.applicationContext
+        val ifExpired =
+            if (AppSettings.load(app).allowExpiredIdentity) IdentityImport.IfExpired.ASK else IdentityImport.IfExpired.REFUSE
+        install(app, ifExpired) {
+            app.contentResolver.openInputStream(uri)?.use(IdentityImport::read)
+                ?: throw java.io.IOException("cannot open identity")
+        }
+        return true
+    }
+
+    /** Main thread. Installs [pendingImport]; false, forgetting it, if that is not possible now. */
+    fun confirmImport(context: Context): Boolean {
+        val pem = pendingImport?.pem ?: return false
+        if (!changeable) {
+            cancelImport()
+            return false
+        }
+        pendingImport = null
+        val app = context.applicationContext
+        val ifExpired =
+            if (AppSettings.load(app).allowExpiredIdentity) IdentityImport.IfExpired.INSTALL else IdentityImport.IfExpired.REFUSE
+        install(app, ifExpired) { pem }
+        return true
+    }
+
+    /** Main thread. */
+    fun cancelImport() {
+        pendingImport?.pem?.fill(0)
+        pendingImport = null
+    }
+
+    private fun install(app: Context, ifExpired: IdentityImport.IfExpired, read: () -> ByteArray) {
         val dir = directory(app)
+        val allowExpired = AppSettings.load(app).allowExpiredIdentity
         SessionController.identityWorkStarted()
         worker.execute {
+            var pending: PendingImport? = null
             val failure = try {
-                app.contentResolver.openInputStream(uri)?.use { IdentityImport.install(dir, it) }
-                    ?: throw java.io.IOException("cannot open identity")
+                val pem = read()
+                try {
+                    val outcome = IdentityImport.install(dir, pem, ifExpired)
+                    if (outcome is IdentityImport.Outcome.Expired) {
+                        pending = PendingImport(pem, outcome.identity.expiryDate())
+                    }
+                } finally {
+                    if (pending == null) pem.fill(0)
+                }
                 null
             } catch (e: Exception) {
                 e.message?.replace('\n', ' ') ?: "identity import failed"
             }
-            val report = NativeBridge.ensureIdentity(dir.absolutePath, false)
+            val report = NativeBridge.ensureIdentity(dir.absolutePath, false, allowExpired)
             main.post {
-                SessionController.identityLoaded(report)
+                if (pending != null) {
+                    cancelImport()
+                    pendingImport = pending
+                }
+                SessionController.identityLoaded(report, allowExpired)
+                if (pending != null) {
+                    SessionController.note("the identity chosen to import has expired; waiting for confirmation")
+                    return@post
+                }
                 SessionController.note(if (failure == null) "supplied source identity installed" else "identity import failed: $failure")
                 android.widget.Toast.makeText(app, failure ?: "Source identity installed", android.widget.Toast.LENGTH_LONG).show()
             }
         }
-        return true
+    }
+
+    /**
+     * Main thread. Saves whether an expired identity may be used and reloads the identity
+     * under it, so what the app shows and gates on is what the setting gives. Returns false,
+     * changing nothing, unless idle with no identity work running.
+     */
+    fun setAllowExpired(context: Context, allow: Boolean): Boolean {
+        if (!changeable) return false
+        AppSettings.update(context) { it.copy(allowExpiredIdentity = allow) }
+        SessionController.note("allow an expired identity: ${if (allow) "on" else "off"}")
+        return ensure(context, replace = false)
     }
 
     /** Main thread. Returns false if work is already running or an attempt is active. */
     fun ensure(context: Context, replace: Boolean): Boolean {
         if (SessionController.identityBusy || (replace && SessionController.stage != Stage.IDLE)) return false
         val dir = directory(context).absolutePath
+        val allowExpired = AppSettings.load(context).allowExpiredIdentity
         SessionController.identityWorkStarted()
         worker.execute {
-            val report = NativeBridge.ensureIdentity(dir, replace)
-            main.post { SessionController.identityLoaded(report) }
+            val report = NativeBridge.ensureIdentity(dir, replace, allowExpired)
+            main.post { SessionController.identityLoaded(report, allowExpired) }
         }
         return true
     }

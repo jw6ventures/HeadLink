@@ -171,19 +171,22 @@ while a head unit waits. It either loads `files/identity/source-identity.pem` or
 one. The file holds the certificate, any chain, and the PKCS#8 key. It is owner-only,
 written atomically, excluded from backup, and never exported. If an identity file exists but
 cannot be read, that is an error: the app does not quietly replace an identity a head unit
-may already accept. A TLS self-test (`selftest.rs`) runs against every loaded identity.
+may already accept. Every caller states whether an expired identity is acceptable
+(`ExpiryPolicy`); there is no default and no process-wide switch. A TLS self-test (`selftest.rs`) runs against every loaded identity.
 
 **Generated.** RSA-2048, SHA-256, self-signed, non-CA, `CN=HeadLink source, O=HeadLink
 project`, valid 2024-01-01 to 2049-01-01. The fixed start date is so a head unit with a
 lagging clock never sees a not-yet-valid certificate. **Replace source identity** generates
 a new one and keeps the pins.
 
-**Imported.** **Import source identity** on the Diagnostics tab takes one PEM of up to
+**Imported.** **Import source identity** on the Settings tab takes one PEM of up to
 64 KiB: the leaf, optional intermediates in issuer order, and the matching unencrypted
-RSA-2048 key. `Identity::from_pem` checks that every certificate is currently valid, that
-the chain links and verifies, and that the key matches. `IdentityImport.install` then stages
-the file, runs the self-test, and only then renames it into place. A failed import leaves
-the active identity alone. The chain is sent during the handshake. How to obtain and load
+RSA-2048 key. `Identity::from_pem` checks that the chain links and verifies, that the key
+matches, that every certificate has started, and, last, that none has expired. Because expiry
+is judged last, an error of kind `expired` means nothing else is wrong with the file.
+`IdentityImport.install` stages the file, runs the self-test, and only then renames it into
+place. A failed import leaves the active identity alone and nothing staged. An expired file
+that has to be confirmed first waits in memory, never on disk. The chain is sent during the handshake. How to obtain and load
 the file is in [data.md](data.md#source-identity-pem).
 
 **Why SYNC 4.0 needs an imported one.** With the generated identity, TLS completes, and
@@ -196,10 +199,23 @@ proves the acceptance independently. Another self-signed certificate, a renamed 
 ignoring −3 cannot fix this. The app explains a −3 as "The head unit didn't accept this
 phone's identity" (`StatusText.kt`).
 
-**Expiry is a hard stop.** `from_pem` checks validity on every load, not just at import. An
-imported certificate that has expired fails to load, and no session can start until a valid
-identity is imported or a new one is generated. The identity in use on the truck has its
-own expiry date. Check `source_identity_*` in a report.
+**Expiry is refused unless the operator allows it.** An identity is expired when the phone's
+clock is past the `notAfter` of any certificate in the file, leaf or chain. By default that
+fails every load, at app start, at import and at each attempt's start, and no session can
+start until another identity is imported, a new one is generated, or **Allow an expired
+identity** is turned on in Settings. With it on, the identity loads, passes the self-test and
+is presented with its chain like any other, and the head unit decides. Only `notAfter` is
+relaxed: a certificate that has not started yet, a broken chain or a wrong key is still
+refused, and how the head unit is judged does not change. Whether any head unit accepts an
+expired identity is unknown (see [verification.md](verification.md#open-items)).
+
+- `SourceIdentity.state` judges expiry against the clock at every start, so an identity that
+  expires while the app runs is treated the same without a restart.
+- `nativeStart` takes `allow_expired_identity=true` in its configuration, sent only when
+  allowed. A refusal delivers its reason in `EVENT_START_REFUSED`.
+- A report's `source_identity_*` lines include `source_identity_expired` and
+  `source_identity_not_after_unix`; `[attempt]` has `allow_expired_identity` and
+  `identity_expired_at_start`.
 
 Verified: truck (−3 with the generated identity; accepted with an imported one).
 

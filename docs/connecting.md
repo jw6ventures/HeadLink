@@ -85,9 +85,10 @@ every input combination. In order, it refuses when:
 | No head unit is pinned | First use stays manual: an unknown USB host must never be trusted or pinned on its own. First use is **Trust and connect** on Setup |
 | The saved stop-after isn't projection | Plugging in must never run a diagnostic hold that leaves the car's screen dark |
 | The source identity failed its self-test | Waiting won't fix it |
+| The source identity has expired and **Allow an expired identity** is off | Nor this. It is judged against the clock at the attach, so it may have loaded while still valid |
 
 Only when everything above allows a start but the identity is still loading does it return
-`WAIT`; `IDENTITY_FAILED` is checked after that.
+`WAIT`; `IDENTITY_FAILED` and `IDENTITY_EXPIRED` are checked after that.
 
 **The identity wait.** Between drives the process has usually been killed. The attach then
 starts a fresh process, and the attach is handled before `IdentityWork` has loaded the source
@@ -270,7 +271,7 @@ Android holds the event until the first unlock. `WirelessAuto.appeared` then:
 2. Decides with `WirelessAutoStart.decide` (pure, host-tested). In order, it refuses when a
    session or link is already running, a USB accessory is attached (the cable wins), Nearby
    devices isn't granted, no head unit is pinned, the saved stop-after isn't projection, or
-   the identity failed. An identity that is still loading doesn't block: the link waits for it,
+   the identity failed, or has expired and **Allow an expired identity** is off. An identity that is still loading doesn't block: the link waits for it,
    for 30 s at most.
 3. Saves a `[wireless_auto]` report for every wake. The report records the rule's decision
    only. A failure after the rule shows up in the session's events.

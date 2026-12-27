@@ -23,6 +23,7 @@ public final class StatusTextTest {
     public static void main(String[] args) {
         theTable();
         firstUse();
+        expiredIdentity();
         unknownCategories();
         unplugOverridesTheEnding();
         everyStageSaysSomething();
@@ -41,6 +42,45 @@ public final class StatusTextTest {
     private static void is(Status status, String sentence, StatusAction action, String row) {
         check(sentence.equals(status.getSentence()), row + ": says \"" + status.getSentence() + "\"");
         check(status.getAction() == action, row + ": action " + status.getAction());
+    }
+
+    private static Status refusal(String category, String authStatus, boolean expired) {
+        return TEXT.of(Stage.IDLE, category, authStatus, true, null, false, false, false, true, false, null, expired);
+    }
+
+    private static void expiredIdentity() {
+        String unusable = "The source identity expired on 15 Dec 2026. It can't be used unless you import a new one"
+                + " or turn on Allow an expired identity";
+        for (String category : List.of("-", "CANCELLED", "TLS_CERT_POLICY", "IO_ERROR")) {
+            Status status = TEXT.of(Stage.IDLE, category, null, true, null, false, false, false, true, false,
+                    "15 Dec 2026", false);
+            is(status, unusable, StatusAction.IMPORT_IDENTITY, "expired, not allowed, after " + category);
+            check(status.getTone() == StatusTone.PROBLEM, "and it is a problem");
+        }
+        check(unusable.equals(TEXT.expiredUnusable("15 Dec 2026")), "the card says the same");
+
+        String warning = "The source identity expired on 15 Dec 2026. The vehicle may refuse it";
+        check(warning.equals(TEXT.expiredWarning("15 Dec 2026")), "the card's warning");
+        for (Stage stage : Stage.values()) {
+            boolean shown = stage != Stage.PROJECTING && stage != Stage.STOPPING;
+            check(java.util.Objects.equals(TEXT.homeWarning(stage, "15 Dec 2026"), shown ? warning : null),
+                    "Home warns while idle and connecting: " + stage);
+            check(TEXT.homeWarning(stage, null) == null, "and not without an expired identity: " + stage);
+        }
+
+        String why = ". The identity has expired, which may be why the head unit refused it";
+        for (String[] ending : new String[][] {{"AUTH_FAILED", "-3"}, {"TLS_ALERT_PEER", null}}) {
+            Status plain = refusal(ending[0], ending[1], false);
+            is(refusal(ending[0], ending[1], true), plain.getSentence() + why, StatusAction.IMPORT_IDENTITY,
+                    ending[0] + " with an expired identity");
+            check(!plain.getSentence().contains("expired"), ending[0] + " is unchanged with one that had not");
+        }
+        for (String[] ending : new String[][] {{"AUTH_FAILED", "-1"}, {"AUTH_FAILED", null}, {"TLS_CERT_POLICY", null},
+                {"CANCELLED", null}, {"IO_ERROR", null}, {"NATIVE_START_FAILED", null}}) {
+            Status plain = refusal(ending[0], ending[1], false);
+            is(refusal(ending[0], ending[1], true), plain.getSentence(), plain.getAction(),
+                    ending[0] + " " + ending[1] + " says nothing of expiry");
+        }
     }
 
     /** The status table in docs/phone-app.md, one row at a time, in its order and wording. */

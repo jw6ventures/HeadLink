@@ -712,7 +712,8 @@ Decisions (design choices, not established protocol facts):
 - `AUTH_TIMEOUT`, `DISCOVERY_TIMEOUT`: stage deadlines (spec §9 lists timeouts only as
   failure evidence).
 - `IDENTITY_UNAVAILABLE` (`nativeStart` result, reported as `NATIVE_START_FAILED`): the
-  configured source identity could not be loaded.
+  configured source identity could not be loaded. The final detail adds the native reason,
+  for example `IDENTITY_UNAVAILABLE: …/source-identity.pem: identity certificate expired on …`.
 
 ## Remaining source links for spec §15
 

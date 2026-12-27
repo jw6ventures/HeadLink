@@ -59,6 +59,7 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 | Idle, no head unit trusted yet | First time with this car? Tap Trust and connect, then plug in the USB cable | Trust and connect |
 | Idle, Start when plugged in on | Plug in to start projecting | — |
 | Idle, Start when plugged in off | Ready to connect | Connect |
+| Idle, source identity expired and not allowed (before any other idle row) | The source identity expired on *date*. It can't be used unless you import a new one or turn on Allow an expired identity | Import identity |
 | Armed, nothing plugged in | Waiting for the head unit — plug in the USB cable | Stop |
 | Armed, accessory doesn't match the filter | A USB device is connected, but it doesn't look like a head unit | Use it anyway |
 | Waiting for USB permission | Allow USB access on the prompt | — |
@@ -66,6 +67,7 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 | Projecting | Projecting · routing to *destination* (or just Projecting) | Stop |
 | `USB_PERMISSION_DENIED` | USB access was refused | Try again |
 | `AUTH_FAILED` with `auth_status=-3` | The head unit didn't accept this phone's identity | Import identity |
+| `AUTH_FAILED` with `auth_status=-3`, or `TLS_ALERT_PEER`, when the attempt's identity had expired | What it says otherwise, then: The identity has expired, which may be why the head unit refused it | Import identity |
 | `TLS_CERT_POLICY` (head unit not pinned), and every ending after it until a head unit connects | This car is new to HeadLink. Tap Trust and connect to use it | Trust and connect |
 | Unplugged, or `NO_ACCESSORY` | Unplugged | — |
 | Any other category | Ended: *CATEGORY* | Open Diagnostics |
@@ -75,6 +77,11 @@ sentence (`StatusText.notification`) and has a **Stop** action.
   `PEER_SHUTDOWN`, `HOLD_COMPLETE`, `STAGE_LIMIT`).
 - An unplug mid-session ends as a stop or an I/O error, not `NO_ACCESSORY`. Home detects
   it from `accessory detached` in this attempt's event log.
+- While an expired identity is allowed, a second line stands under the sentence, idle and
+  while connecting: "The source identity expired on *date*. The vehicle may refuse it"
+  (`StatusText.homeWarning`). It is only on the phone, and no attempt pops anything up.
+- Whether a refusal mentions expiry comes from that attempt's record
+  (`Attempt.identityExpired`), not from the clock when the card is drawn.
 - An unknown category is shown by its raw name, never hidden. Diagnostics still shows the
   raw `Stage:` and `Last result:` lines.
 - The large button is **Connect** (or **Try again** after a USB refusal) while idle, and
@@ -398,6 +405,21 @@ prepared), and **Import source identity** (a PEM; pins kept; file format in
 [data.md](data.md#source-identity-pem)). Enabled only while idle with no identity work
 running.
 
+**Allow an expired identity** (`SavedSettings.allowExpiredIdentity`, off by default) lets
+HeadLink use an identity whose certificate, or one in its chain, is past its end date. Turning
+it on asks for confirmation, because some vehicles might not accept one and possibly none will;
+cancelling leaves it off. Turning it off does not ask. It can be changed only while idle with
+no identity work running, and changing it reloads the identity. Automatic starts follow it
+without asking. The card then says one of:
+
+- off, and the identity has expired: when it expired, and that it can't be used unless a new
+  one is imported or the switch is turned on. Connect and both automatic starts refuse;
+- on, and it has expired: its fingerprint, with the date and that the vehicle may refuse it;
+- otherwise, what it says without the setting.
+
+**Verified:** the states and texts in `SourceIdentityTest`, `StatusTextTest` and
+`JniContractTest`; the switch and both dialogs have not been seen on a phone.
+
 **Starting**
 
 | Setting | Default | Effect |
@@ -614,7 +636,8 @@ Further cards:
 - **Separate files:** `traffic` (holds the key), `home_assistant` (holds the sealed
   token), `dawarich` (holds the sealed key), `poi`, `favorites`, `map` (map
   orientation) and `played_players`.
-- **Lab intents never touch saved settings.** In debug builds `handleLabIntent` builds its
+- **Lab intents never touch saved settings**, or follow them: an expired identity is refused
+  unless the intent says otherwise, even with the setting on. In debug builds `handleLabIntent` builds its
   attempt from intent extras, so a lab run can't leave the truck with lab settings. The
   extras are listed in `ConnectionActivity`'s companion object and used by
   [development.md](development.md)'s lab scripts. Release builds ignore them.
@@ -657,7 +680,9 @@ plain-text report. Saving doesn't depend on the screen being open.
   - Weather places.
   - Wireless device names and addresses, and the Wi-Fi password.
 - **What a report does include:** the source identity fingerprint and the pinned head-unit
-  fingerprints, which are certificate hashes.
+  fingerprints, which are certificate hashes; whether the identity has expired and when; and
+  in `[attempt]`, whether that attempt allowed an expired identity (`allow_expired_identity`)
+  and whether it was expired when loaded (`identity_expired_at_start`, `-` if it never was).
 
 The rules are in spec.md §10. **Verified:** host tests (`ReportStoreTest.java`). Saved
 reports exported from the Pixel have been the evidence for truck runs.

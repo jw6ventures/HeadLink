@@ -108,8 +108,10 @@ against a host build of the library. Spec §5.3 is the contract.
 - **Callbacks** are immutable `(generation, kind, report bytes)` events on
   `SessionCallback.onNativeEvent`, delivered from the native worker thread, which
   attaches to the VM on first use. Kinds are mirrored constants (`EVENT_PROGRESS`,
-  `EVENT_FINISHED`, `EVENT_VIDEO_START`, ... `EVENT_VIDEO_RESTART`); payloads are
-  `key=value` text. ProjectionService only posts them to the main thread, where an event
+  `EVENT_FINISHED`, `EVENT_VIDEO_START`, ... `EVENT_START_REFUSED`); payloads are
+  `key=value` text. `EVENT_START_REFUSED` is the exception to the thread rule: it carries why
+  `start` refused a session with a source identity, on the calling thread, before `start`
+  returns. ProjectionService only posts them to the main thread, where an event
   whose generation is not the running attempt's is dropped.
 - **Submissions** (encoder buffers, PCM, now-playing, guidance) go into shared queues
   (`MediaLink`, `NowPlayingLink`, `GuidanceLink`) and wake the session; they never block
@@ -120,7 +122,10 @@ against a host build of the library. Spec §5.3 is the contract.
 - **Identity.** `nativeEnsureIdentity` loads or creates the app-private source identity
   and runs the TLS self-test. It is slow (RSA key generation), so `IdentityWork` runs it
   on its own thread at process start, never while a head unit waits.
-  `IdentityImport` validates a supplied identity the same way before swapping it in.
+  `IdentityImport` validates a supplied identity the same way before swapping it in. Its
+  third argument says whether an expired identity may load, as `allow_expired_identity` does
+  in a session's config. `SourceIdentity` holds the last result and judges expiry against the
+  clock for every start.
 
 Release builds are not minified, so `app/proguard-rules.pro` is inert today. It keeps
 everything looked up by name: the natives and the callback. It also needs `-dontwarn javax.annotation.**`, or R8
@@ -170,7 +175,7 @@ target/compileSdk 36.
 | `WeatherNotifierReceiver` (in `WeatherProvider.kt`) | Breezy Weather's update cue; carries no data. |
 | `AppSettings` | Saved choices: one `SharedPreferences` file, `settings`, written through `AppSettings.update` (synchronized, because the settings screen and the dashboard thread both write). `SavedSettings` is pure Kotlin, so the stored form and its repair are host-tested. One-shot choices (trust the next head unit, captures, position in the report) live in `PerAttempt` and are never written. |
 | `ReportStore`, `ReportPersistence`, `SessionReport` | Diagnostic reports, below. |
-| `TrustStore`, `IdentityWork`, `IdentityImport` | Head-unit pins and the source identity, in `files/identity/` (see [protocol.md](protocol.md)). |
+| `TrustStore`, `IdentityWork`, `IdentityImport`, `SourceIdentity` | Head-unit pins and the source identity, and whether it may be used now, in `files/identity/` (see [protocol.md](protocol.md)). |
 
 ### Report persistence
 

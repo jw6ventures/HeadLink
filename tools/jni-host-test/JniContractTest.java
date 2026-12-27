@@ -16,18 +16,23 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import com.jw6ventures.headlink.AutoStart;
+import com.jw6ventures.headlink.IdentityImport;
 import com.jw6ventures.headlink.NativeBridge;
 import com.jw6ventures.headlink.NativeBridgeKt;
 import com.jw6ventures.headlink.SessionCallback;
 import com.jw6ventures.headlink.SessionSettings;
+import com.jw6ventures.headlink.SourceIdentity;
 
 public final class JniContractTest {
     private static final NativeBridge BRIDGE = NativeBridge.INSTANCE;
@@ -50,6 +55,8 @@ public final class JniContractTest {
         final List<String> events = new CopyOnWriteArrayList<>();
         final CountDownLatch finished = new CountDownLatch(1);
         volatile String finalReport;
+        /** Set only by a refused start, and only if it came during the call. */
+        volatile String refusal;
         volatile boolean offMainThread = true;
         final Thread main = Thread.currentThread();
 
@@ -58,6 +65,7 @@ public final class JniContractTest {
             if (Thread.currentThread() == main) offMainThread = false;
             String text = new String(report, StandardCharsets.UTF_8);
             events.add(gen + ":" + kind);
+            if (kind == NativeBridge.EVENT_START_REFUSED && Thread.currentThread() == main) refusal = text;
             if (kind == NativeBridge.EVENT_FINISHED) {
                 finalReport = text;
                 finished.countDown();
@@ -247,36 +255,33 @@ public final class JniContractTest {
     static void identityAndTlsConfiguration() throws Exception {
         Path dir = Files.createTempDirectory("jni-host-identity");
         Path identity = dir.resolve("identity");
-        String created = BRIDGE.ensureIdentity(identity.toString(), false);
+        String created = BRIDGE.ensureIdentity(identity.toString(), false, false);
         check(created.lines().anyMatch("identity_created=true"::equals), "identity created\n" + created);
         check(created.lines().anyMatch(l -> l.startsWith("tls_self_test=pass version=TLSv1.2 ")),
                 "TLS self-test passes on this JVM\n" + created);
         check(!created.contains("PRIVATE"), "no key material crosses JNI");
-        String loaded = BRIDGE.ensureIdentity(identity.toString(), false);
+        String loaded = BRIDGE.ensureIdentity(identity.toString(), false, false);
         check(loaded.lines().anyMatch("identity_created=false"::equals), "identity reloaded");
         check(fingerprint(created).equals(fingerprint(loaded)), "same identity after reload");
-        check(!fingerprint(BRIDGE.ensureIdentity(identity.toString(), true)).equals(fingerprint(created)),
+        check(!fingerprint(BRIDGE.ensureIdentity(identity.toString(), true, false)).equals(fingerprint(created)),
                 "replacement changes the identity");
 
         // Candidate imports are validated before replacement and never export key material.
         Path candidate = dir.resolve("candidate");
-        String supplied = BRIDGE.ensureIdentity(candidate.toString(), false);
+        String supplied = BRIDGE.ensureIdentity(candidate.toString(), false, false);
         byte[] suppliedPem = Files.readAllBytes(candidate.resolve("source-identity.pem"));
-        String imported = com.jw6ventures.headlink.IdentityImport.INSTANCE.install(
-                identity.toFile(), new java.io.ByteArrayInputStream(suppliedPem));
+        String imported = installed(importInto(identity, suppliedPem, IdentityImport.IfExpired.REFUSE));
         check(fingerprint(imported).equals(fingerprint(supplied)), "supplied identity installed");
         check(!imported.contains("PRIVATE KEY"), "import report excludes key");
         for (byte[] invalid : List.of(new byte[0], new byte[65537], "not PEM".getBytes(StandardCharsets.US_ASCII))) {
             try {
-                com.jw6ventures.headlink.IdentityImport.INSTANCE.install(
-                        identity.toFile(), new java.io.ByteArrayInputStream(invalid));
+                importInto(identity, invalid, IdentityImport.IfExpired.INSTALL);
                 throw new AssertionError("invalid identity imported");
             } catch (IOException expected) {
-                check(fingerprint(BRIDGE.ensureIdentity(identity.toString(), false)).equals(fingerprint(supplied)),
-                        "failed import preserves active identity");
-                check(!Files.exists(identity.resolve("import-candidate/source-identity.pem")), "candidate cleaned up");
+                activeIs(identity, supplied, "failed import");
             }
         }
+        expiredIdentity(dir, identity, supplied);
         Arrays.fill(suppliedPem, (byte) 0);
 
         // A session beyond version whose identity is missing is refused and closes the descriptor.
@@ -287,13 +292,17 @@ public final class JniContractTest {
                 null, SessionSettings.SENSORS_NONE, false, false, false,
                 false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 SessionSettings.VIDEO_PREFERENCE_LARGEST, 0,
-                SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
+                SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false, false);
         String settingsText = new String(
                 BRIDGE.config(gen, UUID.randomUUID().toString(), settings), StandardCharsets.US_ASCII);
         check(settingsText.contains("capture_discovery=true\n") && settingsText.contains("keepalive=encrypted\n"),
                 "capture_discovery and keepalive in config text\n" + settingsText);
-        check(BRIDGE.start(missing.fd, settingsText.getBytes(StandardCharsets.US_ASCII), new Recorder())
+        Recorder refused = new Recorder();
+        check(BRIDGE.start(missing.fd, settingsText.getBytes(StandardCharsets.US_ASCII), refused)
                 == NativeBridge.START_IDENTITY_UNAVAILABLE, "missing identity refused");
+        check(refused.refusal != null && refused.refusal.contains("identity_error=")
+                && !refused.refusal.contains("source_identity_expired="),
+                "and the caller is told why before start returns: " + refused.refusal);
         expectEof(missing.peer);
         missing.peer.close();
 
@@ -305,11 +314,12 @@ public final class JniContractTest {
                 identity.toString(), true, List.of(), null, false, SessionSettings.KEEPALIVE_MIRROR, null,
                 SessionSettings.SENSORS_NONE, false, false, false,
                 false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
-                SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
+                SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false, false);
         String text = new String(BRIDGE.config(next, UUID.randomUUID().toString(), ready), StandardCharsets.US_ASCII);
         check(text.contains("stop_after=auth\n") && text.contains("peer_policy=first-use\n")
                 && !text.contains("peer_pins") && !text.contains("capture_discovery") && text.contains("keepalive=mirror\n"),
                 "first-use configuration text\n" + text);
+        check(!text.contains("allow_expired_identity"), "an expired identity is allowed only by saying so\n" + text);
         check(BRIDGE.start(pair.fd, text.getBytes(StandardCharsets.US_ASCII), recorder) == next,
                 "TLS-capable session starts with a loaded identity");
         // Projection settings reach the native configuration only with that stop stage.
@@ -317,7 +327,7 @@ public final class JniContractTest {
                 "tls12-aead", identity.toString(), true, List.of(), 5000L, false,
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_ALL, true, false, false,
                 false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
-                SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false);
+                SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT, false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false, false);
         String projectionText = new String(
                 BRIDGE.config(generation, UUID.randomUUID().toString(), projecting), StandardCharsets.US_ASCII);
         check(projectionText.contains("stop_after=projection\n") && projectionText.contains("projection_ms=60000\n")
@@ -348,13 +358,14 @@ public final class JniContractTest {
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_RESTRICTION, false, true, true,
                 true, "metric", true, true,
                 "800x480", 30,
-                SessionSettings.SCENE_AREA_FRAME, true, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, true);
+                SessionSettings.SCENE_AREA_FRAME, true, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, true, true);
         String pinnedText = new String(
                 BRIDGE.config(generation, UUID.randomUUID().toString(), pinned), StandardCharsets.US_ASCII);
         check(pinnedText.contains("video_preference=800x480\n") && !pinnedText.contains("encoder_fps")
                 && !pinnedText.contains("scene_area") && pinnedText.contains("capture_unhandled=true\n")
                 && pinnedText.contains("media_info=true\n") && pinnedText.contains("audio=true\n")
                 && pinnedText.contains("mic=true\n")
+                && pinnedText.contains("allow_expired_identity=true\n")
                 // P6.2: the cluster keys travel together, and the unit is always stated
                 // rather than left to match a native default.
                 && pinnedText.contains("navigation=true\n")
@@ -371,7 +382,7 @@ public final class JniContractTest {
                 SessionSettings.KEEPALIVE_MIRROR, 60000L, SessionSettings.SENSORS_NONE, false, false, false,
                 true, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
                 "1920x1080", 0,
-                SessionSettings.SCENE_AREA_CONTENT, false, false, true, false, "config-index", true, false, false);
+                SessionSettings.SCENE_AREA_CONTENT, false, false, true, false, "config-index", true, false, false, false);
         String imitatingText = new String(
                 BRIDGE.config(generation, UUID.randomUUID().toString(), imitating), StandardCharsets.US_ASCII);
         check(imitatingText.contains("congestion_restart=false\n"),
@@ -394,6 +405,112 @@ public final class JniContractTest {
                 && recorder.finalReport.contains("stop_after=auth"), "stopped while waiting\n" + recorder.finalReport);
         expectEof(pair.peer);
         pair.peer.close();
+    }
+
+    /** A supplied identity that has expired: refused, asked about, or installed, as the caller says. */
+    static void expiredIdentity(Path dir, Path active, String before) throws Exception {
+        byte[] pem = identityPem(dir, "-400d", 30);
+        try {
+            importInto(active, pem, IdentityImport.IfExpired.REFUSE);
+            throw new AssertionError("expired identity imported with the setting off");
+        } catch (IOException refused) {
+            check(refused.getMessage().startsWith("The identity expired on ")
+                    && refused.getMessage().contains("Allow an expired identity"), "says why: " + refused.getMessage());
+        }
+        activeIs(active, before, "refused expired import");
+        IdentityImport.Outcome asked = importInto(active, pem, IdentityImport.IfExpired.ASK);
+        check(asked instanceof IdentityImport.Outcome.Expired e && !e.getIdentity().expiryDate().isEmpty(),
+                "with the setting on it asks first, with the date");
+        activeIs(active, before, "an import waiting for an answer");
+        try {
+            importInto(active, identityPem(dir, "+30d", 30), IdentityImport.IfExpired.INSTALL);
+            throw new AssertionError("not-yet-valid identity imported");
+        } catch (IOException refused) {
+            check(refused.getMessage().startsWith("identity validation failed: identity certificate is not yet valid; it starts on "),
+                    "not yet valid is refused whatever the setting: " + refused.getMessage());
+        }
+        activeIs(active, before, "refused future import");
+
+        Path expired = dir.resolve("expired");
+        Files.createDirectory(expired);
+        String report = installed(importInto(expired, pem, IdentityImport.IfExpired.INSTALL));
+        check(report.contains("source_identity_expired=true\n") && report.contains("tls_self_test=pass"),
+                "confirmed, it is installed and passes the self-test\n" + report);
+        long now = System.currentTimeMillis();
+        SourceIdentity off = new SourceIdentity(BRIDGE.ensureIdentity(expired.toString(), false, false), false);
+        check(off.state(now) == AutoStart.Identity.EXPIRED && !off.expiryDate().isEmpty(),
+                "with the setting off it does not load, and the date is known");
+        // A lab run's own choice goes over the setting it was loaded under, both ways.
+        check(off.state(now, true) == AutoStart.Identity.READY, "a lab run that allows it may start");
+        SourceIdentity on = new SourceIdentity(BRIDGE.ensureIdentity(expired.toString(), false, true), true);
+        check(on.state(now) == AutoStart.Identity.READY && on.state(now, false) == AutoStart.Identity.EXPIRED,
+                "with the setting on it is ready, except for a lab run that does not allow it");
+
+        for (boolean allow : new boolean[] {false, true}) {
+            Pair pair = pair();
+            long gen = generation++;
+            Recorder recorder = new Recorder();
+            SessionSettings settings = new SessionSettings("legacy-1.5", "auth", "tls12-aead",
+                    expired.toString(), true, List.of(), null, false, SessionSettings.KEEPALIVE_MIRROR, null,
+                    SessionSettings.SENSORS_NONE, false, false, false,
+                    false, SessionSettings.NAVIGATION_UNITS_IMPERIAL, false, false,
+                    SessionSettings.VIDEO_PREFERENCE_LARGEST, 0, SessionSettings.SCENE_AREA_CONTENT,
+                    false, false, false, true, SessionSettings.SETUP_FIELD_CODEC, false, true, false, allow);
+            long started = BRIDGE.start(pair.fd, BRIDGE.config(gen, UUID.randomUUID().toString(), settings), recorder);
+            if (allow) {
+                check(started == gen && recorder.refusal == null, "allowed, a session starts with it: " + started);
+                BRIDGE.stop(gen);
+                check(recorder.finalReport.contains("allow_expired_identity=true\n")
+                        && recorder.finalReport.contains("source_identity_expired=true\n"),
+                        "and its report says both\n" + recorder.finalReport);
+            } else {
+                check(started == NativeBridge.START_IDENTITY_UNAVAILABLE, "not allowed, the start is refused");
+                check(recorder.refusal.contains("source-identity.pem: identity certificate expired on ")
+                        && recorder.refusal.contains("source_identity_expired=true\n"),
+                        "with expiry as the reason\n" + recorder.refusal);
+            }
+            expectEof(pair.peer);
+            pair.peer.close();
+        }
+        Arrays.fill(pem, (byte) 0);
+    }
+
+    static IdentityImport.Outcome importInto(Path directory, byte[] file, IdentityImport.IfExpired ifExpired)
+            throws IOException {
+        byte[] pem = IdentityImport.INSTANCE.read(new java.io.ByteArrayInputStream(file));
+        return IdentityImport.INSTANCE.install(directory.toFile(), pem, ifExpired);
+    }
+
+    static String installed(IdentityImport.Outcome outcome) {
+        if (outcome instanceof IdentityImport.Outcome.Installed installed) return installed.getReport();
+        throw new AssertionError("not installed: " + outcome);
+    }
+
+    static void activeIs(Path identity, String report, String after) {
+        check(fingerprint(BRIDGE.ensureIdentity(identity.toString(), false, false)).equals(fingerprint(report)),
+                after + " leaves the active identity");
+        check(!Files.exists(identity.resolve("import-candidate")), after + " leaves nothing staged");
+    }
+
+    /** A self-signed RSA-2048 identity valid for [days] from [start], made by the JDK's keytool. */
+    static byte[] identityPem(Path dir, String start, int days) throws Exception {
+        Path store = Files.createTempDirectory(dir, "keytool").resolve("store.p12");
+        char[] password = "throwaway".toCharArray();
+        Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                "-genkeypair", "-alias", "id", "-keyalg", "RSA", "-keysize", "2048", "-sigalg", "SHA256withRSA",
+                "-dname", "CN=expiry test", "-startdate", start, "-validity", Integer.toString(days),
+                "-storetype", "PKCS12", "-keystore", store.toString(), "-storepass", new String(password))
+                .redirectErrorStream(true).start();
+        String output = new String(keytool.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        check(keytool.waitFor() == 0, "keytool makes an identity: " + output);
+        KeyStore keys = KeyStore.getInstance(store.toFile(), password);
+        return (pemBlock("CERTIFICATE", keys.getCertificate("id").getEncoded())
+                + pemBlock("PRIVATE KEY", keys.getKey("id", password).getEncoded())).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    static String pemBlock(String label, byte[] der) {
+        return "-----BEGIN " + label + "-----\n" + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(der)
+                + "\n-----END " + label + "-----\n";
     }
 
     static String fingerprint(String report) {

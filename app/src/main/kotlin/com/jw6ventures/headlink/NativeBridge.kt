@@ -36,6 +36,12 @@ object NativeBridge {
     const val EVENT_MIC_READY = 17
     /** The head unit closed its microphone for the rest of the session: `reason`. */
     const val EVENT_MIC_GONE = 18
+    /**
+     * [start] refused a session that has a source identity: `identity_error` and
+     * `identity_error_kind` if it did not load, [SourceIdentity.EXPIRED] if that was judged.
+     * Delivered to that call's own callback, on the calling thread, before [start] returns.
+     */
+    const val EVENT_START_REFUSED = 19
 
     /** [submitVideo] results; negative values are contract errors. */
     const val SUBMIT_ACCEPTED = 0
@@ -90,13 +96,14 @@ object NativeBridge {
 
     /**
      * Loads the source identity in [directory], creating it if absent or replacing it when
-     * [replace] is set, then runs the in-memory TLS self-test. Returns nonsecret report
-     * lines; failures are reported as `identity_error=`. Blocking (RSA key generation):
+     * [replace] is set, then runs the in-memory TLS self-test. An expired identity is an
+     * error unless [allowExpired]. Returns nonsecret report lines; failures are reported as
+     * `identity_error=` and `identity_error_kind=`. Blocking (RSA key generation):
      * never call on the UI thread or while a head unit is waiting. Never throws.
      */
-    fun ensureIdentity(directory: String, replace: Boolean): String =
+    fun ensureIdentity(directory: String, replace: Boolean, allowExpired: Boolean): String =
         loadError?.let { "identity_error=native library not loaded: $it\n" }
-            ?: (nativeEnsureIdentity(directory, replace) ?: "identity_error=native returned null\n")
+            ?: (nativeEnsureIdentity(directory, replace, allowExpired) ?: "identity_error=native returned null\n")
 
     /**
      * Starts a native session on [ownedFd]. Ownership transfers on invocation: native
@@ -106,7 +113,8 @@ object NativeBridge {
      *
      * Returns the positive handle, equal to the configured generation, or a negative
      * `START_*` code. [callback] runs on the native session thread and must only post
-     * work elsewhere; it must not call [stop] and wait.
+     * work elsewhere; it must not call [stop] and wait. The exception is
+     * [EVENT_START_REFUSED], which arrives on this thread during the call.
      */
     fun start(ownedFd: Int, config: ByteArray, callback: SessionCallback): Long {
         check(loadError == null) { "native library not loaded: $loadError" }
@@ -299,6 +307,7 @@ object NativeBridge {
             append("stop_after=${settings.stopAfter}\n")
             if (settings.stopAfter != SessionSettings.STOP_AFTER_VERSION) {
                 append("identity_dir=${settings.identityDir}\n")
+                if (settings.allowExpiredIdentity) append("allow_expired_identity=true\n")
                 append("tls_profile=${settings.tlsProfile}\n")
                 if (settings.firstUse) {
                     append("peer_policy=first-use\n")
@@ -351,7 +360,7 @@ object NativeBridge {
     private external fun nativeGetReport(handle: Long): ByteArray?
 
     @JvmStatic
-    private external fun nativeEnsureIdentity(directory: String, replace: Boolean): String?
+    private external fun nativeEnsureIdentity(directory: String, replace: Boolean, allowExpired: Boolean): String?
 
     @JvmStatic
     private external fun nativeSubmitVideo(
@@ -552,6 +561,8 @@ data class SessionSettings(
      * only while a voice button press is listening.
      */
     val carMic: Boolean = false,
+    /** Use the source identity even if it has expired, and let the head unit decide. */
+    val allowExpiredIdentity: Boolean = false,
 ) {
     companion object {
         const val STOP_AFTER_VERSION = "version"
@@ -602,7 +613,10 @@ data class SessionSettings(
 
 /** Receives immutable native session events tagged with the session generation. */
 fun interface SessionCallback {
-    /** [kind] is [NativeBridge.EVENT_PROGRESS] or [NativeBridge.EVENT_FINISHED] (always last). */
+    /**
+     * [kind] is a `NativeBridge.EVENT_*`: [NativeBridge.EVENT_FINISHED] is always a session's
+     * last, and [NativeBridge.EVENT_START_REFUSED] the only one where no session started.
+     */
     fun onNativeEvent(generation: Long, kind: Int, report: ByteArray)
 }
 

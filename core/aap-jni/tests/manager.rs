@@ -14,6 +14,7 @@ use aap_session::{
     projection::SensorSet,
     KeepaliveProfile,
 };
+use aap_tls::ExpiryPolicy;
 use std::{
     io::{Read, Write},
     os::{
@@ -222,7 +223,7 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 #[test]
 fn ensure_identity_creates_loads_replaces_and_self_tests() {
     let dir = temp_dir("identity");
-    let created = ensure_identity(&dir, false);
+    let created = ensure_identity(&dir, false, ExpiryPolicy::Refuse);
     assert!(has_line(&created, "identity_created=true"), "{created}");
     assert!(
         created
@@ -236,14 +237,14 @@ fn ensure_identity_creates_loads_replaces_and_self_tests() {
             .unwrap()
             .to_owned()
     };
-    let loaded = ensure_identity(&dir, false);
+    let loaded = ensure_identity(&dir, false, ExpiryPolicy::Refuse);
     assert!(has_line(&loaded, "identity_created=false"), "{loaded}");
     assert_eq!(fingerprint(&created), fingerprint(&loaded));
-    let replaced = ensure_identity(&dir, true);
+    let replaced = ensure_identity(&dir, true, ExpiryPolicy::Refuse);
     assert_ne!(fingerprint(&created), fingerprint(&replaced));
     assert!(!replaced.contains("PRIVATE"));
     std::fs::write(dir.join(aap_tls::identity::FILE_NAME), b"broken").unwrap();
-    let broken = ensure_identity(&dir, false);
+    let broken = ensure_identity(&dir, false, ExpiryPolicy::Refuse);
     assert!(broken.starts_with("identity_error="), "{broken}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -252,7 +253,7 @@ fn ensure_identity_creates_loads_replaces_and_self_tests() {
 fn missing_identity_rejects_start_and_closes_the_descriptor() {
     let manager = Manager::default();
     let (fd, mut peer) = pair();
-    let (events, _rx) = recorder();
+    let (events, rx) = recorder();
     let dir = temp_dir("missing");
     let config = tls_config(1, dir.to_str().unwrap(), "peer_policy=first-use\n");
     assert_eq!(
@@ -260,13 +261,187 @@ fn missing_identity_rejects_start_and_closes_the_descriptor() {
         START_IDENTITY_UNAVAILABLE
     );
     assert!(!dir.exists(), "start never generates an identity");
+    let reason = refusal(&rx, 1);
+    assert!(
+        reason.contains("source-identity.pem: No such file"),
+        "{reason}"
+    );
+    assert!(has_line(&reason, "identity_error_kind=other"), "{reason}");
     assert_eof(&mut peer);
+}
+
+/// The reason given for a refused start: already delivered when `start` returned, on the
+/// calling thread, and the only event.
+fn refusal(rx: &mpsc::Receiver<Event>, generation: u64) -> String {
+    let (gen, kind, reason, thread) = rx.try_recv().expect("delivered before start returned");
+    assert_eq!((gen, kind), (generation, EventKind::StartRefused));
+    assert_eq!(thread, thread::current().id());
+    assert!(rx.try_recv().is_err(), "nothing else is delivered");
+    reason
+}
+
+/// 2020-01-01 to 2020-01-02.
+const PAST: (i64, i64) = (1_577_836_800, 1_577_923_200);
+
+fn supplied_identity(name: &str, (not_before, not_after): (i64, i64)) -> std::path::PathBuf {
+    let dir = temp_dir(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(aap_tls::identity::FILE_NAME),
+        hu_sim::source_identity_pem(not_before, not_after),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn ensure_identity_names_expiry_and_accepts_it_only_when_allowed() {
+    let dir = supplied_identity("expired-ensure", PAST);
+    let refused = ensure_identity(&dir, false, ExpiryPolicy::Refuse);
+    for line in [
+        "identity_error_kind=expired",
+        "source_identity_expired=true",
+        "source_identity_not_after_unix=1577923200",
+    ] {
+        assert!(has_line(&refused, line), "missing {line}:\n{refused}");
+    }
+    assert!(refused.contains("expired on Jan  2 00:00:00 2020 GMT"));
+    assert!(!refused.contains("tls_self_test"), "{refused}");
+    let allowed = ensure_identity(&dir, false, ExpiryPolicy::Allow);
+    for line in [
+        "source_identity_expired=true",
+        "source_identity_not_after_unix=1577923200",
+        "identity_created=false",
+    ] {
+        assert!(has_line(&allowed, line), "missing {line}:\n{allowed}");
+    }
+    assert!(allowed.contains("tls_self_test=pass "), "{allowed}");
+    assert!(!allowed.contains("identity_error"), "{allowed}");
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let dir = supplied_identity("future-ensure", (4_102_444_800, 4_102_531_200));
+    let future = ensure_identity(&dir, false, ExpiryPolicy::Allow);
+    assert!(
+        has_line(&future, "identity_error_kind=not_yet_valid"),
+        "{future}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn allow_expired_identity_is_off_unless_given_and_needs_an_identity() {
+    let policy = |extra: &str| {
+        let text = format!("peer_policy=first-use\n{extra}");
+        parse_config(&tls_config(1, "/d", &text)).map(|c| c.identity_expiry)
+    };
+    assert_eq!(policy(""), Ok(ExpiryPolicy::Refuse));
+    assert_eq!(
+        policy("allow_expired_identity=false\n"),
+        Ok(ExpiryPolicy::Refuse)
+    );
+    assert_eq!(
+        policy("allow_expired_identity=true\n"),
+        Ok(ExpiryPolicy::Allow)
+    );
+    assert!(policy("allow_expired_identity=1\n").is_err());
+    for value in ["true", "false"] {
+        let version_only = [
+            config(1),
+            format!("allow_expired_identity={value}\n").into_bytes(),
+        ]
+        .concat();
+        assert!(parse_config(&version_only).is_err(), "without identity_dir");
+    }
+}
+
+#[test]
+fn an_expired_identity_is_refused_with_a_reason_for_that_attempt_only() {
+    let expired = supplied_identity("expired-start", PAST);
+    let missing = temp_dir("missing-start");
+    let manager = Manager::default();
+    // Racing starts: each caller hears about its own identity and no other.
+    thread::scope(|scope| {
+        for generation in 1..=8 {
+            let (manager, expired, missing) = (&manager, &expired, &missing);
+            scope.spawn(move || {
+                let is_expired = generation % 2 == 0;
+                let dir = if is_expired { expired } else { missing };
+                let (fd, mut peer) = pair();
+                let (events, rx) = recorder();
+                let config =
+                    tls_config(generation, dir.to_str().unwrap(), "peer_policy=first-use\n");
+                assert_eq!(
+                    manager.start(fd, &config, events),
+                    START_IDENTITY_UNAVAILABLE
+                );
+                let reason = refusal(&rx, generation);
+                assert_eq!(
+                    has_line(&reason, "identity_error_kind=expired"),
+                    is_expired,
+                    "{reason}"
+                );
+                assert_eq!(
+                    has_line(&reason, "source_identity_expired=true"),
+                    is_expired,
+                    "{reason}"
+                );
+                assert!(!reason.contains("PRIVATE"));
+                assert_eof(&mut peer);
+            });
+        }
+    });
+    std::fs::remove_dir_all(&expired).unwrap();
+}
+
+#[test]
+fn an_allowed_expired_identity_runs_a_session_and_the_report_says_so() {
+    let dir = supplied_identity("expired-session", PAST);
+    let (local, remote) = UnixStream::pair().unwrap();
+    remote
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    let hu = hu_sim::HeadUnit::new(hu_sim::Config::default());
+    let head_unit = thread::spawn(move || hu_sim::serve(remote, hu, Duration::from_secs(20)));
+    let manager = Manager::default();
+    let (events, rx) = recorder();
+    let config = tls_config(
+        1,
+        dir.to_str().unwrap(),
+        "peer_policy=first-use\nhold_ms=1500\nallow_expired_identity=true\n",
+    );
+    assert_eq!(manager.start(local.into(), &config, events), 1);
+
+    // Refused after its identity was judged: the refusal still says what was found.
+    let (fd, mut peer) = pair();
+    let (busy, busy_rx) = recorder();
+    let config = tls_config(
+        2,
+        dir.to_str().unwrap(),
+        "peer_policy=first-use\nallow_expired_identity=true\n",
+    );
+    assert_eq!(manager.start(fd, &config, busy), START_BUSY);
+    assert_eq!(refusal(&busy_rx, 2), "source_identity_expired=true\n");
+    assert_eof(&mut peer);
+
+    let (_, _, text, _) = finished(&rx);
+    for line in [
+        "allow_expired_identity=true",
+        "source_identity_expired=true",
+        "final_category=HOLD_COMPLETE",
+        "auth_status=0",
+    ] {
+        assert!(has_line(&text, line), "missing {line}:\n{text}");
+    }
+    manager.stop(1);
+    let hu = head_unit.join().unwrap();
+    assert!(hu.errors.is_empty(), "{:?}", hu.errors);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn discovery_session_over_a_socket_pair_with_the_test_head_unit() {
     let dir = temp_dir("session");
-    assert!(ensure_identity(&dir, false).contains("tls_self_test=pass"));
+    assert!(ensure_identity(&dir, false, ExpiryPolicy::Refuse).contains("tls_self_test=pass"));
     let (local, remote) = UnixStream::pair().unwrap();
     remote
         .set_read_timeout(Some(Duration::from_millis(20)))
@@ -285,6 +460,8 @@ fn discovery_session_over_a_socket_pair_with_the_test_head_unit() {
     assert_eq!(manager.start(local.into(), &config, events), 4);
     let (_, _, text, _) = finished(&rx);
     for line in [
+        "allow_expired_identity=false",
+        "source_identity_expired=false",
         "final_category=HOLD_COMPLETE",
         "last_completed_stage=discovery",
         "discovery_capabilities=usable",
@@ -315,6 +492,8 @@ fn version_exchange_events_report_and_release() {
     assert_ne!(worker, thread::current().id());
     assert!(has_line(&text, &format!("session_uuid={UUID}")), "{text}");
     assert!(has_line(&text, "io=running"), "{text}");
+    assert!(has_line(&text, "allow_expired_identity=false"), "{text}");
+    assert!(has_line(&text, "source_identity_expired=-"), "{text}");
 
     peer.write_all(&hex(include_str!(
         "../../../protocol/fixtures/version-request.hex"
@@ -728,7 +907,7 @@ fn projection_config_keys_are_strict() {
 #[test]
 fn projection_session_streams_video_and_delivers_input_events() {
     let dir = temp_dir("projection");
-    assert!(ensure_identity(&dir, false).contains("tls_self_test=pass"));
+    assert!(ensure_identity(&dir, false, ExpiryPolicy::Refuse).contains("tls_self_test=pass"));
     let (local, remote) = UnixStream::pair().unwrap();
     remote
         .set_read_timeout(Some(Duration::from_millis(20)))

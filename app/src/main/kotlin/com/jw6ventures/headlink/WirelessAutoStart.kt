@@ -22,6 +22,7 @@ enum class WirelessAutoStart(val reason: String) {
     NO_PINS("no head unit is pinned yet; first use stays manual"),
     NOT_PROJECTION("the saved stop-after is not projection; use Connect for a diagnostic run"),
     IDENTITY_FAILED("the source identity failed to load or self-test"),
+    IDENTITY_EXPIRED("the source identity has expired and the setting that allows it is off"),
     ;
 
     companion object {
@@ -45,6 +46,7 @@ enum class WirelessAutoStart(val reason: String) {
                 pins <= 0 -> NO_PINS
                 !projection -> NOT_PROJECTION
                 identity == AutoStart.Identity.FAILED -> IDENTITY_FAILED
+                identity == AutoStart.Identity.EXPIRED -> IDENTITY_EXPIRED
                 else -> START
             }
 

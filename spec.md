@@ -604,6 +604,16 @@ Report the actual issuer, fingerprint, and chain length. Import success does not
 factory acceptance; require successful AUTH_COMPLETE. Do not bundle third-party private
 keys. See [Ford authentication investigation](docs/ford-auth-investigation.md).
 
+Expired identity (amended 27 December 2026 at James's request) narrows "a currently valid
+time window" and "Validate … validity" above. An expired identity (any certificate in the
+file past its `notAfter`) is still refused by default. Settings → Source identity → Allow an
+expired identity, off by default and turned on only after a warning that some vehicles, and
+possibly all, might not accept one, lets it load, import after its own confirmation, and be
+presented; the head unit decides. Only `notAfter` is relaxed: a not-yet-valid certificate, the
+chain, the key match, the self-test and the head unit's own verification are unchanged. Every
+report records the choice and whether the identity had expired. Lab runs and the harness
+make their own choice and never use the saved setting.
+
 Trial
 
 Source identity

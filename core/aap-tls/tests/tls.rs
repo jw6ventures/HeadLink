@@ -1,8 +1,8 @@
 //! TLS adapter tests against independently configured OpenSSL client peers with their
 //! own generated identities (spec §11.2). The client is plain OpenSSL, not this crate.
 use aap_tls::{
-    client_hello, identity, FailureKind, Identity, PeerDecision, PeerPolicy, ServerConfig,
-    TlsProfile, TlsServer, PLAINTEXT_LIMIT,
+    client_hello, identity, ExpiryPolicy, FailureKind, Identity, PeerDecision, PeerPolicy,
+    ServerConfig, TlsProfile, TlsServer, PLAINTEXT_LIMIT,
 };
 use openssl::{
     asn1::Asn1Time,
@@ -494,9 +494,9 @@ fn identity_is_rsa2048_sha256_non_ca_server_auth_and_persists() {
 
     let dir = std::env::temp_dir().join(format!("aap-tls-identity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let (created, new) = Identity::load_or_create(&dir).unwrap();
+    let (created, new) = Identity::load_or_create(&dir, ExpiryPolicy::Refuse).unwrap();
     assert!(new);
-    let (loaded, new) = Identity::load_or_create(&dir).unwrap();
+    let (loaded, new) = Identity::load_or_create(&dir, ExpiryPolicy::Refuse).unwrap();
     assert!(!new);
     assert_eq!(created.fingerprint(), loaded.fingerprint());
     use std::os::unix::fs::PermissionsExt;
@@ -511,10 +511,10 @@ fn identity_is_rsa2048_sha256_non_ca_server_auth_and_persists() {
     let mut mismatched = id.certificate().to_pem().unwrap();
     mismatched.extend(created_key_pem(&dir));
     std::fs::write(dir.join(identity::FILE_NAME), mismatched).unwrap();
-    let error = Identity::load_or_create(&dir).unwrap_err();
+    let error = Identity::load_or_create(&dir, ExpiryPolicy::Refuse).unwrap_err();
     assert!(error.to_string().contains("does not match"), "{error}");
     std::fs::write(dir.join(identity::FILE_NAME), b"garbage").unwrap();
-    assert!(Identity::load(&dir).is_err());
+    assert!(Identity::load(&dir, ExpiryPolicy::Refuse).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(
@@ -596,7 +596,7 @@ fn supplied_identity_preserves_and_transmits_intermediate_chain() {
     let mut pem = leaf.to_pem().unwrap();
     pem.extend(intermediate.to_pem().unwrap());
     pem.extend(key.private_key_to_pem_pkcs8().unwrap());
-    let identity = Identity::from_pem(&pem).unwrap();
+    let identity = Identity::from_pem(&pem, ExpiryPolicy::Refuse).unwrap();
     assert_eq!(identity.chain().len(), 1);
     assert!(identity
         .summary()
@@ -605,7 +605,7 @@ fn supplied_identity_preserves_and_transmits_intermediate_chain() {
     assert!(!identity.summary().contains("PRIVATE KEY"));
     let dir = std::env::temp_dir().join(format!("aap-chain-{}", identity::random_uuid().unwrap()));
     identity.save(&dir).unwrap();
-    let loaded = Identity::load(&dir).unwrap();
+    let loaded = Identity::load(&dir, ExpiryPolicy::Refuse).unwrap();
     assert_eq!(
         loaded.chain()[0].to_der().unwrap(),
         intermediate.to_der().unwrap()
@@ -631,38 +631,264 @@ fn supplied_identity_preserves_and_transmits_intermediate_chain() {
     let mut wrong = leaf.to_pem().unwrap();
     wrong.extend(root.to_pem().unwrap());
     wrong.extend(key.private_key_to_pem_pkcs8().unwrap());
-    assert!(Identity::from_pem(&wrong)
+    assert!(Identity::from_pem(&wrong, ExpiryPolicy::Refuse)
         .unwrap_err()
         .to_string()
         .contains("leaf-to-issuer"));
-    assert!(Identity::from_pem(&vec![b'x'; identity::PEM_LIMIT + 1]).is_err());
-    let mut expired = X509::builder().unwrap();
-    expired.set_version(2).unwrap();
-    expired.set_serial_number(leaf.serial_number()).unwrap();
-    expired.set_subject_name(leaf.subject_name()).unwrap();
-    expired.set_issuer_name(leaf.subject_name()).unwrap();
-    expired.set_pubkey(&key).unwrap();
-    expired
-        .set_not_before(&Asn1Time::from_unix(1).unwrap())
-        .unwrap();
-    expired
-        .set_not_after(&Asn1Time::from_unix(2).unwrap())
-        .unwrap();
-    expired.sign(&key, MessageDigest::sha256()).unwrap();
-    let mut expired_pem = expired.build().to_pem().unwrap();
-    expired_pem.extend(key.private_key_to_pem_pkcs8().unwrap());
-    assert!(Identity::from_pem(&expired_pem)
-        .unwrap_err()
-        .to_string()
-        .contains("not currently valid"));
+    assert!(
+        Identity::from_pem(&vec![b'x'; identity::PEM_LIMIT + 1], ExpiryPolicy::Refuse).is_err()
+    );
     let encrypted_key = key
         .private_key_to_pem_pkcs8_passphrase(openssl::symm::Cipher::aes_256_cbc(), b"test password")
         .unwrap();
     let mut encrypted_pem = leaf.to_pem().unwrap();
     encrypted_pem.extend(encrypted_key);
-    assert!(Identity::from_pem(&encrypted_pem)
+    assert!(Identity::from_pem(&encrypted_pem, ExpiryPolicy::Refuse)
         .unwrap_err()
         .to_string()
         .contains("encrypted identity"));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+const DAY: i64 = 86_400;
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+struct Issued {
+    cert: X509,
+    key: PKey<Private>,
+}
+
+/// A certificate valid between `days` from now, signed by `issuer` or by itself.
+fn issued(name: &str, issuer: Option<&Issued>, days: (i64, i64)) -> Issued {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    issued_with(name, issuer, days, key, MessageDigest::sha256())
+}
+
+fn issued_with(
+    name: &str,
+    issuer: Option<&Issued>,
+    days: (i64, i64),
+    key: PKey<Private>,
+    digest: MessageDigest,
+) -> Issued {
+    let mut subject = X509NameBuilder::new().unwrap();
+    subject.append_entry_by_nid(Nid::COMMONNAME, name).unwrap();
+    let subject = subject.build();
+    let mut cert = X509::builder().unwrap();
+    cert.set_version(2).unwrap();
+    let serial = BigNum::from_u32(9).unwrap().to_asn1_integer().unwrap();
+    cert.set_serial_number(&serial).unwrap();
+    cert.set_subject_name(&subject).unwrap();
+    cert.set_issuer_name(issuer.map_or(&*subject, |i| i.cert.subject_name()))
+        .unwrap();
+    cert.set_not_before(&Asn1Time::from_unix(unix_now() + days.0 * DAY).unwrap())
+        .unwrap();
+    cert.set_not_after(&Asn1Time::from_unix(unix_now() + days.1 * DAY).unwrap())
+        .unwrap();
+    cert.set_pubkey(&key).unwrap();
+    cert.sign(issuer.map_or(&key, |i| &i.key), digest).unwrap();
+    Issued {
+        cert: cert.build(),
+        key,
+    }
+}
+
+fn identity_pem(certificates: &[&X509], key: &PKey<Private>) -> Vec<u8> {
+    let mut pem = Vec::new();
+    for certificate in certificates {
+        pem.extend(certificate.to_pem().unwrap());
+    }
+    pem.extend(key.private_key_to_pem_pkcs8().unwrap());
+    pem
+}
+
+const VALID: (i64, i64) = (-30, 30);
+const EXPIRED: (i64, i64) = (-30, -1);
+
+/// The kind of the strict refusal, after checking the message says when.
+fn strict_refusal(pem: &[u8]) -> identity::ErrorKind {
+    let error = Identity::from_pem(pem, ExpiryPolicy::Refuse).unwrap_err();
+    assert!(error.to_string().contains("expired on "), "{error}");
+    error.kind()
+}
+
+fn near(actual: i64, expected: i64) -> bool {
+    (actual - expected).abs() < 60
+}
+
+#[test]
+fn an_expired_certificate_anywhere_in_the_file_is_refused_unless_allowed() {
+    let valid_issuer = issued("Issuer", None, VALID);
+    let expired_issuer = issued("Issuer", None, (-30, -2));
+    let expired_leaf = issued("Leaf", Some(&valid_issuer), EXPIRED);
+    let valid_leaf = issued("Leaf", Some(&expired_issuer), VALID);
+    for (leaf, issuer, not_after) in [
+        (&expired_leaf, &valid_issuer, -DAY),
+        (&valid_leaf, &expired_issuer, -2 * DAY),
+    ] {
+        let pem = identity_pem(&[&leaf.cert, &issuer.cert], &leaf.key);
+        let identity::ErrorKind::Expired { not_after_unix } = strict_refusal(&pem) else {
+            panic!("not refused as expired");
+        };
+        assert!(near(not_after_unix, unix_now() + not_after));
+        let allowed = Identity::from_pem(&pem, ExpiryPolicy::Allow).unwrap();
+        assert!(allowed.expired());
+        assert_eq!(allowed.not_after_unix(), not_after_unix);
+        let summary = allowed.summary();
+        for line in [
+            "source_identity_expired=true".to_owned(),
+            format!("source_identity_not_after_unix={not_after_unix}"),
+        ] {
+            assert!(summary.lines().any(|l| l == line), "{line}:\n{summary}");
+        }
+    }
+    // A valid identity is not called expired for having been allowed to be.
+    let leaf = issued("Leaf", Some(&valid_issuer), (-30, 10));
+    let pem = identity_pem(&[&leaf.cert, &valid_issuer.cert], &leaf.key);
+    let identity = Identity::from_pem(&pem, ExpiryPolicy::Allow).unwrap();
+    assert!(!identity.expired());
+    assert!(near(identity.not_after_unix(), unix_now() + 10 * DAY));
+    assert!(identity
+        .summary()
+        .lines()
+        .any(|l| l == "source_identity_expired=false"));
+}
+
+#[test]
+fn an_allowed_expired_identity_is_presented_with_its_chain() {
+    let issuer = issued("Issuer", None, VALID);
+    let leaf = issued("Leaf", Some(&issuer), EXPIRED);
+    let pem = identity_pem(&[&leaf.cert, &issuer.cert], &leaf.key);
+    let identity = Arc::new(Identity::from_pem(&pem, ExpiryPolicy::Allow).unwrap());
+    aap_tls::self_test(identity.clone()).expect("the self-test does not judge expiry");
+    let mut c = client(true, false, |_| {});
+    let mut s = TlsServer::new(&ServerConfig {
+        profile: TlsProfile::Aead,
+        identity: identity.clone(),
+        peer: PeerPolicy::Pinned(vec![c.fingerprint]),
+    })
+    .unwrap();
+    run_handshake(&mut c, &mut s, usize::MAX).unwrap();
+    assert_eq!(
+        *c.seen_server.lock().unwrap(),
+        Some(fingerprint(&leaf.cert))
+    );
+    let received: Vec<_> = c
+        .stream
+        .ssl()
+        .peer_cert_chain()
+        .unwrap()
+        .iter()
+        .map(|c| c.to_der().unwrap())
+        .collect();
+    assert_eq!(
+        received,
+        [leaf.cert.to_der().unwrap(), issuer.cert.to_der().unwrap()]
+    );
+
+    // Allowing it changes nothing about how the head unit's own certificate is judged.
+    let mut c = client(true, false, |_| {});
+    let mut s = TlsServer::new(&ServerConfig {
+        profile: TlsProfile::Aead,
+        identity,
+        peer: PeerPolicy::Pinned(vec![[9; 32]]),
+    })
+    .unwrap();
+    let failure = run_handshake(&mut c, &mut s, usize::MAX).unwrap_err();
+    assert_eq!(failure.kind, FailureKind::CertPolicy, "{}", failure.detail);
+}
+
+#[test]
+fn allowing_expiry_relaxes_no_other_check() {
+    let issuer = issued("Issuer", None, EXPIRED);
+    let leaf = issued("Leaf", Some(&issuer), EXPIRED);
+    let unrelated = issued("Issuer", None, EXPIRED);
+    let future = issued("Leaf", None, (1, 30));
+    let future_issuer = issued("Issuer", None, (1, 30));
+    let expired_under_future = issued("Leaf", Some(&future_issuer), EXPIRED);
+    let small_key = PKey::from_rsa(Rsa::generate(1024).unwrap()).unwrap();
+    let small = issued_with("Leaf", None, EXPIRED, small_key, MessageDigest::sha256());
+    let ec_key = PKey::from_ec_key(
+        EcKey::generate(&EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let ec = issued_with("Leaf", None, EXPIRED, ec_key, MessageDigest::sha256());
+    let rsa_key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let sha384 = issued_with("Leaf", None, EXPIRED, rsa_key, MessageDigest::sha384());
+    let mut encrypted = leaf.cert.to_pem().unwrap();
+    encrypted.extend(
+        leaf.key
+            .private_key_to_pem_pkcs8_passphrase(openssl::symm::Cipher::aes_256_cbc(), b"test")
+            .unwrap(),
+    );
+    let mut oversized = identity_pem(&[&leaf.cert], &leaf.key);
+    oversized.resize(identity::PEM_LIMIT + 1, b'\n');
+
+    let cases: [(&str, Vec<u8>, &str); 11] = [
+        (
+            "not yet valid",
+            identity_pem(&[&future.cert], &future.key),
+            "not yet valid",
+        ),
+        (
+            "not-yet-valid issuer of an expired leaf",
+            identity_pem(
+                &[&expired_under_future.cert, &future_issuer.cert],
+                &expired_under_future.key,
+            ),
+            "not yet valid",
+        ),
+        (
+            "another key",
+            identity_pem(&[&leaf.cert], &issuer.key),
+            "does not match",
+        ),
+        (
+            "RSA-1024",
+            identity_pem(&[&small.cert], &small.key),
+            "not RSA-2048",
+        ),
+        ("EC", identity_pem(&[&ec.cert], &ec.key), "not RSA-2048"),
+        (
+            "SHA-384",
+            identity_pem(&[&sha384.cert], &sha384.key),
+            "not sha256WithRSAEncryption",
+        ),
+        (
+            "chain out of order",
+            identity_pem(&[&leaf.cert, &leaf.cert, &issuer.cert], &leaf.key),
+            "leaf-to-issuer",
+        ),
+        (
+            "chain that does not verify",
+            identity_pem(&[&leaf.cert, &unrelated.cert], &leaf.key),
+            "leaf-to-issuer",
+        ),
+        ("encrypted key", encrypted, "encrypted identity"),
+        ("over 64 KiB", oversized, "exceeds 64 KiB"),
+        (
+            "nine certificates",
+            identity_pem(&[&issuer.cert; 9], &issuer.key),
+            "at most seven chain",
+        ),
+    ];
+    for (case, pem, message) in cases {
+        for policy in [ExpiryPolicy::Allow, ExpiryPolicy::Refuse] {
+            let error = Identity::from_pem(&pem, policy).unwrap_err();
+            assert!(error.to_string().contains(message), "{case}: {error}");
+            // "Expired" promises that allowing it is enough, so none of these may say so.
+            let kind = if message == "not yet valid" {
+                identity::ErrorKind::NotYetValid
+            } else {
+                identity::ErrorKind::Other
+            };
+            assert_eq!(error.kind(), kind, "{case}");
+        }
+    }
 }

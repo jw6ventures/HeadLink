@@ -73,6 +73,7 @@ class ConnectionActivity : Activity() {
         renderState()
         leaveAfterAutoStart()
         offerTrust()
+        offerExpiredImport()
         retryAutoStart()
     }
 
@@ -274,6 +275,11 @@ class ConnectionActivity : Activity() {
     private lateinit var forgetPinsButton: Button
     private lateinit var replaceIdentityButton: Button
     private lateinit var importIdentityButton: Button
+    private lateinit var allowExpiredIdentityCheck: CompoundButton
+    /** The question about [IdentityWork.pendingImport], while it is on screen. */
+    private var expiredImportDialog: AlertDialog? = null
+    /** Shows an expiry that arrives while the screen is open and nothing else is happening. */
+    private val identityExpiryRender = Runnable { renderState() }
     private lateinit var connectButton: Button
     private lateinit var stopButton: Button
     private lateinit var useListedButton: Button
@@ -292,6 +298,7 @@ class ConnectionActivity : Activity() {
     private var diagnosticsRevealed = false
     private lateinit var statusCard: LinearLayout
     private lateinit var statusSentence: TextView
+    private lateinit var identityWarningText: TextView
     private lateinit var statusActionButton: Button
     private lateinit var primaryButton: Button
     private var primaryAction = StatusAction.CONNECT
@@ -413,6 +420,7 @@ class ConnectionActivity : Activity() {
         WirelessAuto.refresh(this)
         renderState()
         offerTrust()
+        offerExpiredImport()
     }
 
     override fun onPause() {
@@ -526,7 +534,18 @@ class ConnectionActivity : Activity() {
             SessionController.note("lab socket requested in a non-debuggable build; ignored")
             return true
         }
-        if (SessionController.stage != Stage.IDLE || !SessionController.identityReady) {
+        // The run's own choice, off unless given: the saved setting decides nothing here,
+        // even where it makes the app show an expired identity as ready.
+        val allowExpiredIdentity = intent.getBooleanExtra(EXTRA_LAB_ALLOW_EXPIRED_IDENTITY, false)
+        val identity = SessionController.identityState(allowExpiredIdentity)
+        if (SessionController.stage == Stage.IDLE && identity == AutoStart.Identity.EXPIRED) {
+            SessionController.note(
+                "lab socket refused: the source identity expired on ${SessionController.identity.expiryDate()} " +
+                    "and $EXTRA_LAB_ALLOW_EXPIRED_IDENTITY was not given",
+            )
+            return true
+        }
+        if (SessionController.stage != Stage.IDLE || identity != AutoStart.Identity.READY) {
             SessionController.note("lab socket requested while ${SessionController.stage.name}; ignored")
             return true
         }
@@ -560,6 +579,7 @@ class ConnectionActivity : Activity() {
             encoderFps = intent.getIntExtra(EXTRA_LAB_ENCODER_FPS, 0),
             sceneArea = intent.getStringExtra(EXTRA_LAB_SCENE_AREA) ?: SessionSettings.SCENE_AREA_CONTENT,
             labSocket = socket,
+            allowExpiredIdentity = allowExpiredIdentity,
         )
         // W2 lab: the same settings over a TCP socket through WirelessLink's wireless path.
         intent.getStringExtra(EXTRA_LAB_WIRELESS_TCP)?.let { target ->
@@ -621,6 +641,10 @@ class ConnectionActivity : Activity() {
         unregisterReceiver(permissionReceiver)
         unregisterReceiver(detachReceiver)
         main.removeCallbacks(autoStartGiveUp)
+        main.removeCallbacks(identityExpiryRender)
+        // Recreated (a rotation), the screen asks again; closed, it is a cancel.
+        expiredImportDialog?.dismiss()
+        if (isFinishing) IdentityWork.cancelImport()
         super.onDestroy()
     }
 
@@ -682,7 +706,7 @@ class ConnectionActivity : Activity() {
         val pins = IdentityWork.trust(this).pins()
         val decision = AutoStart.decide(
             SessionController.stage, saved.autoStart, attached, pins.size,
-            saved.stopAfter == SessionSettings.STOP_AFTER_PROJECTION, identityState(),
+            saved.stopAfter == SessionSettings.STOP_AFTER_PROJECTION, SessionController.identityState(),
         )
         if (decision == AutoStart.WAIT) {
             if (autoStartWaitUntil == null) {
@@ -712,7 +736,7 @@ class ConnectionActivity : Activity() {
      */
     private fun retryAutoStart() {
         if (autoStartWaitUntil == null) return
-        if (SessionController.stage == Stage.IDLE && identityState() == AutoStart.Identity.LOADING) return
+        if (SessionController.stage == Stage.IDLE && SessionController.identityState() == AutoStart.Identity.LOADING) return
         autoStart()
     }
 
@@ -721,15 +745,14 @@ class ConnectionActivity : Activity() {
         main.removeCallbacks(autoStartGiveUp)
     }
 
-    /**
-     * Loading covers both "busy" and "not yet started": a cold process handles the attach
-     * before the worker has even reported. Failed is a finished load with no passing
-     * self-test, which no amount of waiting fixes.
-     */
-    private fun identityState(): AutoStart.Identity = when {
-        SessionController.identityReady -> AutoStart.Identity.READY
-        SessionController.identityBusy || SessionController.identityReport.isEmpty() -> AutoStart.Identity.LOADING
-        else -> AutoStart.Identity.FAILED
+    /** Why Connect does nothing while the source identity cannot be used. */
+    private fun toastIdentityNotReady() {
+        val text = if (SessionController.identityState() == AutoStart.Identity.EXPIRED) {
+            StatusText.expiredUnusable(SessionController.identity.expiryDate())
+        } else {
+            getString(R.string.identity_not_ready)
+        }
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -766,7 +789,7 @@ class ConnectionActivity : Activity() {
         val saved = AppSettings.load(this)
         if (saved.stopAfter != SessionSettings.STOP_AFTER_VERSION && !SessionController.identityReady) {
             // The identity is prepared before attachment, never while a head unit waits.
-            Toast.makeText(this, R.string.identity_not_ready, Toast.LENGTH_LONG).show()
+            toastIdentityNotReady()
             return
         }
         val once = PerAttempt(
@@ -959,7 +982,7 @@ class ConnectionActivity : Activity() {
         if (WirelessLink.active && !WirelessLink.waiting) return
         if (SessionController.stage != Stage.IDLE || SessionController.identityBusy) return
         if (!SessionController.identityReady) {
-            Toast.makeText(this, R.string.identity_not_ready, Toast.LENGTH_LONG).show()
+            toastIdentityNotReady()
             return
         }
         withBluetooth { pickWirelessDevice(choose) { startWireless(it) } }
@@ -1107,6 +1130,49 @@ class ConnectionActivity : Activity() {
             .show()
     }
 
+    /**
+     * The Source identity card's switch, which shows the saved setting and never a wish.
+     * On asks first; off does not. Only [IdentityWork.setAllowExpired] changes it, because
+     * the identity is reloaded with it. A listener on the checked state rather than on
+     * clicks: a [Switch] can also be dragged.
+     */
+    private fun onAllowExpiredIdentity(wanted: Boolean) {
+        if (wanted == AppSettings.load(this).allowExpiredIdentity) return
+        allowExpiredIdentityCheck.isChecked = !wanted
+        if (!wanted) return setAllowExpiredIdentity(false)
+        AlertDialog.Builder(this)
+            .setTitle(StatusText.ALLOW_EXPIRED)
+            .setMessage(R.string.expired_identity_warning)
+            .setPositiveButton(R.string.allow_expired_identity_confirm) { _, _ -> setAllowExpiredIdentity(true) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun setAllowExpiredIdentity(allow: Boolean) {
+        if (!IdentityWork.setAllowExpired(this, allow)) toastIdentityBusy()
+        renderState()
+    }
+
+    private fun toastIdentityBusy() {
+        Toast.makeText(this, R.string.identity_change_busy, Toast.LENGTH_LONG).show()
+    }
+
+    /** Asks about an expired identity chosen to import, whenever one waits and the screen is in front. */
+    private fun offerExpiredImport() {
+        val pending = IdentityWork.pendingImport ?: return
+        if (!resumed || expiredImportDialog != null) return
+        expiredImportDialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.import_expired_title, pending.expiryDate))
+            .setMessage(R.string.expired_identity_warning)
+            .setPositiveButton(R.string.import_expired_confirm) { _, _ ->
+                if (!IdentityWork.confirmImport(this)) toastIdentityBusy()
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> IdentityWork.cancelImport() }
+            .setOnCancelListener { IdentityWork.cancelImport() }
+            .setOnDismissListener { expiredImportDialog = null }
+            .show()
+    }
+
     private fun showNotices() {
         val text =
             try {
@@ -1181,7 +1247,7 @@ class ConnectionActivity : Activity() {
         }
         if (requestCode == REQUEST_IMPORT_IDENTITY) {
             if (!IdentityWork.importIdentity(this, uri)) {
-                Toast.makeText(this, "Stop the session and wait for identity preparation before importing", Toast.LENGTH_LONG).show()
+                toastIdentityBusy()
             }
             return
         }
@@ -1661,25 +1727,19 @@ class ConnectionActivity : Activity() {
         forgetPinsButton.isEnabled = idle
         replaceIdentityButton.isEnabled = idle && !SessionController.identityBusy
         importIdentityButton.isEnabled = idle && !SessionController.identityBusy
-        val identity = parseReport(SessionController.identityReport.toByteArray())
+        renderIdentity(idle)
+        val identity = SessionController.identity
         val pins = IdentityWork.trust(this).pins()
         trustText.text = getString(
             R.string.trust_line,
             when {
                 SessionController.identityBusy -> getString(R.string.identity_busy)
-                identity["identity_error"] != null -> "error: ${identity["identity_error"]}"
-                else -> identity["source_identity_fingerprint_sha256"] ?: "-"
+                identity.error != null -> "error: ${identity.error}"
+                else -> identity.fingerprint ?: "-"
             },
-            identity["tls_self_test"] ?: "-",
+            identity.selfTest ?: "-",
             if (pins.isEmpty()) getString(R.string.no_pins) else pins.joinToString("\n"),
         )
-        val fingerprint = identity["source_identity_fingerprint_sha256"]
-        identityStatusText.text = when {
-            SessionController.identityBusy -> getString(R.string.identity_status_busy)
-            identity["identity_error"] != null -> getString(R.string.identity_status_error, identity["identity_error"])
-            fingerprint != null -> getString(R.string.identity_status_ready, fingerprint.take(16))
-            else -> getString(R.string.identity_status_busy)
-        }
         stopButton.isEnabled = stage != Stage.IDLE && stage != Stage.STOPPING
         useListedButton.visibility =
             if (stage == Stage.ARMED && attempt?.mismatchCandidate != null) View.VISIBLE else View.GONE
@@ -1699,6 +1759,33 @@ class ConnectionActivity : Activity() {
         renderTabs()
     }
 
+    /** The Source identity card: the setting, and the identity in use or why it cannot be. */
+    private fun renderIdentity(idle: Boolean) {
+        allowExpiredIdentityCheck.isChecked = AppSettings.load(this).allowExpiredIdentity
+        allowExpiredIdentityCheck.isEnabled = idle && !SessionController.identityBusy
+        val identity = SessionController.identity
+        val fingerprint = identity.fingerprint
+        val expired = usableExpiry()
+        identityStatusText.text = when {
+            SessionController.identityBusy -> getString(R.string.identity_status_busy)
+            SessionController.identityState() == AutoStart.Identity.EXPIRED -> StatusText.expiredUnusable(identity.expiryDate())
+            identity.error != null -> getString(R.string.identity_status_error, identity.error)
+            fingerprint != null -> listOfNotNull(
+                getString(R.string.identity_status_ready, fingerprint.take(16)),
+                expired?.let(StatusText::expiredWarning),
+            ).joinToString("\n")
+            else -> getString(R.string.identity_status_busy)
+        }
+        main.removeCallbacks(identityExpiryRender)
+        val untilExpiry = identity.notAfterUnix?.let { (it + 1) * 1000 - System.currentTimeMillis() } ?: return
+        // Further off than a day, some other event or a return to the screen renders first.
+        if (untilExpiry in 1..DAY_MS) main.postDelayed(identityExpiryRender, untilExpiry)
+    }
+
+    /** The day the identity in use expired, or null if it has not or may not be used. */
+    private fun usableExpiry(): String? = SessionController.identity
+        .takeIf { SessionController.identityReady && it.expired(System.currentTimeMillis()) }?.expiryDate()
+
     /**
      * Home: the status in words, the one large button, the route in words and the
      * favorites. The status card's own button carries only the actions the large button
@@ -1715,10 +1802,16 @@ class ConnectionActivity : Activity() {
             // Events are cleared when an attempt begins, so this is this attempt's unplug.
             unplugged = SessionController.events.any { it.contains("accessory detached") },
             mismatch = stage == Stage.ARMED && attempt?.mismatchCandidate != null,
-            identityPreparing = identityState() == AutoStart.Identity.LOADING,
+            identityPreparing = SessionController.identityState() == AutoStart.Identity.LOADING,
             trusted = pins > 0,
             refused = SessionController.headUnitRefused,
+            unusableSince = SessionController.identity.expiryDate()
+                .takeIf { SessionController.identityState() == AutoStart.Identity.EXPIRED },
+            attemptIdentityExpired = attempt?.identityExpired == true,
         )
+        val warning = StatusText.homeWarning(stage, usableExpiry())
+        identityWarningText.visibility = if (warning != null) View.VISIBLE else View.GONE
+        identityWarningText.text = warning
         // A live region announces every setText, and every session event renders.
         if (statusSentence.text.toString() != status.sentence) statusSentence.text = status.sentence
         statusCard.backgroundTintList = getColorStateList(
@@ -3007,6 +3100,11 @@ class ConnectionActivity : Activity() {
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
         }
+        allowExpiredIdentityCheck = Switch(this).apply {
+            text = StatusText.ALLOW_EXPIRED
+            minHeight = ui.dp(48)
+            setOnCheckedChangeListener { _, checked -> onAllowExpiredIdentity(checked) }
+        }
         val noticesButton = button(R.string.notices) { showNotices() }
         // W0 (docs/connecting.md, "Wireless"): its own screen, which asks for Nearby devices
         // when it opens and not before.
@@ -3045,12 +3143,14 @@ class ConnectionActivity : Activity() {
             // Connecting, projecting and failures are announced, not only drawn.
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        identityWarningText = ui.primary(TextView(this))
         statusActionButton = Button(this).apply { setOnClickListener { onCardAction() } }
         statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.status_background)
             setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(16))
             addView(statusSentence)
+            addView(identityWarningText)
             addView(statusActionButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         primaryButton = ui.primaryButton { onPrimary() }
@@ -3238,6 +3338,7 @@ class ConnectionActivity : Activity() {
                 ui.caption().apply { setText(R.string.settings_identity_caption) },
                 identityStatusText,
                 importIdentityButton,
+                ui.withHelp(allowExpiredIdentityCheck, R.string.allow_expired_identity_label, R.string.allow_expired_identity_help),
             ),
             ui.card(
                 ui.title(R.string.settings_media),
@@ -3640,6 +3741,8 @@ class ConnectionActivity : Activity() {
         const val EXTRA_LAB_STOP_AFTER = "lab_stop_after"
         const val EXTRA_LAB_PROFILE = "lab_profile"
         const val EXTRA_LAB_KEEPALIVE = "lab_keepalive"
+        /** Use the source identity even if it has expired (boolean); off unless given, whatever is saved. */
+        const val EXTRA_LAB_ALLOW_EXPIRED_IDENTITY = "lab_allow_expired_identity"
         const val EXTRA_LAB_PROJECTION_MS = "lab_projection_ms"
         const val EXTRA_LAB_SENSORS = "lab_sensors"
         const val EXTRA_LAB_SENSOR_LOCATION = "lab_sensor_location"
@@ -3726,6 +3829,7 @@ class ConnectionActivity : Activity() {
         private const val TAB_SETTINGS = 3
         private const val TAB_DIAGNOSTICS = 4
         private const val STATE_TAB = "tab"
+        private const val DAY_MS = 86_400_000L
 
         /** Adaptive zoom's band rows, slowest first, as [AdaptiveZoomSettings.levels] reads them. */
         private val ADAPTIVE_ZOOM_BAND_LABELS = listOf(

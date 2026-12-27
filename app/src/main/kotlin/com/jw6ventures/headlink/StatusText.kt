@@ -60,6 +60,27 @@ object StatusText {
      */
     const val AUTH_REJECTED = "-3"
 
+    /** The native session's final category for a TLS alert the head unit sent. */
+    const val PEER_ALERT = "TLS_ALERT_PEER"
+
+    /** The Settings switch's label, for the sentences that send the operator to it. */
+    const val ALLOW_EXPIRED = "Allow an expired identity"
+
+    /** Home and the Source identity card, while the identity has expired and may not be used. */
+    fun expiredUnusable(date: String): String =
+        "The source identity expired on $date. It can't be used unless you import a new one or turn on $ALLOW_EXPIRED"
+
+    /** The Source identity card's standing warning, while an expired identity may be used. */
+    fun expiredWarning(date: String): String =
+        "The source identity expired on $date. The vehicle may refuse it"
+
+    /**
+     * Home's line under the status: [expiredWarning] while idle and while connecting, or null.
+     * [date] is when an identity that may be used all the same expired, or null for none.
+     */
+    fun homeWarning(stage: Stage, date: String?): String? =
+        date?.takeIf { stage < Stage.PROJECTING }?.let(::expiredWarning)
+
     /**
      * [stage] and [finalCategory] are [SessionController]'s; [authStatus] is the native
      * report's `auth_status`, or null. [unplugged] says the current or last attempt saw its
@@ -73,6 +94,10 @@ object StatusText {
      * [SessionController.headUnitRefused]: a head unit was turned away as unknown and none
      * has connected since, so idle keeps asking whether to trust it whatever the attempts
      * after it ended as (the car re-attaching and failing some other way, mostly).
+     * [unusableSince] is the day the source identity expired when the setting that allows it
+     * is off: no attempt can start, so idle says that before anything else.
+     * [attemptIdentityExpired] is [Attempt.identityExpired]: a refusal by the head unit then
+     * also says that may be why.
      */
     @JvmOverloads
     fun of(
@@ -86,8 +111,21 @@ object StatusText {
         identityPreparing: Boolean = false,
         trusted: Boolean = true,
         refused: Boolean = false,
+        unusableSince: String? = null,
+        attemptIdentityExpired: Boolean = false,
     ): Status = when (stage) {
-        Stage.IDLE -> idle(finalCategory, authStatus, autoStart, unplugged, identityPreparing, trusted, refused)
+        Stage.IDLE -> {
+            val status = if (unusableSince != null) {
+                Status(expiredUnusable(unusableSince), StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
+            } else {
+                idle(finalCategory, authStatus, autoStart, unplugged, identityPreparing, trusted, refused)
+            }
+            if (attemptIdentityExpired && identityRefused(finalCategory, authStatus)) {
+                Status("${status.sentence}. $EXPIRY_MAY_BE_WHY", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
+            } else {
+                status
+            }
+        }
         Stage.ARMED ->
             if (mismatch) {
                 Status("A USB device is connected, but it doesn't look like a head unit", StatusAction.USE_LISTED, StatusTone.PROBLEM)
@@ -108,6 +146,12 @@ object StatusText {
      */
     fun notification(stage: Stage, destination: String?): String =
         of(stage, "-", null, autoStart = false, destination = destination).sentence
+
+    private const val EXPIRY_MAY_BE_WHY = "The identity has expired, which may be why the head unit refused it"
+
+    /** The attempt ended because the head unit refused it: after TLS, or by an alert during it. */
+    private fun identityRefused(category: String, authStatus: String?): Boolean =
+        category == PEER_ALERT || (category == "AUTH_FAILED" && authStatus == AUTH_REJECTED)
 
     private fun projecting(destination: String?): String =
         if (destination.isNullOrBlank()) "Projecting" else "Projecting · routing to $destination"

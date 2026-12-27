@@ -77,6 +77,9 @@ object SessionReport {
             appendLine("tls_profile=${attempt?.settings?.tlsProfile ?: "-"}")
             appendLine("first_use_armed=${attempt?.settings?.armedFirstUse ?: "-"}")
             appendLine("pins_at_start=${attempt?.settings?.pins?.joinToString(",")?.ifEmpty { "-" } ?: "-"}")
+            appendLine("allow_expired_identity=${attempt?.settings?.allowExpiredIdentity ?: "-"}")
+            // As the attempt found it; [trust] below says how the identity is now.
+            appendLine("identity_expired_at_start=${attempt?.identityExpired ?: "-"}")
             appendLine("last_completed=${SessionController.lastCompleted}")
             appendLine("final_category=${SessionController.finalCategory}")
             appendLine("final_detail=${SessionController.finalDetail}")
@@ -88,7 +91,7 @@ object SessionReport {
             appendLine()
             appendLine("[trust]")
             appendLine("identity_busy=${SessionController.identityBusy}")
-            appendLine(SessionController.identityReport.ifEmpty { "identity=-" }.trimEnd())
+            appendLine(SessionController.identity.reportLines(System.currentTimeMillis()))
             appendLine("pinned_head_units=${IdentityWork.trust(context).pins().joinToString(",").ifEmpty { "-" }}")
             appendLine()
             appendLine("[events]")
