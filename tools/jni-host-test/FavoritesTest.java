@@ -14,7 +14,7 @@ public final class FavoritesTest {
         onlyAPlaceCanBeAFavorite();
         theStoredFormReadsBackWhole();
         aBadLineDropsOnlyItself();
-        aPlaceArrivedAtIsSavedOnlyOnce();
+        aPlaceNearASavedOneIsThatPlace();
         theRecentPlaceTopsTheTileUnlessSaved();
         aMovedPlaceLeavesTheRestInOrder();
         System.out.println("jni-host-test: ok " + passed + " favorites checks");
@@ -73,10 +73,10 @@ public final class FavoritesTest {
     }
 
     /**
-     * Arriving makes the destination the recent one unless a saved place is already there
-     * (Navigation.arrived): the same address shared again lands a few metres off.
+     * A destination at a saved place is that place, not a recent one (Recents.recorded): the
+     * same address shared again lands a few metres off.
      */
-    private static void aPlaceArrivedAtIsSavedOnlyOnce() {
+    private static void aPlaceNearASavedOneIsThatPlace() {
         List<Favorite> places = new ArrayList<>();
         check(!Favorite.Companion.saved(places, 30.2672, -97.7431), "nothing is saved in an empty list");
         places.add(new Favorite("Home", 30.2672, -97.7431));

@@ -32,10 +32,10 @@ data class Favorite(val name: String, val latitude: Double, val longitude: Doubl
             favorites.any { RouteFollower.distance(it.latitude, it.longitude, latitude, longitude) <= SAME_PLACE_M }
 
         /**
-         * What the dashboard tile lists: [recent], the last place arrived at, on top of the
-         * saved [favorites], unless there is none or it is one of them by now (saved since,
-         * within [SAME_PLACE_M]): the tile's one-tap way back to the last trip, which never
-         * joins the saved list.
+         * What the dashboard tile lists: [recent], the newest of the recent destinations
+         * ([Recents]), on top of the saved [favorites], unless there is none or it is one of
+         * them (within [SAME_PLACE_M]): the tile's one-tap way back to the last trip, which
+         * never joins the saved list.
          */
         fun tile(favorites: List<Favorite>, recent: Favorite?): List<Favorite> =
             if (recent == null || saved(favorites, recent.latitude, recent.longitude)) favorites

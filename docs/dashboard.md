@@ -470,8 +470,9 @@ player app. The progress row is host-tested only, not yet seen on a phone or hea
     beat more and smaller ones. Even so, each is about 50 px tall at 480-line displays,
     the smallest target on the dashboard.
   - **Tap a row** to route there.
-  - **Recent destination:** the most recent one sits on top, with a drawn history icon. It
-    occupies one slot that each arrival replaces, and it is never added to the saved list.
+  - **Recent destination:** the place last set as a destination that is not a favourite sits
+    on top, with a drawn history icon. Only that one is listed, and it is never added to the
+    saved list. The phone's Home screen lists the last five.
   - **Empty:** the tile shows "No favorites yet / Add them on the phone", sized to fit.
   - **Editing:** the list is edited on the phone and reaches a running dashboard live.
 - **Trip panel.** While a route exists, the panel takes this tile's place, and has one even

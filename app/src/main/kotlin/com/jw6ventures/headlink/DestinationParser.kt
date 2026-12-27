@@ -25,6 +25,9 @@ enum class DestinationSource(val label: String) {
     /** A tap on the dashboard's favorites tile: a place saved on the connection screen. */
     FAVORITE("favorite"),
 
+    /** A row of the connection screen's recent destinations. */
+    RECENT("recent"),
+
     /** A suggestion picked from the connection screen's typed search over OsmAnd's maps (P11.4). */
     SEARCH("search"),
 

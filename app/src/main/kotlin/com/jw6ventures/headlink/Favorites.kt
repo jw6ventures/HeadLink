@@ -3,8 +3,8 @@ package com.jw6ventures.headlink
 import android.content.Context
 
 /**
- * The driver's saved places, kept across sessions and app restarts, the one place last
- * arrived at, and the dashboard's live view of both.
+ * The driver's saved places and recent destinations ([Recents]), kept across sessions and
+ * app restarts, and the live view the dashboard and the phone's Home screen have of them.
  *
  * Main-thread state, like [Navigation]. The list is edited on the connection screen and
  * read by the projected dashboard, which may be running at the time: a place added
@@ -14,39 +14,46 @@ import android.content.Context
 object Favorites {
     private const val FILE = "favorites"
     private const val PLACES = "places"
-    private const val RECENT = "recent"
+
+    /** Named for the single place earlier builds kept here; [Recents.decode] reads that too. */
+    private const val RECENTS = "recent"
 
     private var loaded: List<Favorite>? = null
-    private var recentLoaded = false
-    private var recent: Favorite? = null
+    private var loadedRecents: List<Favorite>? = null
     private val listeners = mutableListOf<(List<Favorite>, Favorite?) -> Unit>()
 
     /** Every saved place, in the driver's order; added ones at the end. */
     fun list(context: Context): List<Favorite> =
         loaded ?: Favorite.decode(prefs(context).getString(PLACES, null)).also { loaded = it }
 
+    /** The recent destinations, newest first: at most [Recents.MAX], none of them a saved place. */
+    fun recents(context: Context): List<Favorite> =
+        loadedRecents ?: Recents.decode(prefs(context).getString(RECENTS, null), list(context)).also { loadedRecents = it }
+
     /**
-     * The place last arrived at ([Navigation.arrived]), or null. The dashboard tile lists
-     * it above the saved places unless it is one of them ([Favorite.tile]).
+     * Puts [place], just set as a destination, on top of the recent ones ([Recents.recorded]).
+     * False when it is a saved place, which changes nothing.
      */
-    fun recent(context: Context): Favorite? {
-        if (!recentLoaded) {
-            recent = Favorite.decode(prefs(context).getString(RECENT, null)).firstOrNull()
-            recentLoaded = true
-        }
-        return recent
+    fun recordRecent(context: Context, place: Favorite): Boolean {
+        val current = recents(context)
+        val recorded = Recents.recorded(current, list(context), place)
+        if (recorded === current) return false
+        storeRecents(context, recorded)
+        return true
     }
 
     /**
-     * Makes [place] the recent destination, replacing the last one: one slot, never a
-     * history, and never added to the saved places.
+     * Removes [place] from the recent destinations, found by value: a list that changed
+     * behind a dialog never loses another entry. False when it is no longer there.
      */
-    fun setRecent(context: Context, place: Favorite) {
-        recent = place
-        recentLoaded = true
-        prefs(context).edit().putString(RECENT, Favorite.encode(listOf(place))).apply()
-        notifyListeners(context)
+    fun removeRecent(context: Context, place: Favorite): Boolean {
+        val current = recents(context)
+        if (place !in current) return false
+        storeRecents(context, current - place)
+        return true
     }
+
+    fun clearRecents(context: Context) = storeRecents(context, emptyList())
 
     /**
      * Appends [favorite]. False when the list is full: the caller says so, and nothing is
@@ -64,14 +71,6 @@ object Favorites {
         store(context, favorites.take(Favorite.MAX))
     }
 
-    /** Empties the recent slot, so the lab's tile lists only the rows it was given. */
-    fun clearRecent(context: Context) {
-        recent = null
-        recentLoaded = true
-        prefs(context).edit().remove(RECENT).apply()
-        notifyListeners(context)
-    }
-
     /** Removes the place at [index], if there is one. */
     fun remove(context: Context, index: Int) {
         val current = list(context)
@@ -86,7 +85,7 @@ object Favorites {
         if (moved !== current) store(context, moved)
     }
 
-    /** Told after every change, on the main thread, with every saved place and the recent one. */
+    /** Told after every change, on the main thread, with every saved place and the newest recent one. */
     fun addListener(listener: (List<Favorite>, Favorite?) -> Unit) {
         if (listener !in listeners) listeners += listener
     }
@@ -95,16 +94,28 @@ object Favorites {
         listeners -= listener
     }
 
+    /** Every change to the saved places comes here, so a place just saved stops being a recent. */
     private fun store(context: Context, favorites: List<Favorite>) {
+        val recents = Recents.apartFrom(recents(context), favorites)
         loaded = favorites
-        prefs(context).edit().putString(PLACES, Favorite.encode(favorites)).apply()
+        loadedRecents = recents
+        prefs(context).edit()
+            .putString(PLACES, Favorite.encode(favorites))
+            .putString(RECENTS, Favorite.encode(recents))
+            .apply()
+        notifyListeners(context)
+    }
+
+    private fun storeRecents(context: Context, recents: List<Favorite>) {
+        loadedRecents = recents
+        prefs(context).edit().putString(RECENTS, Favorite.encode(recents)).apply()
         notifyListeners(context)
     }
 
     private fun notifyListeners(context: Context) {
         val saved = list(context)
-        val recent = recent(context)
-        listeners.toList().forEach { it(saved, recent) }
+        val newest = recents(context).firstOrNull()
+        listeners.toList().forEach { it(saved, newest) }
     }
 
     private fun prefs(context: Context) =

@@ -68,7 +68,7 @@ class ProjectionService : Service() {
     private var notifiedText: String? = null
     private val renderNotification: () -> Unit = { updateNotification() }
 
-    /** Every change to the saved places or the recent one reaches the dashboard being projected, if any. */
+    /** Every change to the saved places or the newest recent one reaches the dashboard being projected, if any. */
     private val favoritesChanged: (List<Favorite>, Favorite?) -> Unit = { list, recent ->
         running?.pipeline?.favorites(list, recent)
     }
@@ -804,8 +804,8 @@ class ProjectionService : Service() {
             pipeline.voiceGuidance(on)
             pipeline.speechAvailable(Speaker.canSpeak())
         }
-        // The saved places and the recent one, so the first projected frame lists them.
-        pipeline.favorites(Favorites.list(this), Favorites.recent(this))
+        // The saved places and the newest recent one, so the first projected frame lists them.
+        pipeline.favorites(Favorites.list(this), Favorites.recents(this).firstOrNull())
         // The cluster hears what guidance says from here on, starting with what it
         // already knows (P6.5).
         Guide.attach(session.handle)

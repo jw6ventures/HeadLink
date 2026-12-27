@@ -150,6 +150,32 @@ class PhoneViews(private val activity: Activity) {
         }
     }
 
+    /**
+     * One place of Home's lists: its name large, its coordinates small, the whole row a touch
+     * target. The caller sets what a tap and a long press do, and may add a view at the end.
+     */
+    fun placeRow(place: Favorite): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        minimumHeight = dp(56)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        background = attributes.getDrawable(0)
+        attributes.recycle()
+        val text = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(primary(TextView(activity)).apply {
+                text = place.name
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            })
+            addView(caption().apply {
+                text = Navigation.coordinates(place.latitude, place.longitude)
+                setPadding(0, 0, 0, 0)
+            })
+        }
+        addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
     /** Views side by side, equal widths. */
     fun row(vararg views: View): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
