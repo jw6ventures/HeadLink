@@ -237,7 +237,7 @@ class DemoScene(layout: SceneLayout, val token: String, private val words: Dashb
             lastRawY,
             lastKey,
             restriction,
-            if (transports == 0L) null else "$lastTransport x$transports",
+            TransportWords.last(lastTransport, transports, words),
             nowPlaying,
         )
     }

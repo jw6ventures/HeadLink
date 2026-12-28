@@ -49,6 +49,7 @@ public final class DashboardWordsTest {
         androidsEscapesAreRead();
         aTripIsWhatItsStateSays();
         whatIsPlayingIsNotReadFromItsText();
+        theLastMediaButtonIsDrawnInTheTablesWords();
         routesToPickAreMarkedAsSuch();
         aClosedPlaceIsMarkedAsSuch();
         whatIsSpokenStaysAsItWas();
@@ -165,6 +166,27 @@ public final class DashboardWordsTest {
         return d.nextFrame(NOON).getMediaIdle();
     }
 
+    /** Drawn on the artist's line when a track names none; the report keeps the button's own name. */
+    private static void theLastMediaButtonIsDrawnInTheTablesWords() {
+        Map<String, String> reversed = markedStrings();
+        reversed.put(Wording.resource(DashboardWord.MEDIA_LAST_BUTTON), "%2$s \u00d7 %1$s");
+        Dashboard english = dashboard(Wording.WORDS);
+        Dashboard other = dashboard(Wording.table(reversed));
+        for (Dashboard d : List.of(english, other)) {
+            d.nowPlaying(true, "playing", "", "A track", "");
+            Dashboard.Snapshot s = d.nextFrame(NOON);
+            check(s.getArtist() == null && s.getTransport() == null, "no artist, and no button yet");
+        }
+        String[] buttons = {"play-pause", "play", "pause", "stop", "previous", "rewind", "fast-forward", "next", "next"};
+        for (int i = 0; i < buttons.length; i++) {
+            english.transport(buttons[i]);
+            other.transport(buttons[i]);
+            check((buttons[i] + " x" + (i + 1)).equals(english.nextFrame(NOON).getTransport()), "in English: " + buttons[i]);
+            check(((i + 1) + " \u00d7 " + MARK + buttons[i]).equals(other.nextFrame(NOON).getTransport()), "in other words, the count first: " + buttons[i]);
+        }
+        check(english.report().contains("dashboard_last_transport=next\n") && english.report().equals(other.report()), "the report is the same");
+    }
+
     private static void routesToPickAreMarkedAsSuch() {
         for (DashboardWords words : List.of(Wording.WORDS, MARKED)) {
             Dashboard d = dashboard(words);
@@ -214,9 +236,13 @@ public final class DashboardWordsTest {
     // --- helpers ---------------------------------------------------------------------
 
     private static DashboardWords marked() {
+        return Wording.table(markedStrings());
+    }
+
+    private static Map<String, String> markedStrings() {
         Map<String, String> strings = new LinkedHashMap<>();
         Wording.strings(Wording.FILE).forEach((name, text) -> strings.put(name, MARK + text));
-        return Wording.table(strings);
+        return strings;
     }
 
     private static Dashboard dashboard(DashboardWords words) {

@@ -114,6 +114,15 @@ private fun dashboardString(word: DashboardWord): Int = when (word) {
     DashboardWord.MEDIA_RESUME -> R.string.dashboard_media_resume
     DashboardWord.MEDIA_STARTING -> R.string.dashboard_media_starting
     DashboardWord.MEDIA_RESUME_FAILED -> R.string.dashboard_media_resume_failed
+    DashboardWord.MEDIA_LAST_BUTTON -> R.string.dashboard_media_last_button
+    DashboardWord.BUTTON_PLAY_PAUSE -> R.string.dashboard_button_play_pause
+    DashboardWord.BUTTON_PLAY -> R.string.dashboard_button_play
+    DashboardWord.BUTTON_PAUSE -> R.string.dashboard_button_pause
+    DashboardWord.BUTTON_STOP -> R.string.dashboard_button_stop
+    DashboardWord.BUTTON_NEXT -> R.string.dashboard_button_next
+    DashboardWord.BUTTON_PREVIOUS -> R.string.dashboard_button_previous
+    DashboardWord.BUTTON_REWIND -> R.string.dashboard_button_rewind
+    DashboardWord.BUTTON_FAST_FORWARD -> R.string.dashboard_button_fast_forward
     DashboardWord.DRIVE_TIME -> R.string.dashboard_drive_time
     DashboardWord.DRIVE_DISTANCE -> R.string.dashboard_drive_distance
     DashboardWord.DRIVE_AVERAGE -> R.string.dashboard_drive_average

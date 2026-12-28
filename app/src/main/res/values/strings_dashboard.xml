@@ -129,6 +129,16 @@
     <string name="dashboard_media_resume">Resume</string>
     <string name="dashboard_media_starting">Starting…</string>
     <string name="dashboard_media_resume_failed">Couldn\'t resume</string>
+    <!-- The last media button pressed, and how many have been: "next x2". -->
+    <string name="dashboard_media_last_button">%1$s x%2$s</string>
+    <string name="dashboard_button_play_pause">play-pause</string>
+    <string name="dashboard_button_play">play</string>
+    <string name="dashboard_button_pause">pause</string>
+    <string name="dashboard_button_stop">stop</string>
+    <string name="dashboard_button_next">next</string>
+    <string name="dashboard_button_previous">previous</string>
+    <string name="dashboard_button_rewind">rewind</string>
+    <string name="dashboard_button_fast_forward">fast-forward</string>
 
     <!-- The drive tile's rows. -->
     <string name="dashboard_drive_time">Time</string>

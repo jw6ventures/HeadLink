@@ -133,6 +133,17 @@ enum class DashboardWord(val placeholders: Int = 0) {
     MEDIA_STARTING,
     MEDIA_RESUME_FAILED,
 
+    /** The last media button pressed and how many have been, where a track names no artist. */
+    MEDIA_LAST_BUTTON(placeholders = 2),
+    BUTTON_PLAY_PAUSE,
+    BUTTON_PLAY,
+    BUTTON_PAUSE,
+    BUTTON_STOP,
+    BUTTON_NEXT,
+    BUTTON_PREVIOUS,
+    BUTTON_REWIND,
+    BUTTON_FAST_FORWARD,
+
     // The drive tile's rows.
     DRIVE_TIME,
     DRIVE_DISTANCE,

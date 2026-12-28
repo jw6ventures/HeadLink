@@ -1759,6 +1759,7 @@ class Dashboard @JvmOverloads constructor(
         val playing: Boolean,
         /** The bar under the artist, or null with no track length to measure against. */
         val mediaProgress: MediaProgress? = null,
+        /** The last media button and how many there have been, drawn where a track names no artist. */
         val transport: String?,
         val restriction: String,
         val pressedTile: Int,
@@ -4095,7 +4096,7 @@ class Dashboard @JvmOverloads constructor(
             playing = playing,
             mediaProgress = if (idle) null else MediaProgress.at(mediaPositionMs, mediaDurationMs, mediaPositionAt, playing, nowMillis)
                 ?.also { mediaProgressFrames++ },
-            transport = if (transports == 0L) null else "$lastTransport x$transports",
+            transport = TransportWords.last(lastTransport, transports, words),
             restriction = restriction,
             pressedTile = pressedTile,
             pressedMedia = pressedMedia,
