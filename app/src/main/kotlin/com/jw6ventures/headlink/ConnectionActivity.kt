@@ -405,6 +405,8 @@ class ConnectionActivity : Activity() {
         dayNightSpinner.setSelection(saved.dayNight.ordinal)
         // P8.3: likewise the voice toggle beside End route, which is this screen's switch.
         voiceGuidanceCheck.isChecked = saved.voice.enabled
+        // And while this screen stays in front, as each press is saved.
+        LiveDisplay.dayNightListener = { mode -> dayNightSpinner.setSelection(mode.ordinal) }
         // P8.1: the engine is chosen in Android's settings, which this screen links to, so
         // it is looked up again whenever the screen comes back.
         speechEngine = SpeechEngines.default(this)
@@ -419,6 +421,7 @@ class ConnectionActivity : Activity() {
 
     override fun onPause() {
         resumed = false
+        LiveDisplay.dayNightListener = null
         super.onPause()
     }
 
@@ -1640,13 +1643,15 @@ class ConnectionActivity : Activity() {
         sceneSpinner.isEnabled =
             idle && stopAfterSpinner.selectedItem == SessionSettings.STOP_AFTER_PROJECTION
         val dashboard = sceneSpinner.selectedItem == SessionSettings.SCENE_DASHBOARD
-        mapSideSpinner.isEnabled = sceneSpinner.isEnabled && dashboard
-        mapSideRow.visibility = if (dashboard) View.VISIBLE else View.GONE
-        mapShareRow.visibility = mapSideRow.visibility
-        panesCard.visibility = mapSideRow.visibility
-        // The unit is the dashboard header's; the demo scene draws no speed at all.
-        speedUnitSpinner.isEnabled = sceneSpinner.isEnabled && dashboard
-        speedUnitRow.visibility = if (dashboard) View.VISIBLE else View.GONE
+        mapShareRow.visibility = if (dashboard) View.VISIBLE else View.GONE
+        panesCard.visibility = mapShareRow.visibility
+        // Part of the attempt, so locked with it, until a dashboard is up to take a change at
+        // once. The demo scene has no map and draws no speed.
+        val dashboardUp = LiveDisplay.running
+        mapSideSpinner.isEnabled = dashboardUp || (sceneSpinner.isEnabled && dashboard)
+        mapSideRow.visibility = if (dashboardUp || dashboard) View.VISIBLE else View.GONE
+        speedUnitSpinner.isEnabled = mapSideSpinner.isEnabled
+        speedUnitRow.visibility = mapSideRow.visibility
         labelOverLimitMargins(SpeedUnit.entries.getOrElse(speedUnitSpinner.selectedItemPosition) { SpeedUnit.MPH })
         overLimitMarginSpinner.isEnabled = speedLimitCheck.isChecked
         // The destination's name is the operator's own and may be shown here; the report
@@ -3483,11 +3488,16 @@ class ConnectionActivity : Activity() {
         learnPaceCheck.isChecked = saved.routing.learnPace
         showAlternativesCheck.isChecked = saved.routing.showAlternatives
 
+        // A dashboard being projected takes its display settings at once (LiveDisplay).
+        fun save(change: (SavedSettings) -> SavedSettings) {
+            val previous = AppSettings.load(this)
+            LiveDisplay.saved(previous, AppSettings.update(this, change))
+            renderState()
+        }
         fun Spinner.saves(change: (SavedSettings, Int) -> SavedSettings) {
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    AppSettings.update(this@ConnectionActivity) { change(it, position) }
-                    renderState()
+                    save { change(it, position) }
                 }
 
                 override fun onNothingSelected(parent: AdapterView<*>?) {
@@ -3496,10 +3506,7 @@ class ConnectionActivity : Activity() {
             }
         }
         fun CompoundButton.saves(change: (SavedSettings, Boolean) -> SavedSettings) {
-            setOnCheckedChangeListener { _, checked ->
-                AppSettings.update(this@ConnectionActivity) { change(it, checked) }
-                renderState()
-            }
+            setOnCheckedChangeListener { _, checked -> save { change(it, checked) } }
         }
         profileSpinner.saves { s, i -> s.copy(profile = PROFILES[i]) }
         stopAfterSpinner.saves { s, i -> s.copy(stopAfter = SessionSettings.STOP_AFTER[i]) }

@@ -404,30 +404,36 @@ barely audible while turn prompts were fine, which is why both now use
 
 ## Settings
 
-Each change saves at once, but most of these choices are read when a session starts
-(`ProjectionService.startProjection`, `Speaker.bind`), so they take effect at the next
-connection. That includes Read aloud and While speaking. Five things reach a running
-session at once: Hidden apps, the Weather card (`Weather.settings`), the Home Assistant
-button's switch, everything on the Dawarich card, and Day/night
-when changed from the dashboard's own ☀/☾. The Maps tab's Route preferences and Voice
-guidance also apply at once. Controls that configure the session itself (media, audio,
-cluster) are enabled only while idle with Stop after = projection.
+Each change saves at once. What it does to a projection already running differs:
+
+- **At once, on the car's screen within a second:** Speed unit, Clock, Show speed limit,
+  Over-limit margin, Show lane guidance, Map side, Car marker colour, Day/night and the whole
+  Map zoom card (`LiveDisplay`; how each looks: [dashboard.md](dashboard.md#settings-changed-while-projecting)).
+  So do Hidden apps, the Weather card (`Weather.settings`), the Home Assistant button's switch,
+  everything on the Dawarich card, and the Maps tab's Route preferences and Voice guidance.
+- **At the next connection:** Map share, the Dashboard panes card, Read aloud and While
+  speaking, which are read when a session starts (`ProjectionService.startProjection`,
+  `Speaker.bind`).
+- **Not while projecting:** controls that configure the session itself (media, audio,
+  cluster) are enabled only while idle with Stop after = projection. Speed unit and Map side
+  are enabled then too, and also while a dashboard projects.
 
 **Dashboard**
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Speed unit | mph | km/h is the other choice. Sets the header speed and the distances shown on the phone. Hidden with the demo scene. |
-| Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. Takes effect the next time you connect. |
-| Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. Takes effect the next time you connect. |
-| Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect the next time you connect. |
-| Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. Takes effect the next time you connect. |
-| Map side | map left | Map right is the other choice. Hidden with the demo scene. |
+| Speed unit | mph | km/h is the other choice. Every speed, limit and distance on the dashboard, in the spoken prompts, from the voice assistant and on the phone. Hidden with the demo scene, unless a dashboard is projecting. |
+| Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. |
+| Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. |
+| Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. |
+| Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. |
+| Map side | map left | Map right is the other choice. Hidden with the demo scene, unless a dashboard is projecting. |
 | Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect the next time you connect. |
 | Car marker colour | blue | White, yellow, orange, green, red or magenta |
-| Day/night | automatic | Day and night are the other choices. Automatic follows the car's night signal. The dashboard's ☀/☾ button writes the same setting, so this row is re-read whenever the screen returns. |
+| Day/night | automatic | Day and night are the other choices. Automatic follows the car's night signal. The dashboard's ☀/☾ button writes the same setting: this row follows it while the screen is open, and is re-read whenever the screen returns. |
 
-The Clock setting is host-tested only and has not been seen rendered.
+**Verified:** the display settings above and the Map zoom card changed on this screen while a
+dashboard projected, in the emulator lab (`settings` script, [verification.md](verification.md)).
 
 **Dashboard panes** (hidden with the demo scene; all take effect the next time you connect)
 

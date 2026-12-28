@@ -156,7 +156,8 @@ The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the t
   card under the turn and the offer.
 - **Tightest case.** The 726x480 rectangle is the one the host tests hold every element
   to: no overlap, nothing cut, at every size, with the map on either side.
-- **Map side.** The map is on the left by default; the *Map on left* setting moves it.
+- **Map side.** The map is on the left by default; the *Map side* setting moves it,
+  during a projection too ([below](#settings-changed-while-projecting)).
   Which side falls to hand depends on the car, and only the driver's seat can tell.
 - **Relayout.** The car can change the content rectangle mid-session. SYNC 4 sends
   `UPDATE_UI_CONFIG` with new insets a second or two in. `ProjectionPipeline.relayout`
@@ -180,6 +181,29 @@ The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the t
   lifts. The open keypad claims presses first. A finger on a card or button over the map
   is never a pan. Lists (favourites, notifications) use `TouchList` (`FlexTile.kt`): moving
   more than a fifth of a row turns the gesture into a scroll for good.
+
+### Settings changed while projecting
+
+**Where:** `LiveDisplay.kt`, `ProjectionService.displayChanged`, `Dashboard.displayChanged`.
+
+The settings screen hands each saved change to the running dashboard as a `DisplayChange`,
+which holds only what changed. Nothing reconnects, and neither the encoder nor the map
+restarts. A lab attempt keeps the speed unit and map side of its extras until those are
+changed on the screen. The demo scene takes none of it.
+
+- **From the next frame:** speed unit, clock, marker colour, the limit badge and tint, and
+  the over-limit margin, whose number stays when the unit changes. Every distance on
+  show changes with the unit, a place card's too. A question the voice assistant has
+  already asked stays as it was said.
+- **Not under a finger:** the map's side and the lane row, which move the layout, wait for
+  the lift, and what has just moved takes no press at first ([Panes](#panes)). The arrangement,
+  the map's position, zoom and orientation stay. A later relayout keeps the new side.
+- **Map zoom:** under [Map pane](#map-pane), "Adaptive zoom".
+- **Day/night:** the same as pressing ☀/☾, but not counted as a press. The phone's row
+  follows ☀/☾ too.
+
+Verified: host tests (`LiveDisplayTest`), and the emulator lab's `settings` script at 726x480
+([verification.md](verification.md)). Not yet on the truck.
 
 ## Panes
 
@@ -780,8 +804,12 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     own, else the phone's. It is never reported; the band changes are counted.
   - **The driver wins.** A pinch or + or − holds the zoom where it was put until recentre
     is pressed. A panned map, the offer's two-route view and Routes' overview are left alone.
-  - **When it applies.** Read when a session starts, like the other display choices: a
-    change on the phone shows at the next connection.
+  - **Changed on the phone while projecting** (`AdaptiveZoom.change`). A new level for the band
+    on show is glided to at once, without a wait. New waits and a new glide count from the next
+    change of band. Switched on, the speed picks a band at once, as when a session starts.
+    Switched off, the map stays at the level on show and no
+    longer follows the speed; the next session starts at the fixed level. The driver still
+    wins: a held zoom stays where it was put until recentre, and then the new settings hold.
 - **Floating bubbles.** Each is an eighth of the pane:
   - bottom-left: **recentre**, and the **compass** above it, which flips north-up and
     heading-up. The orientation is saved. While Voice input is on, the **mic bubble**
@@ -855,7 +883,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     faster-route offer that comes while a row is up waits too, and is put up with the layout made
     for it. With no row an offer is put up at once.
     If the maneuver is passed under the finger, its row stays, empty, until the lift.
-  - **Setting:** *Show lane guidance*, on by default, read when a session starts. Off removes the
+  - **Setting:** *Show lane guidance*, on by default. Off removes the
     row and nothing else; the cluster has its own switch.
 - **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). With a route or without, a
   badge in the pane's top-right corner shows the limit of the road being driven, under the
@@ -882,7 +910,9 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     10 s. It stays while the car says it stands, as at a red light. Where the limit comes from is in
     [navigation.md](navigation.md#speed-limits).
   - **Settings:** *Show speed limit*, on by default, removes both the badge and the header's
-    tint when off. It and *Over-limit margin* are read when a session starts.
+    tint when off, and ends the lookup of the road's limit (`RoadLimits`). Back on, a new lookup
+    starts, so with no route the badge is back once the app is sure of the road again.
+    *Over-limit margin* counts from the next frame.
 - **Lines on the map** (`MapEngine`, `TrafficLines`):
   - **Route:** cyan `#22C7F0`, 9 px at 240 dpi. The day theme adds a `#0B4F6C` casing
     4 px wider underneath.

@@ -299,7 +299,12 @@ class VoiceTally {
  * contact has several and none is primary or the kind asked for, since a call to the
  * wrong one can't be taken back.
  */
-class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, private val tally: VoiceTally) {
+class VoiceDialog(
+    private val parts: VoiceParts,
+    /** The unit of the distances in the next turn; a change leaves what is already said and shown. */
+    var unit: SpeedUnit,
+    private val tally: VoiceTally,
+) {
     private enum class Purpose { TEXT, CALL }
 
     /** Where a message goes: an SMS to a number, or a notification's own reply. */

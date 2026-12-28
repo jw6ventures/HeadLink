@@ -89,7 +89,10 @@ data class AdaptiveZoomSettings(
  *
  * Pure JVM, like [MapControl], which does the easing; [Dashboard] holds the only one.
  */
-class AdaptiveZoom(val settings: AdaptiveZoomSettings) {
+class AdaptiveZoom(settings: AdaptiveZoomSettings) {
+    var settings: AdaptiveZoomSettings = settings
+        private set
+
     /** The band on show, or -1 before the first speed. */
     var band: Int = -1
         private set
@@ -100,6 +103,19 @@ class AdaptiveZoom(val settings: AdaptiveZoomSettings) {
     /** Band changes this session, for the report. */
     var changes = 0L
         private set
+
+    /**
+     * The driver's settings changed mid-session. A new level for the band on show is what
+     * [level] gives next, and new waits count from the next band change. Switched on, it
+     * starts as a session does: the next speed picks the band at once.
+     */
+    fun change(next: AdaptiveZoomSettings) {
+        if (next.enabled && !settings.enabled) {
+            band = -1
+            candidate = -1
+        }
+        settings = next
+    }
 
     /** The zoom level for [speedMps] at [nowMillis], or null when off or nothing is known yet. */
     fun level(speedMps: Double?, nowMillis: Long): Int? {

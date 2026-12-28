@@ -696,6 +696,8 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   readers on the open maps, never the router's. At most one fix waits, and a newer one
   replaces it. It keeps the nine zoom 16 tiles round the car, about 1.6 km across in
   Texas. It runs during a session that shows the dashboard, with *Show speed limit* on.
+  Switched off and on, the new lookup uses the same thread, so it waits for a read under way
+  and two never read at once (`RoadLimits`).
 - **A map that will not read** costs the limit for that fix and nothing else.
 
 The projection's part of the report has `limit_lookup_*`: fixes and the mean time between

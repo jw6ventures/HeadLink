@@ -47,6 +47,7 @@ public final class VoicePromptsTest {
         stageToggles();
         timingFactors();
         turningGuidanceOnConfirms();
+        aChangedUnitIsInTheNextPrompt();
         upcomingPromptsMatchOnlyWhenWordingStillFits();
         previewingAChainDoesNotConsumeTheNextPrepare();
         System.out.println("jni-host-test: ok " + passed + " voice prompt checks");
@@ -428,6 +429,19 @@ public final class VoicePromptsTest {
         check(inside.onStep(step(1, 0, right, "Main Street", START, 110, 8, new LaterStep[0]), MPH30, 1000L) == null,
             "and is not said twice");
         check(inside.confirm(null, MPH30, 0L) == null, "no step, no confirmation");
+    }
+
+    /** Speed unit changed on the phone mid-drive: the next prompt has it, whatever was rendered ahead. */
+    private static void aChangedUnitIsInTheNextPrompt() {
+        Maneuver right = Maneuvers.INSTANCE.of(TurnCommand.TURN_RIGHT, 0);
+        LaterStep[] none = {};
+        VoicePrompts vp = new VoicePrompts();
+        VoicePrompt early = vp.onStep(step(1, 0, right, "Main Street", START, 790, 59, none), MPH30, 0L);
+        check(text(early).equals("In half a mile, turn right onto Main Street"), "miles before: " + text(early));
+        vp.setUnit(SpeedUnit.KMH);
+        VoicePrompt prepare = vp.onStep(step(1, 0, right, "Main Street", START, 140, 10, none), MPH30, 48_000L);
+        check(prepare != null && prepare.getStage() == PromptStage.PREPARE && text(prepare).contains("metres") && !text(prepare).contains("feet"),
+            "metres after, and the same stages: " + text(prepare));
     }
 
     private static void upcomingPromptsMatchOnlyWhenWordingStillFits() {

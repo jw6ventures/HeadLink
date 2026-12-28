@@ -47,6 +47,7 @@ public final class VoiceDialogTest {
         whichJohn();
         twoMisunderstandingsSendNothing();
         twoPlacesWithPins();
+        aChangedUnitIsInTheNextTurn();
         fivePlacesOnTheMap();
         aPlaceThatIsNotExactSaysSo();
         inexactPlacesInAList();
@@ -171,6 +172,17 @@ public final class VoiceDialogTest {
         VoiceDialog asked = dialog(new VoiceTally());
         Turn question = asked.heard("Text John", world(List.of(JOHN_SMITH)));
         check(!question.getMustHear() && asked.said(false) == null, "an ordinary question may be skipped");
+    }
+
+    /** Speed unit changed on the phone while the search runs: what is asked next has it. */
+    private static void aChangedUnitIsInTheNextTurn() {
+        VoiceDialog dialog = dialog(new VoiceTally());
+        dialog.heard("Navigate to the walmart on 79 in Rockdale", world(List.of()));
+        dialog.setUnit(SpeedUnit.KMH);
+        Turn pick = dialog.found(List.of(place("Walmart Supercenter", 800.0), place("Walmart Neighborhood Market", 3200.0)));
+        String near = SpokenText.INSTANCE.distance(800.0, SpeedUnit.KMH);
+        check(!near.equals(distance(800.0)) && pick.getSay().contains("Walmart Supercenter, " + near + "."), "spoken: " + pick.getSay());
+        check(pick.getPanel().getRows().get(0).getDetail().equals("Rockdale · " + near), "and on the panel");
     }
 
     private static Place place(String label, double metres) {

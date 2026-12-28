@@ -333,7 +333,8 @@ Rules that keep it quiet:
 
 **What is said.**
 
-- **Distances in words**, in the header speed unit's system. Imperial: feet rounded to
+- **Distances in words**, in the header speed unit's system. The unit changed on the phone
+  during a drive is in the next prompt; one being spoken finishes in the old. Imperial: feet rounded to
   100 up to and including 1000 ft, then "a quarter mile", "half a mile", "three quarters
   of a mile", "1 mile", then half miles ("1 and a half miles"). Feet go up to 1000 so that
   a 30 mph Prepare (about 200 m) is "600 feet", not "a quarter mile". Metric: metres
