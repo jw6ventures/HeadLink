@@ -100,7 +100,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="grow_map_on_route_help">While a route exists the map takes one step more than Map share: a third becomes half, half becomes two thirds. Takes effect the next time you connect.</string>
     <string name="call_popup_label">Call pop-up</string>
     <string name="call_popup_help">A call opens over everything beside the map, with its buttons as large as they fit. Minimise makes it a card on a tile; tapping the card opens it again. Off, a call is only ever a card on a tile. Needs Call controls. Takes effect the next time you connect.</string>
-    <string name="speed_unit_help">Speed unit (the dashboard header; every source reports metres per second)</string>
+    <string name="speed_unit_help">Speed unit: speeds, speed limits and distances on the dashboard, in spoken prompts and here. The over-limit margin keeps its number.</string>
     <string name="route_input_invalid">Enter a destination as lat,lon, or two points as lat,lon lat,lon</string>
     <string name="clear_route">Clear route</string>
     <string name="destination_label">Route here with HeadLink</string>
@@ -135,13 +135,13 @@ Incomplete from a previous run: %3$s</string>
     <string name="auto_start_help">Connect when plugged in (only a car already trusted)</string>
     <string name="marker_colour_label">Car marker colour</string>
     <string name="clock_format_label">Clock</string>
-    <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here. Takes effect the next time you connect.</string>
+    <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here.</string>
     <string name="speed_limit_label">Show speed limit</string>
-    <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts. Takes effect the next time you connect.</string>
+    <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts.</string>
     <string name="over_limit_margin_label">Over-limit margin</string>
-    <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone. Takes effect the next time you connect.</string>
+    <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone.</string>
     <string name="lane_guidance_label">Show lane guidance</string>
-    <string name="lane_guidance_help">Near a turn or an exit, the turn card shows the lanes of the road you are on and which of them your route uses, where the map has them: within a mile on motorways and trunk roads, a quarter of a mile on other roads. The lanes are the map\'s and can be out of date: the road\'s own markings are the ones that count. Takes effect the next time you connect.</string>
+    <string name="lane_guidance_help">Near a turn or an exit, the turn card shows the lanes of the road you are on and which of them your route uses, where the map has them: within a mile on motorways and trunk roads, a quarter of a mile on other roads. The lanes are the map\'s and can be out of date: the road\'s own markings are the ones that count.</string>
     <string name="day_night_label">Day/night</string>
     <string name="notifications_on_dashboard">Notifications on the dashboard</string>
     <string name="call_controls">Call controls</string>
@@ -202,7 +202,7 @@ Incomplete from a previous run: %3$s</string>
     <!-- Settings → Map zoom (docs/dashboard.md, "Adaptive zoom"). -->
     <string name="adaptive_zoom_title">Map zoom</string>
     <string name="adaptive_zoom_label">Zoom with speed</string>
-    <string name="adaptive_zoom_help">While the map follows the car, it zooms in for street detail at low speed and out to see farther ahead at highway speed, using the zoom level you pick for each speed below. Pinching the map or pressing + or − holds the zoom where you put it until you press recentre. Changes take effect at the next connection.</string>
+    <string name="adaptive_zoom_help">While the map follows the car, it zooms in for street detail at low speed and out to see farther ahead at highway speed, using the zoom level you pick for each speed below. Pinching the map or pressing + or − holds the zoom where you put it until you press recentre.</string>
     <string name="adaptive_zoom_band_0">Under 20 mph</string>
     <string name="adaptive_zoom_band_1">20 to 40 mph</string>
     <string name="adaptive_zoom_band_2">40 to 55 mph</string>

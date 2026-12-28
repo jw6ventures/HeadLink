@@ -1294,6 +1294,10 @@ class DashboardLayout @JvmOverloads constructor(
     fun arranged(next: Arrangement): DashboardLayout =
         if (next == arrangement) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, next, laneRow)
 
+    /** The same panes, with the map on the left or on the right. */
+    fun withMapSide(left: Boolean): DashboardLayout =
+        if (left == mapOnLeft) this else DashboardLayout(x, y, width, height, left, offerLayout, arrangement, laneRow)
+
     /** The same panes, with the turn card's lane row [shown] or not. */
     fun withLaneRow(shown: Boolean): DashboardLayout =
         if (shown == laneRow) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, arrangement, shown)
@@ -1615,7 +1619,9 @@ data class TripPanel(
 
 /**
  * The display choices a dashboard starts a session with (P7.2, P7.3, P7.6), read from
- * [AppSettings] when projection starts.
+ * [AppSettings] when projection starts. Those a [DisplayChange] carries, changed on the phone
+ * later, reach the running dashboard through [Dashboard.displayChanged]; [weather],
+ * [alertLevel] and [homeAssistant] have calls of their own; the rest wait for the next session.
  *
  * Here rather than in [AttemptSettings] because two of them change on the dashboard
  * itself mid-session (☀/☾ and Ⓟ), and because a lab run builds its attempt from extras
@@ -1693,8 +1699,8 @@ class Dashboard @JvmOverloads constructor(
     private val zone: ZoneId,
     /** Every fixed word it draws or hands to the drawing. */
     private val words: DashboardWords,
-    /** The unit the header spells the speed in; the operator's choice for this attempt. */
-    private val speedUnit: SpeedUnit = SpeedUnit.MPH,
+    /** The unit speeds and distances start in; the operator's choice for this attempt. */
+    speedUnit: SpeedUnit = SpeedUnit.MPH,
     /** Which way is up in the map pane when the session starts; the driver's last choice. */
     mapOrientation: MapOrientation = MapOrientation.NORTH_UP,
     /**
@@ -1709,7 +1715,14 @@ class Dashboard @JvmOverloads constructor(
 ) {
 
     private val panes = choices.panes
-    private val laneGuidance = choices.laneGuidance
+    private var speedUnit = speedUnit
+
+    /** The side the driver wants the map on and whether they want lanes: in force from the next [settle]. */
+    private var mapOnLeft = layout.mapOnLeft
+    private var laneGuidanceWanted = choices.laneGuidance
+
+    /** [laneGuidanceWanted] as last settled, so a row on show keeps its lanes while a finger holds it. */
+    private var laneGuidance = laneGuidanceWanted
 
     /**
      * Where everything is now. Changes only between frames and never under a finger
@@ -1719,10 +1732,30 @@ class Dashboard @JvmOverloads constructor(
     var layout: DashboardLayout = layout.arranged(PaneRules.arrange(PaneState(panes)))
         private set
 
-    /** The head unit moved the content rectangle: the same panes in the new one, at once. */
+    /** The head unit moved the content rectangle: the same panes in the new one, on the same sides, at once. */
     @Synchronized
-    fun relayout(updated: DashboardLayout) {
-        adopt(updated.arranged(layout.arrangement).withLaneRow(layout.laneRow))
+    fun relayout(x: Int, y: Int, width: Int, height: Int) {
+        adopt(DashboardLayout(x, y, width, height, layout.mapOnLeft).arranged(layout.arrangement).withLaneRow(layout.laneRow))
+    }
+
+    /**
+     * Display settings changed on the phone, in force from the next frame. What moves the
+     * layout, the map's side and the lane row, waits for [settle], so never under a finger.
+     * Day/night is as ☀/☾ would leave it, but neither saved again nor counted as a press.
+     */
+    @Synchronized
+    fun displayChanged(change: DisplayChange) {
+        change.speedUnit?.let { speedUnit = it }
+        change.clockFormat?.let { clockFormat = it }
+        change.mapOnLeft?.let { mapOnLeft = it }
+        change.markerColour?.let { markerColour = it }
+        change.adaptiveZoom?.let(adaptiveZoom::change)
+        change.speedLimit?.let { speedLimitSettings = it }
+        change.laneGuidance?.let { laneGuidanceWanted = it }
+        change.dayNight?.let {
+            dayNight = it
+            noteResolved()
+        }
     }
 
     /** Immutable values for one drawn frame. */
@@ -1968,10 +2001,10 @@ class Dashboard @JvmOverloads constructor(
     private var headUnitNight: Boolean? = null
     private var dayNight = choices.dayNight
     private val rememberedNight = choices.rememberedNight
-    private val markerColour = choices.markerColour
-    private val clockFormat = choices.clockFormat
+    private var markerColour = choices.markerColour
+    private var clockFormat = choices.clockFormat
     private val diagnostics = choices.diagnostics
-    private val speedLimitSettings = choices.speedLimit
+    private var speedLimitSettings = choices.speedLimit
     private var notificationsPaused = choices.notificationsPaused
 
     /** The palette last handed to [DashboardSaves.resolvedNight], so a save is per change. */
@@ -2499,7 +2532,7 @@ class Dashboard @JvmOverloads constructor(
         val from = followPosition() ?: mapControl.lastCamera()?.let { it.latitude to it.longitude }
         val rows = card.entries.map { entry ->
             val poi = entry.poi
-            val detail = entry.detail ?: buildString {
+            val detail = entry.detail?.invoke(speedUnit) ?: buildString {
                 append(PoiRules.drawnKind(poi, words))
                 if (from != null) {
                     append(" · ")
@@ -2509,7 +2542,7 @@ class Dashboard @JvmOverloads constructor(
             val open = if (entry.openNow) PoiRules.openNow(poi.openingHours, nowMillis, zone) else null
             PoiRowView(PoiRules.drawnTitle(poi, words), detail, open?.let { words[it.word] }, poi.kind, open == OpenNow.CLOSED)
         }
-        if (card.notice) return PoiCardView(emptyList(), 0, "", pressedPoiCardButton, -1, card.message)
+        if (card.notice) return PoiCardView(emptyList(), 0, "", pressedPoiCardButton, -1, card.message?.invoke(speedUnit))
         return PoiCardView(rows, poiSelected, words[card.primary.word], pressedPoiCardButton, pressedPoiRow)
     }
 
@@ -3559,6 +3592,7 @@ class Dashboard @JvmOverloads constructor(
         if (touching) return
         val offerWaited = trafficDisplay.offer?.takeIf { it.id == waitingOffer && it.id != answeredOffer }
         waitingOffer = null
+        laneGuidance = laneGuidanceWanted
         settledCard = cardKey(nowMillis)
         val next = PaneRules.arrange(
             PaneState(
@@ -3578,7 +3612,7 @@ class Dashboard @JvmOverloads constructor(
         // expanded it only waits, for its own time.
         if (next.expanded == null && !next.shows(TileView.NOTIFICATION_CARD)) notificationCard.close()
         if (next != layout.arrangement) paneChanges++
-        val arranged = layout.arranged(next)
+        val arranged = layout.arranged(next).withMapSide(mapOnLeft)
         val updated = arranged.withLaneRow(lanesFitting(arranged) != null)
         if (updated !== layout) adopt(updated)
         offerWaited?.let(::beginOffer)

@@ -189,12 +189,13 @@ minutes (emulator boot dominates) and about ten for drives; run them in the back
 
 Besides the receiver scripts above, the app-side scripts are `track` (map follows a moving
 position), `guidance`, `daynight`, `controls`, `endroute`, `calls`, `speech`, `card`, `voice`,
-`traffic`, `weather`, `congestion` and `assistant`. The `LAB_*` switches set up the conditions:
+`traffic`, `weather`, `congestion`, `assistant` and `settings` (each display setting changed on
+the phone's Settings tab while a parked vehicle's route is projected). The `LAB_*` switches set up the conditions:
 
 | Switch | Effect |
 | --- | --- |
 | `LAB_OBF="<file.obf>[:<file.obf>…]"` | the OsmAnd maps to install, colon-separated; mounted read-only and moved into the debug app's `files/lab-obf/`, which a debug build reads beside the maps folder (a folder grant cannot be scripted). Unset, the region's own file goes in for every run that needs a map, a route or places (Massachusetts, or `Us_texas_austin_northamerica.obf` with `LAB_REGION=austin`); `none` runs map-less. With two or more the report must say `data=obf:N` and no map failed |
-| `LAB_ROUTE=1` or `LAB_ROUTE="lat,lon lat,lon"` | asks for a cross-town route through the debug intent once projecting (lab position to Boston Common, or downtown Austin to Guadalupe Street by the university); opt-in |
+| `LAB_ROUTE=1` or `LAB_ROUTE="lat,lon lat,lon"` | asks for a cross-town route through the debug intent once projecting (lab position to Boston Common, or downtown Austin to Guadalupe Street by the university); opt-in, but set for the `settings` script |
 | `LAB_DESTINATION=1` | deliver destinations the real way: a `geo:` VIEW, then an OsmAnd text share; checks the route line appears in the decoded picture |
 | `LAB_DRIVE`, `LAB_GUIDE_DEST`, `LAB_DRIVE_SPEED` | drive a recorded street route that misses a turn (default `tools/lab-receiver/drives/lexington.csv`; `austin.csv` with `LAB_REGION=austin`, both written by `LabDrive.java`, which refuses a destination whose last turn is inside twice the arrival radius) |
 | `LAB_REROUTE=fail` | guidance only: after the first route, the debug-only `lab_routes_fail` intent extra makes every search fail with an ordinary routing error for the rest of that lab attempt (`Routing.labFailFor`), driving `lexington-return.csv` (`austin-return.csv` in Austin); the cluster must go REROUTING, then ACTIVE on the old route. Once the attempt is over a lab route must be computed again: the run's `LAB_ROUTE`, else the region's parked position to its guidance destination (the Battle Green; Guadalupe Street by the university with `LAB_REGION=austin`). 25 Nov 2026: Massachusetts `20261125T002312Z` and Austin `20261125T004742Z` passed. Austin's destination was the university, `30.2849,-97.7341`, until that day: its route's last turn is 29 m before its end, inside the follower's 30 m arrival radius, so the vehicle arrived before the destination step could be sent and the receiver failed "the last maneuver before arriving was not DESTINATION" (`20261125T002820Z`). Guadalupe Street's (`30.2875,-97.7417`) is about 650 m before; with it Austin guidance `20261125T004355Z`, voice `20261125T005141Z`, osmand `20261125T005530Z` and `LAB_ROUTE=1` under navigation `20261125T010858Z` passed too |
@@ -244,7 +245,8 @@ Lessons that keep paying:
 - `tools/emulator-lab.sh`'s container block is one single-quoted string: no apostrophes in
   it, comments included.
 - That string is one argument, which Linux limits to 128 KiB, and it is close to that. A
-  script's own steps can go in a file the block sources, as `tools/emulator-lab-card.sh` is.
+  script's own steps can go in a file the block sources, as `tools/emulator-lab-card.sh` and
+  `tools/emulator-lab-settings.sh` are.
 
 ### Pixel lab (`tools/pixel-lab.sh`)
 
@@ -312,7 +314,8 @@ Pixel lab. Most features also have host tests for their logic.
 | Upgrade cleanup of 0.11 data (`LegacyData`) | — | not yet run on a phone that had imported files or a drop folder |
 | Day/night themes and toggle | Lab | the truck's display is pinned dark, so Automatic has never flipped on it |
 | Header: compass, signal, battery | Lab | |
-| 12/24-hour clock | Host | not rendered anywhere |
+| 12/24-hour clock | Host, Lab | 12-hour in the header and the trip panel in the `settings` lab run, 28 Dec 2026; weather times and Home's route line not seen |
+| Display settings changed while projecting | Host, Lab | `LiveDisplayTest`, `AdaptiveZoomTest`, `SpeedLimitLookupTest`, `VoicePromptsTest`, `VoiceDialogTest`; the `settings` lab script, 28 Dec 2026 (`20261228T220556Z`, `LAB_MARGINS=74x0`): each setting changed on the phone's screen, the report had each new value it carries. The script fails on a rebuilt encoder or a second video configuration; there was neither. Unit, clock, map side, marker, day/night and zoom level seen in the decoded frames. The vehicle was parked, so the limit badge, its margin and the lane row were switched but nothing showed; no speech was heard. Not yet on the truck |
 | Zoom buttons, marker colour | Lab | |
 | Turn card, trip panel, End route | Lab | how SYNC reacts to getting its cluster back mid-session is unseen |
 | Lanes on the turn card | Host | `OsmAndRoutingTest` (synthetic file), `LaneGuidanceTest`, `PaneLayoutTest`; still frames of the real drawing code on a desktop JVM at three displays, by day and night. 25 Dec 2026: with no lanes, or the setting off, 576 such frames (every map share, side and offer layout, offers under a finger included) were pixel for pixel those of the build before. Not on a real OsmAnd file, in the emulator lab or on the truck |
@@ -390,6 +393,8 @@ Built but not proven on the truck:
 - Toll roads on the map.
 - The re-route U-turn penalty.
 - Route preferences.
+- Display settings changed on the phone while projecting: none has been tried in the truck,
+  nor the speed unit's change heard in a spoken prompt.
 - Day/night Automatic: needs a drive with the truck's display not pinned dark.
 - Favorites tap-to-route, the recent destinations, End route handing back the cluster.
 - The dashboard's panes as a whole: each map share, tile choice, automatic change, expanded

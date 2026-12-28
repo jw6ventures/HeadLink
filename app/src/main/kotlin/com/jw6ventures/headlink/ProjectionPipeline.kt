@@ -83,9 +83,10 @@ class ProjectionPipeline(
     private val rebuildOnRegain: Boolean,
     /** [SessionSettings.SCENE_DASHBOARD] or [SessionSettings.SCENE_DEMO]. */
     private val sceneKind: String,
-    private val mapOnLeft: Boolean,
-    /** The unit the dashboard header spells the speed in. */
-    private val speedUnit: SpeedUnit,
+    /** The map's side as the session starts; [displayChanged] moves it. */
+    mapOnLeft: Boolean,
+    /** The unit of the dashboard's speeds and distances as the session starts; [displayChanged] changes it. */
+    speedUnit: SpeedUnit,
     /** Which way is up in the map pane at the start; the driver's last choice. */
     private val mapOrientation: MapOrientation,
     /** Told when the compass bubble changes the orientation, so it can be remembered. */
@@ -318,10 +319,10 @@ class ProjectionPipeline(
                 rendered++
             } else if (board != null) {
                 val renderer = dashboardRenderer ?: return
-                // The map is placed before the frame is drawn, so the pane and the
+                // The camera is settled before the frame is drawn, so the pane and the
                 // chrome over it never disagree about where the vehicle is: the marker
                 // the chrome draws is worked out against this same camera.
-                board.mapCamera()?.let { renderer.updateMap(it, board.isNight()) }
+                val camera = board.mapCamera()
                 // The route is computed on its own thread and published on main; this is
                 // the scene thread's one read of it. A reference compare, so an unchanged
                 // route costs nothing, and a pipeline started after the route was
@@ -360,6 +361,8 @@ class ProjectionPipeline(
                     }
                 }
                 val snapshot = board.nextFrame(System.currentTimeMillis())
+                // In the snapshot's palette: day/night may change between two calls to the board.
+                camera?.let { renderer.updateMap(it, snapshot.night) }
                 // The layout the snapshot was made for: a touch may have changed the board's since.
                 renderer.draw(snapshot.layout, snapshot, now - startedNs)
                 rendered++
@@ -533,7 +536,7 @@ class ProjectionPipeline(
         scene?.relayout(SceneLayout(box[0], box[1], box[2], box[3]))
         // The dashboard renderer notices the new map pane on its next frame and resizes
         // the map to match (DashboardRenderer.fitMap).
-        dashboard?.relayout(DashboardLayout(box[0], box[1], box[2], box[3], mapOnLeft))
+        dashboard?.relayout(box[0], box[1], box[2], box[3])
         relayouts++
         // The head unit only ever shows the content rectangle, so the bitrate follows it
         // rather than the unchanged frame, as Android Auto's does.
@@ -623,6 +626,11 @@ class ProjectionPipeline(
     /** How the Resume for [key] ended, for its row's feedback (P7.5). */
     fun resumeResult(key: String, result: ResumeResult) {
         dashboard?.resumeResult(key, result)
+    }
+
+    /** Display settings changed on the phone mid-session. */
+    fun displayChanged(change: DisplayChange) {
+        dashboard?.displayChanged(change)
     }
 
     /** The Home Assistant button shown or hidden from the phone mid-session. */

@@ -1,7 +1,8 @@
 // Adaptive zoom (docs/dashboard.md, "Adaptive zoom") on a desktop JVM: which speed band's
 // level the follow view is at, the waits before zooming out and in, the margin at a band's
 // edge, the glide MapControl eases through, that a pinch or +/- holds the zoom until
-// recentre, that a panned or fitted map is left alone, and the settings' repair. All pure
+// recentre, that a panned or fitted map is left alone, the settings changed mid-session, and
+// the settings' repair. All pure
 // Kotlin; the settings screen's spinners need a device.
 import java.util.Arrays;
 import java.util.List;
@@ -33,6 +34,9 @@ public final class AdaptiveZoomTest {
         theGlideEasesInZoomLevels();
         aManualZoomHoldsUntilRecentre();
         aPannedMapIsLeftAlone();
+        aLevelChangedMidSessionShowsAtOnce();
+        changedWaitsCountFromTheNextBand();
+        switchedOnItStartsAsASessionDoes();
         repairPutsBackWhatNoListOffers();
         System.out.println("jni-host-test: ok " + passed + " adaptive zoom checks");
     }
@@ -165,6 +169,36 @@ public final class AdaptiveZoomTest {
         map.recentre();
         map.adapt(14, 0, 40);
         check(map.getScale() == Math.pow(2, 14), "and adapts again once recentred");
+    }
+
+    private static void aLevelChangedMidSessionShowsAtOnce() {
+        AdaptiveZoom zoom = new AdaptiveZoom(new AdaptiveZoomSettings());
+        zoom.level(70 * MPH, 0);
+        zoom.change(new AdaptiveZoomSettings(true, Arrays.asList(17, 16, 15, 12), 3, 6, 1500));
+        check(zoom.level(70 * MPH, 1) == 12, "the band on show takes its new level without a wait");
+        check(zoom.getChanges() == 0 && zoom.getBand() == 3, "and it is no change of band");
+        zoom.change(new AdaptiveZoomSettings(true, Arrays.asList(18, 16, 15, 12), 3, 6, 1500));
+        check(zoom.level(70 * MPH, 2) == 12, "another band's level changes nothing now");
+    }
+
+    private static void changedWaitsCountFromTheNextBand() {
+        List<Integer> levels = Arrays.asList(17, 16, 15, 14);
+        AdaptiveZoom zoom = new AdaptiveZoom(new AdaptiveZoomSettings());
+        zoom.level(10 * MPH, 0);
+        zoom.change(new AdaptiveZoomSettings(true, levels, 10, 0, 1500));
+        check(zoom.level(30 * MPH, 1_000) == 17 && zoom.level(30 * MPH, 10_999) == 17, "the new wait out");
+        check(zoom.level(30 * MPH, 11_000) == 16, "is the one kept to");
+        check(zoom.level(10 * MPH, 11_001) == 17, "and so is the new wait in, none");
+    }
+
+    private static void switchedOnItStartsAsASessionDoes() {
+        AdaptiveZoom zoom = new AdaptiveZoom(new AdaptiveZoomSettings());
+        zoom.level(70 * MPH, 0);
+        zoom.change(new AdaptiveZoomSettings(false, Arrays.asList(17, 16, 15, 14), 3, 6, 1500));
+        check(zoom.level(70 * MPH, 1) == null, "off: no level");
+        zoom.change(new AdaptiveZoomSettings());
+        check(zoom.level(null, 2) == null, "on again, with no speed yet: none");
+        check(zoom.level(10 * MPH, 3) == 17, "then the first speed picks the band, with no wait from the old one");
     }
 
     private static void repairPutsBackWhatNoListOffers() {

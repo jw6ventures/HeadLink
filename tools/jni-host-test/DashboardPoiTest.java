@@ -372,8 +372,9 @@ public final class DashboardPoiTest {
         Dashboard d = placed(l, List.of());
         List<PoiEntry> entries = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
+            int n = i;
             entries.add(new PoiEntry(poi(10 + i, LAT + i * 0.01, LON, "Stopmarker " + i, PoiKind.GAS, "fuel", null),
-                (2 + i) + " mi ahead · " + (3 + i) + " min detour", false));
+                unit -> (2 + n) + " mi ahead · " + (3 + n) + " min detour", false));
         }
         d.showPoiCard(new PoiCardContent("gas ahead", entries, PoiPrimary.ADD_STOP, "ahead"), NOON);
         Dashboard.Snapshot s = d.nextFrame(NOON);
@@ -399,7 +400,7 @@ public final class DashboardPoiTest {
     private static void aNoticeHasItsLineAndCloseAlone() {
         for (DashboardLayout l : everyDisplay()) {
             Dashboard d = placed(l, List.of());
-            PoiCardContent notice = new PoiCardContent("gas ahead", List.of(), PoiPrimary.GO, "ahead", "None in the next 50 mi");
+            PoiCardContent notice = new PoiCardContent("gas ahead", List.of(), PoiPrimary.GO, "ahead", unit -> "None in the next 50 mi");
             check(notice.getNotice(), "no places and a line is a notice");
             d.showPoiCard(notice, NOON);
             Dashboard.Snapshot s = d.nextFrame(NOON);

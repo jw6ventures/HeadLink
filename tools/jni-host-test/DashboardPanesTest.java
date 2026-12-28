@@ -896,15 +896,15 @@ public final class DashboardPanesTest {
         Dashboard d = car(new PaneSettings());
         d.upcomingTurn(turn());
         Arrangement a = at(d, NOON);
-        d.relayout(new DashboardLayout(74, 0, 726, 480, false));
-        check(d.getLayout().getArrangement().equals(a) && d.getLayout().getWidth() == 726 && !d.getLayout().getMapOnLeft(),
-            "a new content rectangle keeps the panes there were");
+        d.relayout(74, 0, 726, 480);
+        check(d.getLayout().getArrangement().equals(a) && d.getLayout().getWidth() == 726 && d.getLayout().getMapOnLeft(),
+            "a new content rectangle keeps the panes there were, on their sides");
         check(at(d, NOON).equals(a), "and the next frame agrees");
         tap(d, d.getLayout().getMapExpand(), NOON + 1);
         check(at(d, NOON + 2).getExpanded() == null, "what the head unit moved takes no press at first either");
         tap(d, d.getLayout().getMapExpand(), NOON + 2 * SEEN);
         check(at(d, NOON + 2 * SEEN).getExpanded() == Pane.MAP, "and does soon after");
-        d.relayout(new DashboardLayout(0, 0, 1920, 1080, true));
+        d.relayout(0, 0, 1920, 1080);
         check(at(d, NOON + 3 * SEEN).getExpanded() == Pane.MAP && d.getLayout().getMap().getWidth() == 1920 - 2 * 20, "an expanded pane stays so, at its new size");
     }
 
@@ -979,7 +979,7 @@ public final class DashboardPanesTest {
 
     private static UpcomingTurn turn() { return new UpcomingTurn("Turn left", 400.0, 7, 0, "First Street", 12_000.0, 900); }
 
-    private static PoiCardContent card() { return new PoiCardContent("fuel ahead", List.of(), PoiPrimary.GO, "ahead", "None in the next 50 mi"); }
+    private static PoiCardContent card() { return new PoiCardContent("fuel ahead", List.of(), PoiPrimary.GO, "ahead", unit -> "None in the next 50 mi"); }
 
     private static CallState ringing() { return new CallState(CallPhase.RINGING, CALLER, -1, false, CallSource.TELECOM); }
 

@@ -1,15 +1,19 @@
+import com.jw6ventures.headlink.AheadSearch;
 import com.jw6ventures.headlink.AlternativeMark;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DashboardWords;
+import com.jw6ventures.headlink.DisplayChange;
 import com.jw6ventures.headlink.Maneuvers;
 import com.jw6ventures.headlink.ObfPoi;
 import com.jw6ventures.headlink.OpenNow;
 import com.jw6ventures.headlink.PoiCardContent;
 import com.jw6ventures.headlink.PoiEntry;
 import com.jw6ventures.headlink.PoiKind;
+import com.jw6ventures.headlink.PoiPrimary;
 import com.jw6ventures.headlink.PoiRules;
+import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 import com.jw6ventures.headlink.WeatherAlert;
@@ -50,6 +54,7 @@ public final class DashboardWordsTest {
         aTripIsWhatItsStateSays();
         whatIsPlayingIsNotReadFromItsText();
         theLastMediaButtonIsDrawnInTheTablesWords();
+        aUnitChangedMidSessionKeepsTheTablesWords();
         routesToPickAreMarkedAsSuch();
         aClosedPlaceIsMarkedAsSuch();
         whatIsSpokenStaysAsItWas();
@@ -185,6 +190,23 @@ public final class DashboardWordsTest {
             check(((i + 1) + " \u00d7 " + MARK + buttons[i]).equals(other.nextFrame(NOON).getTransport()), "in other words, the count first: " + buttons[i]);
         }
         check(english.report().contains("dashboard_last_transport=next\n") && english.report().equals(other.report()), "the report is the same");
+    }
+
+    /** The unit can change while the dashboard runs; the table it was built with does not. */
+    private static void aUnitChangedMidSessionKeepsTheTablesWords() {
+        Dashboard d = dashboard(MARKED);
+        d.upcomingTurn(new UpcomingTurn("Turn left", 480.0));
+        d.showPoiCard(new PoiCardContent("gas ahead", List.of(), PoiPrimary.GO, "ahead",
+            unit -> AheadSearch.INSTANCE.noneLine(unit, 80_000, false, false, MARKED)), NOON);
+        for (SpeedUnit unit : List.of(SpeedUnit.MPH, SpeedUnit.KMH)) {
+            d.displayChanged(new DisplayChange(unit, null, null, null, null, null, null, null));
+            Dashboard.Snapshot s = d.nextFrame(NOON);
+            String distance = s.getTurnCard().getDistance();
+            check(distance.startsWith(MARK) && distance.equals(unit.distance(480, MARKED)), "the turn: " + distance);
+            String line = s.getPoiCard().getMessage();
+            check(line.startsWith(MARK) && line.equals(AheadSearch.INSTANCE.noneLine(unit, 80_000, false, false, MARKED)), "the card on show: " + line);
+        }
+        check(!SpeedUnit.MPH.distance(480, MARKED).equals(SpeedUnit.KMH.distance(480, MARKED)), "in another unit each time");
     }
 
     private static void routesToPickAreMarkedAsSuch() {

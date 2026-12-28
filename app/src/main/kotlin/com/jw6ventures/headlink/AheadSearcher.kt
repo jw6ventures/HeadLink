@@ -32,7 +32,8 @@ import java.util.concurrent.atomic.AtomicLong
 class AheadSearcher(
     context: Context,
     private val executor: Executor,
-    private val unit: SpeedUnit,
+    /** The unit answers are spoken in: the dashboard's, changed with it. Main thread. */
+    var unit: SpeedUnit,
     private val words: DashboardWords,
     private val feed: () -> PoiFeed?,
     private val dashboard: () -> Dashboard?,
@@ -230,7 +231,7 @@ class AheadSearcher(
             dashboard()?.showPoiCard(
                 PoiCardContent(
                     AheadSearch.cardLabel(kind, words), emptyList(), tag = PoiCardContent.TAG_AHEAD,
-                    message = AheadSearch.noneLine(unit, corridor.lengthM, corridor.reachesDestination, failedAll, words),
+                    message = { unit -> AheadSearch.noneLine(unit, corridor.lengthM, corridor.reachesDestination, failedAll, words) },
                 ),
             )
         } else {
@@ -238,7 +239,7 @@ class AheadSearcher(
             dashboard()?.showPoiCard(
                 PoiCardContent(
                     AheadSearch.cardLabel(kind, words),
-                    stops.map { PoiEntry(it.hit.poi, AheadSearch.detail(it, unit, words), openNow = false) },
+                    stops.map { PoiEntry(it.hit.poi, { unit -> AheadSearch.detail(it, unit, words) }, openNow = false) },
                     if (replacing) PoiPrimary.REPLACE_STOP else PoiPrimary.ADD_STOP,
                     PoiCardContent.TAG_AHEAD,
                 ),
