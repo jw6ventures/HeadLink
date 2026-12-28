@@ -52,7 +52,7 @@ public final class DashboardWordsTest {
         routesToPickAreMarkedAsSuch();
         aClosedPlaceIsMarkedAsSuch();
         whatIsSpokenStaysAsItWas();
-        System.out.println("dashboard words: " + passed + " checks passed");
+        System.out.println("jni-host-test: ok " + passed + " dashboard words checks");
     }
 
     // --- the table -------------------------------------------------------------------

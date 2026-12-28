@@ -332,7 +332,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Saved route across a restart | Emulator | |
 | Players with Resume (idle media pane) | Lab | |
 | Dashboard panes: tile contents, map share, idle strip, hidden tiles, map growing on a route, expanded panes, drive details | Host | `PaneLayoutTest` (every arrangement at three displays and both sides), `DashboardPanesTest`, `DriveDetailsTest`, `AppSettingsTest`; still frames of the real drawing code on a desktop JVM with a stand-in map ([dashboard.md](dashboard.md#panes)). Not in the emulator lab, on a phone or on the truck |
-| Dashboard wording from resources | Host | `DashboardWordsTest`. 28 Dec 2026: 452 still frames of the real drawing code on a desktop JVM, words read through Android's resources, at 1920x1080 and 726x480 in mph and km/h, were identical to those from before the move, and so were the dashboard reports ([dashboard.md](dashboard.md#wording)). Not yet run in the emulator lab |
+| Dashboard wording from resources | Host, Lab | `DashboardWordsTest`. 28 Dec 2026: 452 still frames of the real drawing code on a desktop JVM, words read through Android's resources, at 1920x1080 and 726x480 in mph and km/h, were identical to those from before the move, and so were the dashboard reports ([dashboard.md](dashboard.md#wording)). The `calls`, `endroute` and `weather` lab scripts pass with it (`20261228T180337Z`, `20261228T180617Z`, `20261228T175759Z`) |
 | Press guard (300 ms) and no change under a finger | Host | `DashboardPanesTest`; whether it is ever felt needs the car |
 | Call pop-up, Minimise | Host | as above; no real or lab call has opened it |
 | Dashboard notifications and pause | Lab | |
