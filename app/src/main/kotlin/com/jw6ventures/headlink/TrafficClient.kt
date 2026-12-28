@@ -79,7 +79,7 @@ class UrlConnectionHttp(
 enum class TrafficSkip {
     OFF,
     NO_KEY,
-    /** The message the caller shows is [TrafficStatus.limitReached], which names the month. */
+    /** The message the caller shows names the month ([CountedGet]). */
     LIMIT;
 
     /** The card's words for it, naming [p] where the key is missing. */
@@ -138,12 +138,14 @@ internal class CountedGet(
     private val http: TrafficHttp,
     private val now: () -> Long,
     private val zone: ZoneId,
+    /** The card's words for a month's limit reached, naming when it ends. */
+    private val limitReached: (YearMonth) -> String,
     private val errorText: (String) -> String?,
 ) {
     fun month(): YearMonth = YearMonth.from(Instant.ofEpochMilli(now()).atZone(zone))
 
     fun skipped(why: TrafficSkip): TrafficFetch.Skipped = TrafficFetch.Skipped(
-        why, if (why == TrafficSkip.LIMIT) TrafficStatus.limitReached(month()) else why.message(provider),
+        why, if (why == TrafficSkip.LIMIT) limitReached(month()) else why.message(provider),
     )
 
     /**
@@ -252,6 +254,8 @@ class TrafficClient(
     private val http: TrafficHttp,
     /** `SystemClock.elapsedRealtime` in the app; stamped on each snapshot. */
     private val elapsed: () -> Long,
+    /** The card's words for a month's limit reached. */
+    limitReached: (YearMonth) -> String,
     /** Wall clock, for the month counted and the last fetch time. */
     private val now: () -> Long = System::currentTimeMillis,
     /** Whether [TrafficSettings.baseUrl] is honoured: a debuggable build only. */
@@ -260,7 +264,7 @@ class TrafficClient(
 ) : TrafficProviderClient {
     override val provider: TrafficProvider get() = TrafficProvider.HERE
 
-    private val counted = CountedGet(TrafficProvider.HERE, http, now, zone, TrafficJson::error)
+    private val counted = CountedGet(TrafficProvider.HERE, http, now, zone, limitReached, TrafficJson::error)
 
     /** Why a call needing [need] requests would send nothing now, or null when it may go ahead. */
     fun gate(need: Int = FETCH_REQUESTS): TrafficSkip? = gate(settings(), need)

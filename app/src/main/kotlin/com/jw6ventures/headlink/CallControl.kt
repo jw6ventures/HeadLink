@@ -308,7 +308,7 @@ object CallControl {
 
     internal fun callsChanged(service: CallCompanionService) {
         if (this.service !== service) return
-        val calls = service.liveCalls().map { stateOf(it, micMuted) }
+        val calls = service.liveCalls().map { stateOf(it, micMuted, service.words) }
         publish(CallRules.pick(calls))
     }
 
@@ -409,7 +409,7 @@ object CallControl {
         }
     }
 
-    private fun stateOf(call: Call, muted: Boolean): CallState {
+    private fun stateOf(call: Call, muted: Boolean, words: DashboardWords): CallState {
         val details = call.details
         val phase = CallRules.phaseOf(details.state)
         return CallState(
@@ -419,6 +419,7 @@ object CallControl {
                 details.callerDisplayName,
                 details.handle?.schemeSpecificPart,
                 details.handlePresentation,
+                words,
             ),
             connectedSinceMillis = if (phase == CallPhase.ACTIVE && details.connectTimeMillis > 0) {
                 details.connectTimeMillis

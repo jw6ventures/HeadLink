@@ -8,8 +8,14 @@
     <string name="traffic_switch_help">Asks the chosen provider for traffic on the road ahead while a route is followed on the car\'s screen, to colour the route, add the delay to the arrival time and offer a faster way round. It needs your own key for the chosen provider, saved below, before it can be turned on. The first time you turn it on, the phone shows exactly what it sends. Off, nothing is sent and nothing connects.</string>
     <string name="traffic_selection_label">Provider</string>
     <string name="traffic_selection_help">Which service to ask. With both, the first named is preferred: its flow colours the route.</string>
+    <string name="traffic_selection_here">HERE</string>
+    <string name="traffic_selection_tomtom">TomTom</string>
+    <string name="traffic_selection_here_tomtom">HERE, then TomTom</string>
+    <string name="traffic_selection_tomtom_here">TomTom, then HERE</string>
     <string name="traffic_tandem_label">Using both</string>
     <string name="traffic_tandem_help">Combined asks both every refresh: flow from the preferred one, incidents and closures from both, so it uses both allowances. Failover asks the second only when the first has no key, is at its limit or fails.</string>
+    <string name="traffic_tandem_combined">Combined: ask both every time</string>
+    <string name="traffic_tandem_failover">Failover: the second only when the first cannot answer</string>
     <string name="traffic_disclosure_title">What live traffic sends</string>
     <string name="traffic_disclosure">While a route is being followed, every 10 minutes (or as set), the rectangle around the next 30 km of the route, and your key, to each provider chosen above. That shows the provider roughly where you are. Each provider also sees your IP address and when you asked. None receives your destination or the route itself.</string>
     <string name="traffic_terms">HERE\'s End User Terms: https://legal.here.com/us-en/terms/here-end-user-terms\nHERE\'s Privacy Policy: https://legal.here.com/us-en/privacy</string>
@@ -35,6 +41,7 @@
     <string name="traffic_look_ahead_help">How much of the route ahead to ask about. Each provider is sent the rectangle around that much of the route, so a longer look ahead shows it a larger area and costs more mobile data.</string>
     <string name="traffic_limit_label">HERE monthly request limit</string>
     <string name="traffic_limit_help">When this many requests have been made this month, HERE is not asked until the 1st of next month and this card says so. HERE\'s free allowance is 5,000 a month; after that it charges the key\'s owner. The count is kept on the phone, as numbers only.</string>
+    <string name="traffic_limit_reached">Limit reached until 1 %1$s</string>
     <string name="traffic_limit_invalid">Not saved: enter a number from 2 to 1,000,000.</string>
     <string name="traffic_tomtom_limit_label">TomTom monthly incident request limit</string>
     <string name="traffic_tomtom_limit_help">When this many incident requests have been made this month, TomTom is not asked until the 1st of next month. TomTom\'s free allowance is 2,500 a month. Flow tiles are counted separately and capped at 180,000 a month, under TomTom\'s 200,000.</string>

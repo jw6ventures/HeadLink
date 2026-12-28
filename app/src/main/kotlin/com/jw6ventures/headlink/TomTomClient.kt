@@ -5,6 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.Reader
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
@@ -204,6 +205,8 @@ class TomTomClient(
     http: TrafficHttp,
     /** `SystemClock.elapsedRealtime` in the app; stamped on each snapshot. */
     private val elapsed: () -> Long,
+    /** The card's words for a month's limit reached. */
+    limitReached: (YearMonth) -> String,
     /** Wall clock, for the month counted and the last fetch time. */
     private val now: () -> Long = System::currentTimeMillis,
     /** Whether [TrafficSettings.baseUrl] is honoured: a debuggable build only. */
@@ -212,7 +215,7 @@ class TomTomClient(
 ) : TrafficProviderClient {
     override val provider: TrafficProvider = TrafficProvider.TOMTOM
 
-    private val counted = CountedGet(TrafficProvider.TOMTOM, http, now, zone, TomTomJson::error)
+    private val counted = CountedGet(TrafficProvider.TOMTOM, http, now, zone, limitReached, TomTomJson::error)
 
     /**
      * Flow and incidents for [box]: the tiles first, then the incident areas, each request

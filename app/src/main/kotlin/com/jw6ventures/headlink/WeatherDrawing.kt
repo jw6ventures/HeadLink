@@ -275,7 +275,7 @@ object WeatherDrawing {
         paint.typeface = Typeface.DEFAULT
         val small = h * 0.1f
         paint.textSize = small
-        val under = listOfNotNull(alert.until, if (alert.more > 0) "+${alert.more} more" else null).joinToString(" · ")
+        val under = listOfNotNull(alert.until, alert.more).joinToString(" · ")
         if (under.isNotEmpty()) {
             paint.color = palette.dim
             canvas.drawText(fit(paint, under, w), x, y + small * 0.2f, paint)

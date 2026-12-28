@@ -65,11 +65,11 @@ public final class CallStateTest {
     }
 
     private static void callerText() {
-        check("Mom".equals(RULES.caller("Mom", "MOBILE CALLER", "+15125550100", CallRules.PRESENTATION_ALLOWED)), "the contact first");
-        check("ACME CORP".equals(RULES.caller(" ", "ACME CORP", "+15125550100", CallRules.PRESENTATION_ALLOWED)), "then the network's name");
-        check("+15125550100".equals(RULES.caller(null, null, "+15125550100", CallRules.PRESENTATION_ALLOWED)), "then the number");
-        check("Private number".equals(RULES.caller(null, null, "", CallRules.PRESENTATION_RESTRICTED)), "a withheld number says so");
-        check("Unknown caller".equals(RULES.caller(null, null, null, CallRules.PRESENTATION_UNKNOWN)), "never an empty tile");
+        check("Mom".equals(RULES.caller("Mom", "MOBILE CALLER", "+15125550100", CallRules.PRESENTATION_ALLOWED, Wording.WORDS)), "the contact first");
+        check("ACME CORP".equals(RULES.caller(" ", "ACME CORP", "+15125550100", CallRules.PRESENTATION_ALLOWED, Wording.WORDS)), "then the network's name");
+        check("+15125550100".equals(RULES.caller(null, null, "+15125550100", CallRules.PRESENTATION_ALLOWED, Wording.WORDS)), "then the number");
+        check("Private number".equals(RULES.caller(null, null, "", CallRules.PRESENTATION_RESTRICTED, Wording.WORDS)), "a withheld number says so");
+        check("Unknown caller".equals(RULES.caller(null, null, null, CallRules.PRESENTATION_UNKNOWN, Wording.WORDS)), "never an empty tile");
     }
 
     private static void keypadKeys() {

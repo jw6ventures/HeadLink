@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The fixed words drawn on the head unit's dashboard: the only place they are written.
+  Each is one key of DashboardWord, named dashboard_ and the key in lower case, and a figure
+  or a name goes in at a positional placeholder. What is spoken, turn instructions, the
+  diagnostics line and the attributions are not here (docs/dashboard.md, "Wording").
+-->
+<resources>
+    <!-- Units and formatted figures. Each argument is the figure, already rounded. -->
+    <string name="dashboard_no_figure">—</string>
+    <string name="dashboard_percent">%1$s%%</string>
+    <string name="dashboard_speed_mph">%1$s mph</string>
+    <string name="dashboard_speed_kmh">%1$s km/h</string>
+    <string name="dashboard_distance_feet">%1$s ft</string>
+    <string name="dashboard_distance_miles">%1$s mi</string>
+    <string name="dashboard_distance_metres">%1$s m</string>
+    <string name="dashboard_distance_kilometres">%1$s km</string>
+    <string name="dashboard_duration_under_a_minute">under 1 min</string>
+    <string name="dashboard_duration_minutes">%1$s min</string>
+    <string name="dashboard_duration_hours">%1$s h</string>
+    <string name="dashboard_duration_hours_minutes">%1$s h %2$s min</string>
+    <string name="dashboard_traffic_delay">+%1$s min traffic</string>
+    <string name="dashboard_alternative_longer">+%1$s min</string>
+    <string name="dashboard_alternative_shorter">−%1$s min</string>
+    <string name="dashboard_alternative_same">same</string>
+
+    <!-- The header. -->
+    <string name="dashboard_compass_n">N</string>
+    <string name="dashboard_compass_ne">NE</string>
+    <string name="dashboard_compass_e">E</string>
+    <string name="dashboard_compass_se">SE</string>
+    <string name="dashboard_compass_s">S</string>
+    <string name="dashboard_compass_sw">SW</string>
+    <string name="dashboard_compass_w">W</string>
+    <string name="dashboard_compass_nw">NW</string>
+    <string name="dashboard_heading">%1$s %2$s°</string>
+    <string name="dashboard_network_wifi">wifi</string>
+
+    <!-- The speed limit badge's two words, a line each, drawn as on a US road sign. -->
+    <string name="dashboard_sign_speed">SPEED</string>
+    <string name="dashboard_sign_limit">LIMIT</string>
+
+    <!-- The tiles' labels, drawn with the first letter in capitals. -->
+    <string name="dashboard_tile_favorites">favorites</string>
+    <string name="dashboard_tile_notifications">notifications</string>
+    <string name="dashboard_tile_weather">weather</string>
+    <string name="dashboard_tile_weather_alert">weather alert</string>
+    <string name="dashboard_tile_drive">drive</string>
+    <string name="dashboard_tile_incoming_call">incoming call</string>
+    <string name="dashboard_tile_calling">calling</string>
+    <string name="dashboard_tile_call">call</string>
+    <string name="dashboard_tile_call_on_hold">on hold</string>
+    <string name="dashboard_tile_call_ended">call ended</string>
+    <string name="dashboard_tile_gas">gas</string>
+    <string name="dashboard_tile_food">food</string>
+    <string name="dashboard_tile_shop">shop</string>
+    <string name="dashboard_tile_place">place</string>
+    <string name="dashboard_tile_places">places</string>
+    <string name="dashboard_tile_places_ahead">%1$s ahead</string>
+
+    <!-- The favourites and notification tiles, and the notification card. -->
+    <string name="dashboard_favorites_empty">No favorites yet</string>
+    <string name="dashboard_favorites_empty_hint">Add them on the phone</string>
+    <string name="dashboard_notifications_empty">No notifications</string>
+    <string name="dashboard_notifications_paused">Notifications paused</string>
+    <string name="dashboard_notification_back">Back</string>
+    <string name="dashboard_notification_dismiss">Dismiss</string>
+    <string name="dashboard_notification_reply">Reply</string>
+
+    <!-- Calls and the keypad. The last three are drawn where a caller's name would be. -->
+    <string name="dashboard_call_answer">Answer</string>
+    <string name="dashboard_call_decline">Decline</string>
+    <string name="dashboard_call_hang_up">Hang up</string>
+    <string name="dashboard_call_mute">Mute</string>
+    <string name="dashboard_call_muted">Muted</string>
+    <string name="dashboard_call_keypad">Keypad</string>
+    <string name="dashboard_call_minimise">Minimise</string>
+    <string name="dashboard_close">Close</string>
+    <string name="dashboard_cancel">Cancel</string>
+    <string name="dashboard_caller_unknown">Unknown caller</string>
+    <string name="dashboard_caller_private">Private number</string>
+    <string name="dashboard_caller_payphone">Payphone</string>
+
+    <!-- The turn card with no maneuver to show. -->
+    <string name="dashboard_turn_finding">Finding route…</string>
+    <string name="dashboard_turn_no_route">No route yet, retrying…</string>
+    <string name="dashboard_turn_no_map">No map covers this place</string>
+    <string name="dashboard_turn_track_only">Only a track goes there</string>
+    <string name="dashboard_turn_rerouting">Rerouting…</string>
+    <string name="dashboard_turn_arrived">You have arrived</string>
+
+    <!-- The trip panel. TRIP_ARRIVE_TRAFFIC's argument is TRAFFIC_DELAY, drawn in its own colour. -->
+    <string name="dashboard_trip_ended">trip</string>
+    <string name="dashboard_trip_rerouting">rerouting…</string>
+    <string name="dashboard_trip_no_map">no map here</string>
+    <string name="dashboard_trip_track_only">track only</string>
+    <string name="dashboard_trip_finding">finding route…</string>
+    <string name="dashboard_trip_arrive">arrive</string>
+    <string name="dashboard_trip_arrive_traffic">arrive · %1$s</string>
+    <string name="dashboard_trip_arrived">Arrived</string>
+    <string name="dashboard_trip_end_route">End route</string>
+    <string name="dashboard_trip_end_route_first_line">End</string>
+    <string name="dashboard_trip_end_route_second_line">route</string>
+    <string name="dashboard_routes_finding">Finding routes…</string>
+    <string name="dashboard_routes_pick">Tap a time to take it</string>
+    <string name="dashboard_routes_none">No other routes</string>
+
+    <!-- The offer of a faster way round. A reason's argument is the road's name. -->
+    <string name="dashboard_offer_faster">Faster: −%1$s min</string>
+    <string name="dashboard_offer_take">Take</string>
+    <string name="dashboard_offer_keep">Keep</string>
+    <string name="dashboard_offer_traffic_ahead">Traffic ahead</string>
+    <string name="dashboard_offer_queue">Queue on %1$s</string>
+    <string name="dashboard_offer_traffic">Traffic on %1$s</string>
+    <string name="dashboard_offer_closed">Closed: %1$s</string>
+
+    <!-- The media pane. A playback state is drawn only when the player names no track. -->
+    <string name="dashboard_media_none">no media</string>
+    <string name="dashboard_media_no_access">no media · grant notification access on the phone</string>
+    <string name="dashboard_media_stopped">stopped</string>
+    <string name="dashboard_media_playing">playing</string>
+    <string name="dashboard_media_paused">paused</string>
+    <string name="dashboard_media_error">error</string>
+    <string name="dashboard_media_unknown">unknown</string>
+    <string name="dashboard_media_players">Media players</string>
+    <string name="dashboard_media_players_empty">No media players found</string>
+    <string name="dashboard_media_players_hint">The phone can list more players with notification access on</string>
+    <string name="dashboard_media_nothing_playing">Nothing playing</string>
+    <string name="dashboard_media_resume">Resume</string>
+    <string name="dashboard_media_starting">Starting…</string>
+    <string name="dashboard_media_resume_failed">Couldn\'t resume</string>
+
+    <!-- The drive tile's rows. -->
+    <string name="dashboard_drive_time">Time</string>
+    <string name="dashboard_drive_distance">Distance</string>
+    <string name="dashboard_drive_average">Average</string>
+    <string name="dashboard_drive_altitude">Altitude</string>
+    <string name="dashboard_drive_gear">Gear</string>
+
+    <!-- Places: what one is, for a card and for a place with no name, and the card's own words. -->
+    <string name="dashboard_place_gas_station">Gas station</string>
+    <string name="dashboard_place_restaurant">Restaurant</string>
+    <string name="dashboard_place_fast_food">Fast food</string>
+    <string name="dashboard_place_cafe">Café</string>
+    <string name="dashboard_place_food_court">Food court</string>
+    <string name="dashboard_place_food">Food</string>
+    <string name="dashboard_place_shop">Shop</string>
+    <string name="dashboard_place_other">Place</string>
+    <string name="dashboard_place_open">Open now</string>
+    <string name="dashboard_place_closed">Closed now</string>
+    <string name="dashboard_place_open_all_day">Open 24 hours</string>
+    <string name="dashboard_place_go">Go</string>
+    <string name="dashboard_place_add_stop">Add stop</string>
+    <string name="dashboard_place_replace_stop">Replace stop</string>
+
+    <!-- The places found ahead on the route: distance, minutes of detour, side of the road. -->
+    <string name="dashboard_ahead_detail">%1$s ahead · %2$s min detour · %3$s</string>
+    <string name="dashboard_ahead_left">left</string>
+    <string name="dashboard_ahead_right">right</string>
+    <string name="dashboard_ahead_none_within">None in the next %1$s</string>
+    <string name="dashboard_ahead_none_before_destination">None before your destination</string>
+    <string name="dashboard_ahead_no_detour">No detour could be worked out</string>
+
+    <!-- Weather. TEMPERATURE_OTHER's second argument is the provider's own unit. -->
+    <string name="dashboard_weather_off">Weather is off</string>
+    <string name="dashboard_weather_not_installed">Breezy Weather not installed</string>
+    <string name="dashboard_weather_no_permission">Permission not granted</string>
+    <string name="dashboard_weather_wrong_provider">Weather provider is not Breezy Weather\'s</string>
+    <string name="dashboard_weather_unsupported">Breezy Weather version not supported (provider %1$s.x)</string>
+    <string name="dashboard_weather_no_locations">No locations in Breezy</string>
+    <string name="dashboard_weather_unreadable">Weather unreadable</string>
+    <string name="dashboard_weather_not_read">Not read yet</string>
+    <string name="dashboard_weather_updated">%1$s · updated %2$s</string>
+    <string name="dashboard_weather_unnamed_place">Weather</string>
+    <string name="dashboard_weather_old">old</string>
+    <string name="dashboard_weather_far">%1$s km away</string>
+    <string name="dashboard_age_unknown">at an unknown time</string>
+    <string name="dashboard_age_just_now">just now</string>
+    <string name="dashboard_age_minutes">%1$s min ago</string>
+    <string name="dashboard_age_hours">%1$s h ago</string>
+    <string name="dashboard_temperature">%1$s°</string>
+    <string name="dashboard_temperature_fahrenheit">%1$s°F</string>
+    <string name="dashboard_temperature_celsius">%1$s°C</string>
+    <string name="dashboard_temperature_kelvin">%1$s K</string>
+    <string name="dashboard_temperature_other">%1$s %2$s</string>
+    <string name="dashboard_weather_feels">Feels %1$s</string>
+    <string name="dashboard_weather_high_low">H %1$s L %2$s</string>
+    <string name="dashboard_weather_high">H %1$s</string>
+    <string name="dashboard_weather_low">L %1$s</string>
+    <string name="dashboard_weather_alert">Weather alert</string>
+    <string name="dashboard_weather_alert_until">until %1$s</string>
+    <string name="dashboard_weather_alerts_more">+%1$s more</string>
+    <string name="dashboard_alert_minor">Minor</string>
+    <string name="dashboard_alert_moderate">Moderate</string>
+    <string name="dashboard_alert_severe">Severe</string>
+    <string name="dashboard_alert_extreme">Extreme</string>
+</resources>

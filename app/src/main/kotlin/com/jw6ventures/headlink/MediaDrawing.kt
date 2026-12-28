@@ -36,7 +36,7 @@ object MediaDrawing {
                 paint.color = palette.dim
                 val list = layout.playersList(true)
                 paint.textSize = (list.y - pane.y) * 0.42f
-                canvas.drawText("Media players", (pane.x + layout.margin).toFloat(), pane.y + (list.y - pane.y) * 0.64f, paint)
+                canvas.drawText(snapshot.words[DashboardWord.MEDIA_PLAYERS], (pane.x + layout.margin).toFloat(), pane.y + (list.y - pane.y) * 0.64f, paint)
                 drawPlayerList(canvas, paint, layout, snapshot, palette)
             }
             // P7.5: nothing is playing, so the pane offers what could be.
@@ -69,7 +69,7 @@ object MediaDrawing {
         if (layout.arrangement.media == MediaForm.EXPANDED) drawPlayerList(canvas, paint, layout, snapshot, palette)
     }
 
-    private fun title(snapshot: Dashboard.Snapshot): String = snapshot.title ?: snapshot.nowPlaying ?: DemoScene.NO_MEDIA
+    private fun title(snapshot: Dashboard.Snapshot): String = snapshot.title ?: snapshot.nowPlaying ?: snapshot.words[DashboardWord.MEDIA_NONE]
 
     private fun artist(snapshot: Dashboard.Snapshot): String = snapshot.artist ?: snapshot.transport ?: ""
 
@@ -215,7 +215,7 @@ object MediaDrawing {
     private fun drawStrip(canvas: Canvas, paint: Paint, layout: DashboardLayout, snapshot: Dashboard.Snapshot, palette: DashboardPalette) {
         val player = snapshot.players.firstOrNull()
         if (player == null) {
-            drawStripText(canvas, paint, layout, "Nothing playing", palette.dim)
+            drawStripText(canvas, paint, layout, snapshot.words[DashboardWord.MEDIA_NOTHING_PLAYING], palette.dim)
             return
         }
         val area = layout.stripResume
@@ -241,7 +241,7 @@ object MediaDrawing {
             paint.color = palette.dim
             paint.textSize = minOf(list.height * 0.2f, list.width / 14f)
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(NO_PLAYERS, list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
+            canvas.drawText(snapshot.words[DashboardWord.MEDIA_PLAYERS_EMPTY], list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
             paint.textAlign = Paint.Align.LEFT
             return
         }
@@ -287,11 +287,13 @@ object MediaDrawing {
             else -> palette.button
         }
         canvas.drawRoundRect(rect(button), CORNER, CORNER, paint)
-        val label = when {
-            pending -> "Starting…"
-            failed -> "Couldn't resume"
-            else -> "Resume"
-        }
+        val label = snapshot.words[
+            when {
+                pending -> DashboardWord.MEDIA_STARTING
+                failed -> DashboardWord.MEDIA_RESUME_FAILED
+                else -> DashboardWord.MEDIA_RESUME
+            },
+        ]
         paint.color = when {
             failed -> palette.warning
             pending -> palette.dim
@@ -331,7 +333,7 @@ object MediaDrawing {
             paint.color = palette.dim
             paint.textSize = area.height * 0.26f
             paint.textAlign = Paint.Align.CENTER
-            val text = fit(paint, NO_PLAYERS, layout.media.width - 2f * layout.margin)
+            val text = fit(paint, snapshot.words[DashboardWord.MEDIA_PLAYERS_EMPTY], layout.media.width - 2f * layout.margin)
             val middle = (layout.media.y + (if (hint) layout.playerHint.y else layout.media.bottom)) / 2f
             canvas.drawText(text, layout.media.centerX.toFloat(), middle + paint.textSize * 0.36f, paint)
             paint.textAlign = Paint.Align.LEFT
@@ -352,7 +354,7 @@ object MediaDrawing {
             val box = layout.playerHint
             paint.color = palette.dim
             paint.textSize = box.height * 0.55f
-            val text = "The phone can list more players with notification access on"
+            val text = snapshot.words[DashboardWord.MEDIA_PLAYERS_HINT]
             val width = paint.measureText(text)
             if (width > box.width) paint.textSize = maxOf(box.height * 0.4f, paint.textSize * box.width / width)
             canvas.drawText(fit(paint, text, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.7f, paint)
@@ -410,6 +412,4 @@ object MediaDrawing {
         val cx = box.right - layout.bubbleSize / 2f
         DashboardDrawing.drawExpandMark(canvas, paint, cx, (top + box.bottom) / 2f, size, back, if (pressed) palette.accent else palette.text)
     }
-
-    private const val NO_PLAYERS = "No media players found"
 }

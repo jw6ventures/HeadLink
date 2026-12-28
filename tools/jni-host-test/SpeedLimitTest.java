@@ -32,7 +32,9 @@ import com.jw6ventures.headlink.Maneuvers;
 import com.jw6ventures.headlink.MapCamera;
 import com.jw6ventures.headlink.MapControl;
 import com.jw6ventures.headlink.ObfPoi;
+import com.jw6ventures.headlink.OfferCause;
 import com.jw6ventures.headlink.OfferLayout;
+import com.jw6ventures.headlink.OfferReason;
 import com.jw6ventures.headlink.OsmAndSpeedLimit;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.PoiKind;
@@ -49,6 +51,7 @@ import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficDisplay;
 import com.jw6ventures.headlink.TrafficOffer;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 import com.jw6ventures.headlink.VehicleReading;
 import com.jw6ventures.headlink.VoicePanelAction;
@@ -277,7 +280,7 @@ public final class SpeedLimitTest {
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
             d.getAdaptiveZoom(), d.getVoiceInput(), settings, d.getPanes(), d.getPressGuardMillis(), d.getLaneGuidance());
-        return new Dashboard(layout, "t", ZoneId.of("UTC"), unit, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
+        return new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, unit, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
     }
 
@@ -324,11 +327,11 @@ public final class SpeedLimitTest {
         d.upcomingTurn(driving(null));
         s = at(d, 90, MPH);
         check(s.getSpeedLimit() == null && !s.getOverLimit(), "a stretch with no limit: neither");
-        for (String text : List.of(UpcomingTurn.REROUTING, UpcomingTurn.ARRIVED, UpcomingTurn.WAITING, UpcomingTurn.NO_MAP)) {
+        for (TurnState state : List.of(TurnState.REROUTING, TurnState.ARRIVED, TurnState.WAITING, TurnState.NO_MAP)) {
             d.upcomingTurn(driving(limit(30, MPH)));
-            d.upcomingTurn(new UpcomingTurn(text, null));
+            d.upcomingTurn(new UpcomingTurn(state));
             s = at(d, 90, MPH);
-            check(s.getSpeedLimit() == null && !s.getOverLimit(), "neither with \"" + text + "\"");
+            check(s.getSpeedLimit() == null && !s.getOverLimit(), "neither with \"" + state + "\"");
         }
         Dashboard metric = dashboard(layout, KMH, new SpeedLimitSettings(true, SpeedLimitMargin.FIXED_5));
         metric.upcomingTurn(driving(limit(65, MPH)));
@@ -353,11 +356,11 @@ public final class SpeedLimitTest {
         check(alone.getLimit() == 30 && s.getOverLimit() && !at(d, 33, MPH).getOverLimit(), "no route: badge, and tint past the margin");
         check(asked[0] == 2, "asked once a frame: " + asked[0]);
         UpcomingTurn joining = new UpcomingTurn("Turn right", 480.0, Maneuvers.TURN_NORMAL_RIGHT);
-        for (UpcomingTurn turn : List.of(joining, new UpcomingTurn(UpcomingTurn.REROUTING, null), new UpcomingTurn(UpcomingTurn.ARRIVED, null),
-            new UpcomingTurn(UpcomingTurn.FINDING, null), new UpcomingTurn(UpcomingTurn.NO_MAP, null))) {
+        for (UpcomingTurn turn : List.of(joining, new UpcomingTurn(TurnState.REROUTING), new UpcomingTurn(TurnState.ARRIVED),
+            new UpcomingTurn(TurnState.FINDING), new UpcomingTurn(TurnState.NO_MAP))) {
             d.upcomingTurn(turn);
             s = at(d, 34, MPH);
-            check(s.getSpeedLimit().getLimit() == 30 && s.getOverLimit(), "off the route, \"" + turn.getText() + "\": the road's");
+            check(s.getSpeedLimit().getLimit() == 30 && s.getOverLimit(), "off the route, \"" + turn.getState() + "\": the road's");
         }
         d.upcomingTurn(driving(limit(65, MPH)));
         s = at(d, 34, MPH);
@@ -512,7 +515,7 @@ public final class SpeedLimitTest {
         d.traffic(offered(1));
         at(d, 30, unit);
         MapCamera camera = d.mapCamera(0);
-        Box hidden = SpeedLimitSign.Companion.of(l, 30, unit, l.poiButtonsTop(true, true)).getBox();
+        Box hidden = SpeedLimitSign.Companion.of(l, 30, unit, l.poiButtonsTop(true, true), Wording.WORDS).getBox();
         int x = hidden.getCenterX(), y = hidden.getCenterY();
         double[] under = placeAt(camera, l.getMap(), x, y);
 
@@ -541,7 +544,7 @@ public final class SpeedLimitTest {
 
     /** What the traffic loop publishes with offer [id] up: a detour starting at the vehicle. */
     private static TrafficDisplay offered(long id) {
-        return new TrafficDisplay(null, 420, new TrafficOffer(id, limited(), 420, "Queue on I-35E", LAT, LON));
+        return new TrafficDisplay(null, 420, new TrafficOffer(id, limited(), 420, new OfferReason(OfferCause.QUEUE, "I-35E"), LAT, LON));
     }
 
     private static Box grown(Box b, int by) {
@@ -736,7 +739,7 @@ public final class SpeedLimitTest {
                 others.add(new Box(l.getMap().getX(), l.getAttributionTop(), l.getMap().getWidth(), l.getMap().getBottom() - l.getAttributionTop()));
                 for (SpeedUnit unit : SpeedUnit.values()) {
                     for (int limit : new int[] {5, 65, 88, 120, 483}) {
-                        SpeedLimitSign sign = SpeedLimitSign.Companion.of(l, limit, unit, top);
+                        SpeedLimitSign sign = SpeedLimitSign.Companion.of(l, limit, unit, top, Wording.WORDS);
                         Box box = sign.getBox();
                         Box map = l.getMap();
                         check(box.getX() >= map.getX() && box.getRight() == map.getRight() - l.getMargin() && box.getY() == top

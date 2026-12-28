@@ -20,6 +20,7 @@ class SearchResults(
     private val ui: PhoneViews,
     private val unit: SpeedUnit,
 ) : BaseAdapter() {
+    private val words = dashboardWords(activity.resources)
     private var results: List<Suggestion> = emptyList()
     private val markers = PoiKind.entries.associateWith { lazy { PoiMarkerArt.draw(it, ui.dp(28)) } }
 
@@ -37,7 +38,7 @@ class SearchResults(
     override fun getView(position: Int, recycled: View?, parent: ViewGroup?): View {
         val row = recycled as? RowView ?: RowView()
         val result = results[position]
-        row.show(result, SearchRow.of(result, unit, System.currentTimeMillis(), ZoneId.systemDefault()))
+        row.show(result, SearchRow.of(result, unit, System.currentTimeMillis(), ZoneId.systemDefault(), words))
         return row
     }
 
@@ -91,7 +92,7 @@ class SearchResults(
             secondary.orGone(row.secondary)
             distance.orGone(row.distance)
             hours.orGone(row.hours.orEmpty())
-            hours.setTextColor(activity.getColor(if (row.hours == PoiRules.CLOSED) R.color.closed_now else R.color.open_now))
+            hours.setTextColor(activity.getColor(if (row.closed) R.color.closed_now else R.color.open_now))
             mark.visibility = if (row.callOut != null) View.VISIBLE else View.GONE
             reason.orGone(row.callOut.orEmpty())
             // One sentence for TalkBack, the call-out right after the name it qualifies.

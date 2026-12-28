@@ -276,7 +276,7 @@ public final class HomeAssistantTest {
     private static Dashboard dashboard(boolean shown, DashboardLayout layout) {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, null, true, false,
             AlertLevel.SEVERE, ClockFormat.H24, shown);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.MPH,
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
         d.phone(new PhoneSnapshot(80, false, 3, "lte", 42.4495, -71.2310, null, null, null, true));
         return d;

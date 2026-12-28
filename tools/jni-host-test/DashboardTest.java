@@ -16,6 +16,7 @@ import com.jw6ventures.headlink.DashboardChoices;
 import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DashboardPalette;
 import com.jw6ventures.headlink.DashboardSaves;
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DayNightMode;
 import com.jw6ventures.headlink.Favorite;
 import com.jw6ventures.headlink.MapCamera;
@@ -184,20 +185,20 @@ public final class DashboardTest {
         check(dashboard().nextFrame(0L).getSpeedUnit() == SpeedUnit.MPH, "and an unset dashboard draws mph");
 
         // 26.8224 m/s is exactly 60 mph, and 27.7778 m/s is exactly 100 km/h.
-        check("60 mph".equals(SpeedUnit.MPH.format(26.8224)), "26.8224 m/s is 60 mph");
-        check("97 km/h".equals(SpeedUnit.KMH.format(26.8224)), "the same speed is 97 km/h");
-        check("100 km/h".equals(SpeedUnit.KMH.format(27.77778)), "27.78 m/s is 100 km/h");
-        check("0 mph".equals(SpeedUnit.MPH.format(0.0)), "a stationary vehicle reads zero, not blank");
+        check("60 mph".equals(SpeedUnit.MPH.format(26.8224, Wording.WORDS)), "26.8224 m/s is 60 mph");
+        check("97 km/h".equals(SpeedUnit.KMH.format(26.8224, Wording.WORDS)), "the same speed is 97 km/h");
+        check("100 km/h".equals(SpeedUnit.KMH.format(27.77778, Wording.WORDS)), "27.78 m/s is 100 km/h");
+        check("0 mph".equals(SpeedUnit.MPH.format(0.0, Wording.WORDS)), "a stationary vehicle reads zero, not blank");
         // A source that has reported nothing must not look like a vehicle at a standstill.
         // The escaped character is the em dash the header draws, written that way
         // because javac reads this file as ASCII.
-        check("\u2014 mph".equals(SpeedUnit.MPH.format(null)), "no reading draws a dash beside the unit");
-        check("\u2014 km/h".equals(SpeedUnit.KMH.format(null)), "in either unit");
+        check("\u2014 mph".equals(SpeedUnit.MPH.format(null, Wording.WORDS)), "no reading draws a dash beside the unit");
+        check("\u2014 km/h".equals(SpeedUnit.KMH.format(null, Wording.WORDS)), "in either unit");
 
         // The chosen unit reaches the drawn frame and the report, so evidence from a
         // drive says which unit the screen in the photograph was in.
         Dashboard metric = new Dashboard(
-                new DashboardLayout(0, 0, 1920, 1080, true), "123456", ZoneId.of("UTC"), SpeedUnit.KMH);
+                new DashboardLayout(0, 0, 1920, 1080, true), "123456", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.KMH);
         check(metric.nextFrame(0L).getSpeedUnit() == SpeedUnit.KMH, "the choice reaches the snapshot");
         check(metric.report().contains("dashboard_speed_unit=km/h"), "and the report");
         check(dashboard().report().contains("dashboard_speed_unit=mph"), "the default is reported too");
@@ -207,7 +208,7 @@ public final class DashboardTest {
         metric.vehicle(VehicleReading.Companion.parse(moving));
         Double speed = metric.nextFrame(0L).getSpeed();
         check(speed != null && speed == 30.0, "the snapshot keeps metres per second");
-        check("108 km/h".equals(SpeedUnit.KMH.format(speed)), "and the unit is applied at drawing time");
+        check("108 km/h".equals(SpeedUnit.KMH.format(speed, Wording.WORDS)), "and the unit is applied at drawing time");
     }
 
     private static void anUnpopulatedFixIsNotFollowed() {
@@ -638,7 +639,7 @@ public final class DashboardTest {
         Box tile = layout.getTiles().get(DashboardLayout.FAVORITES_TILE);
         Box list = layout.getFavoritesList();
         int rowHeight = layout.getFavoriteRowHeight();
-        check("favorites".equals(DashboardLayout.Companion.getTILE_LABELS().get(DashboardLayout.FAVORITES_TILE)),
+        check(DashboardLayout.FAVORITES_TILE == 0 && "favorites".equals(Wording.WORDS.get(DashboardWord.TILE_FAVORITES)),
                 "the first tile under the media pane is the favorites");
         check(list.getX() >= tile.getX() && list.getRight() <= tile.getRight(), "the list is inside the tile");
         check(list.getY() >= tile.getY() + layout.tileTitleHeight(tile) && list.getBottom() <= tile.getBottom(),
@@ -942,7 +943,7 @@ public final class DashboardTest {
                 paused -> { saved.add("paused=" + paused); return kotlin.Unit.INSTANCE; },
                 night -> { saved.add("night=" + night); return kotlin.Unit.INSTANCE; });
         Dashboard dashboard = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, Boolean.TRUE), saves);
         check(saved.isEmpty(), "a remembered night that is still night saves nothing");
         dashboard.restriction("0", "true");
@@ -1021,7 +1022,7 @@ public final class DashboardTest {
                 mode -> kotlin.Unit.INSTANCE, paused -> kotlin.Unit.INSTANCE,
                 night -> { saved.add(night); return kotlin.Unit.INSTANCE; });
         Dashboard fresh = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(), saves);
         check(fresh.isNight() && fresh.nextFrame(0L).getNight(), "a first session starts at night");
         check(saved.equals(List.of(Boolean.TRUE)), "and records it, so the next start knows: " + saved);
@@ -1047,7 +1048,7 @@ public final class DashboardTest {
 
         // Day held while the head unit says night: the report still records night.
         Dashboard held = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.BLUE, DayNightMode.DAY, false, false, null), new DashboardSaves());
         held.restriction("0", "true");
         check(!held.isNight(), "Day draws day over a night head unit");
@@ -1055,7 +1056,7 @@ public final class DashboardTest {
                 "and the report says both");
         // A remembered day starts a session in day, before any NIGHT_DATA.
         Dashboard remembered = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, Boolean.FALSE),
                 new DashboardSaves());
         check(!remembered.isNight(), "a session after a day one starts in day");
@@ -1067,7 +1068,7 @@ public final class DashboardTest {
         check(dashboard().nextFrame(0L).getMarkerColour() == MarkerColour.BLUE, "blue unless chosen");
         check(!dashboard().nextFrame(0L).getDiagnostics(), "no debug line unless chosen");
         Dashboard yellow = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.YELLOW, DayNightMode.AUTO, true, true, null), new DashboardSaves());
         Dashboard.Snapshot frame = yellow.nextFrame(0L);
         check(frame.getMarkerColour() == MarkerColour.YELLOW, "the saved colour reaches the snapshot");
@@ -1076,7 +1077,7 @@ public final class DashboardTest {
         // The renderer repaints the chrome only when the snapshot changes, so two
         // dashboards that differ in nothing but the colour must draw different frames.
         Dashboard blue = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, true, true, null), new DashboardSaves());
         Dashboard.Snapshot blueFrame = blue.nextFrame(0L);
         check(!frame.equals(blueFrame), "a colour change alone is a chrome change");
@@ -1085,7 +1086,7 @@ public final class DashboardTest {
                 "the report names the choices: " + report);
         check("00:00".equals(frame.getClock()), "a 24-hour clock unless chosen: " + frame.getClock());
         Dashboard twelve = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
                 new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, null, true, false,
                         AlertLevel.Companion.getDEFAULT(), ClockFormat.H12), new DashboardSaves());
         check("12:00".equals(twelve.nextFrame(0L).getClock()), "the 12-hour choice reaches the header clock, with no marker: " + twelve.nextFrame(0L).getClock());
@@ -1146,7 +1147,7 @@ public final class DashboardTest {
     private static void theOrientationChoiceIsHandedOutAndTakenBack() {
         List<MapOrientation> saved = new ArrayList<>();
         Dashboard dashboard = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP,
                 o -> { saved.add(o); return kotlin.Unit.INSTANCE; });
         press(dashboard, 1);
         press(dashboard, 1);
@@ -1156,7 +1157,7 @@ public final class DashboardTest {
         check(saved.size() == 2, "recentre is not an orientation change");
 
         Dashboard resumed = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "123456",
-                ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.HEADING_UP,
+                ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.HEADING_UP,
                 o -> kotlin.Unit.INSTANCE);
         resumed.phone(new PhoneSnapshot(60, false, 3, "wifi", 51.5, -0.12,
                 Double.valueOf(90.0), null, null, true));
@@ -1262,7 +1263,7 @@ public final class DashboardTest {
         check(dashboard.report().contains("dashboard_bearing_divisor=1000.0"), "at 1e3");
         check(dashboard.report().contains("dashboard_car_speed_divisor=1000.0"),
                 "and 13400 is 13.4 m/s, not 13400 m/s");
-        check("30 mph".equals(SpeedUnit.MPH.format(dashboard.nextFrame(0L).getSpeed())),
+        check("30 mph".equals(SpeedUnit.MPH.format(dashboard.nextFrame(0L).getSpeed(), Wording.WORDS)),
                 "which the header draws as 30 mph");
 
         // A corner: the map turns with it, and nothing about the position changes.
@@ -1304,7 +1305,7 @@ public final class DashboardTest {
         check(report.contains("dashboard_bearing_divisor=1000.0"),
                 "a drive that ends pointing north keeps the scale it drove at");
         check(report.contains("dashboard_car_speed_divisor=1000.0"), "and the one its speed was in");
-        check("0 mph".equals(SpeedUnit.MPH.format(dashboard.nextFrame(0L).getSpeed())),
+        check("0 mph".equals(SpeedUnit.MPH.format(dashboard.nextFrame(0L).getSpeed(), Wording.WORDS)),
                 "50 thousandths of a metre per second is a crawl, not 112 mph");
 
         // Standalone, that same message really does say 50 m/s: the ambiguity is real,
@@ -1377,7 +1378,7 @@ public final class DashboardTest {
 
     private static Dashboard dashboard() {
         return new Dashboard(
-                new DashboardLayout(0, 0, 1920, 1080, true), "123456", ZoneId.of("UTC"));
+                new DashboardLayout(0, 0, 1920, 1080, true), "123456", ZoneId.of("UTC"), Wording.WORDS);
     }
 
     private static void check(boolean condition, String what) {

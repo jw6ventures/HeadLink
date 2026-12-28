@@ -210,16 +210,16 @@ public final class WeatherTest {
         check(nulls.getTemperature() == null && nulls.getCode() == null, "a null value and an unknown code are null");
         check(nulls.getHigh() == null && nulls.getLow() == null, "a day with no halves");
         check(nulls.getHours().isEmpty(), "an hour with no date is dropped");
-        check(nulls.getAlerts().size() == 1 && "Weather alert".equals(nulls.getAlerts().get(0).getHeadline())
+        check(nulls.getAlerts().size() == 1 && "Weather alert".equals(WeatherText.INSTANCE.headline(nulls.getAlerts().get(0), Wording.WORDS))
             && nulls.getAlerts().get(0).getStartMillis() == null, "an alert with no id is dropped; a blank headline is named");
-        check(WeatherText.INSTANCE.feels(nulls) == null && WeatherText.INSTANCE.highLow(nulls) == null, "no feels, no high or low");
+        check(WeatherText.INSTANCE.feels(nulls, Wording.WORDS) == null && WeatherText.INSTANCE.highLow(nulls, Wording.WORDS) == null, "no feels, no high or low");
     }
 
     private static void unknownFieldsAreSkipped() {
         WeatherData d = WeatherJson.INSTANCE.parse(new StringReader(
             "{\"new\":{\"deep\":[1,{\"x\":[true,null]}]},\"current\":{\"future\":[],\"temperature\":{\"temperature\":{\"value\":21.4,\"unit\":\"c\",\"color\":\"#fff\"}}}," +
                 "\"normals\":{\"9\":{\"x\":1}},\"pollenLevels\":[{\"a\":1}]}"), NOON);
-        check(d.getTemperature().getValue() == 21.4 && "21°C".equals(WeatherText.INSTANCE.temperature(d.getTemperature())), "read past what is unknown");
+        check(d.getTemperature().getValue() == 21.4 && "21°C".equals(WeatherText.INSTANCE.temperature(d.getTemperature(), Wording.WORDS)), "read past what is unknown");
     }
 
     private static void badBlobsAreUnreadable() {
@@ -269,12 +269,12 @@ public final class WeatherTest {
         long refresh = NOON - 30 * MIN;
         check(!WeatherText.INSTANCE.stale(d, refresh + WeatherRules.STALE_MS), "exactly 3 h: not yet stale");
         check(WeatherText.INSTANCE.stale(d, refresh + WeatherRules.STALE_MS + 1), "past 3 h: stale");
-        check("just now".equals(WeatherText.INSTANCE.age(refresh, refresh + 59_999)), "under a minute");
-        check("1 min ago".equals(WeatherText.INSTANCE.age(refresh, refresh + MIN)), "a minute");
-        check("59 min ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 60 * MIN - 1)), "59 min");
-        check("1 h ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 60 * MIN)), "an hour");
-        check("4 h ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 4 * HOUR + 59 * MIN)), "whole hours");
-        check("just now".equals(WeatherText.INSTANCE.age(refresh, refresh - HOUR)), "a clock behind the refresh");
+        check("just now".equals(WeatherText.INSTANCE.age(refresh, refresh + 59_999, Wording.WORDS)), "under a minute");
+        check("1 min ago".equals(WeatherText.INSTANCE.age(refresh, refresh + MIN, Wording.WORDS)), "a minute");
+        check("59 min ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 60 * MIN - 1, Wording.WORDS)), "59 min");
+        check("1 h ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 60 * MIN, Wording.WORDS)), "an hour");
+        check("4 h ago".equals(WeatherText.INSTANCE.age(refresh, refresh + 4 * HOUR + 59 * MIN, Wording.WORDS)), "whole hours");
+        check("just now".equals(WeatherText.INSTANCE.age(refresh, refresh - HOUR, Wording.WORDS)), "a clock behind the refresh");
         // 50 km: one degree of latitude is 111.2 km, so 0.4497° is about 50.0 km.
         WeatherPlace near = place("a", 42.4495 + 0.449, -71.2310, false, "Near");
         WeatherPlace far = place("b", 42.4495 + 0.4505, -71.2310, false, "Far");
@@ -282,21 +282,21 @@ public final class WeatherTest {
         check(WeatherText.INSTANCE.farKm(far, LEXINGTON) == 50, "just over 50 km: labelled");
         check(WeatherText.INSTANCE.farKm(far, null) == null, "no fix: no label");
         WeatherReading reading = new WeatherReading(place("c", 42.97, -71.46, false, PLACE), d, NOON);
-        String line = WeatherText.INSTANCE.placeLine(reading, LEXINGTON, refresh + 4 * HOUR);
+        String line = WeatherText.INSTANCE.placeLine(reading, LEXINGTON, refresh + 4 * HOUR, Wording.WORDS);
         check(line.equals("old · 61 km away · " + PLACE + " · 4 h ago"), "the stale, far line, flags first: " + line);
-        check(WeatherText.INSTANCE.placeLine(new WeatherReading(place("d", 42.45, -71.23, true, ""), d, NOON), LEXINGTON, refresh + 12 * MIN)
+        check(WeatherText.INSTANCE.placeLine(new WeatherReading(place("d", 42.45, -71.23, true, ""), d, NOON), LEXINGTON, refresh + 12 * MIN, Wording.WORDS)
             .equals("Weather · 12 min ago"), "a nameless place near by");
-        check("78°F".equals(WeatherText.INSTANCE.temperature(d.getTemperature())) && "78°".equals(WeatherText.INSTANCE.shortTemperature(d.getTemperature())),
+        check("78°F".equals(WeatherText.INSTANCE.temperature(d.getTemperature(), Wording.WORDS)) && "78°".equals(WeatherText.INSTANCE.shortTemperature(d.getTemperature(), Wording.WORDS)),
             "78°F and its short form");
-        check("Feels 84°".equals(WeatherText.INSTANCE.feels(d)) && "H 91° L 74°".equals(WeatherText.INSTANCE.highLow(d)), "feels, high and low");
-        check("40%".equals(WeatherText.INSTANCE.rain(d.getHours().get(1).getRain())) && "20%".equals(WeatherText.INSTANCE.rain(d.getHours().get(2).getRain()))
-            && WeatherText.INSTANCE.rain(d.getHours().get(3).getRain()) == null, "rain from 20% up, 19.6 rounding to 20; 10% not");
-        check("20%".equals(WeatherText.INSTANCE.rain(new com.jw6ventures.headlink.Tagged(19.6, "percent"))), "19.6 rounds to 20%");
-        check("—".equals(WeatherText.INSTANCE.temperature(null)), "no reading: a dash");
-        check("295 K".equals(WeatherText.INSTANCE.temperature(new com.jw6ventures.headlink.Tagged(295.2, "k"))), "Kelvin printed as tagged");
+        check("Feels 84°".equals(WeatherText.INSTANCE.feels(d, Wording.WORDS)) && "H 91° L 74°".equals(WeatherText.INSTANCE.highLow(d, Wording.WORDS)), "feels, high and low");
+        check("40%".equals(WeatherText.INSTANCE.rain(d.getHours().get(1).getRain(), Wording.WORDS)) && "20%".equals(WeatherText.INSTANCE.rain(d.getHours().get(2).getRain(), Wording.WORDS))
+            && WeatherText.INSTANCE.rain(d.getHours().get(3).getRain(), Wording.WORDS) == null, "rain from 20% up, 19.6 rounding to 20; 10% not");
+        check("20%".equals(WeatherText.INSTANCE.rain(new com.jw6ventures.headlink.Tagged(19.6, "percent"), Wording.WORDS)), "19.6 rounds to 20%");
+        check("—".equals(WeatherText.INSTANCE.temperature(null, Wording.WORDS)), "no reading: a dash");
+        check("295 K".equals(WeatherText.INSTANCE.temperature(new com.jw6ventures.headlink.Tagged(295.2, "k"), Wording.WORDS)), "Kelvin printed as tagged");
         check("20:00".equals(WeatherText.INSTANCE.hour(NOON + 3 * HOUR, UTC)), "an hour in the dashboard clock's style");
         check("8 PM".equals(WeatherText.INSTANCE.hour(NOON + 3 * HOUR, UTC, ClockFormat.H12)), "and in 12-hour style");
-        check(WeatherText.INSTANCE.feels(parse(full(NOON, "").replace("84.4", "80.4"), NOON)) == null, "feels 2° off: not shown");
+        check(WeatherText.INSTANCE.feels(parse(full(NOON, "").replace("84.4", "80.4"), NOON), Wording.WORDS) == null, "feels 2° off: not shown");
     }
 
     private static void alertsAreFilteredAndOrdered() {
@@ -411,13 +411,13 @@ public final class WeatherTest {
         loop.feed.cue(WeatherCue.TIMER);
         loop.run();
         check(loop.last().getStatus() == WeatherStatus.UNSUPPORTED_MAJOR && loop.last().getMajor() == 1, "major 1 refused");
-        check(WeatherText.INSTANCE.status(loop.last(), NOON).equals("Breezy Weather version not supported (provider 1.x)"), "and said so");
+        check(WeatherText.INSTANCE.status(loop.last(), NOON, Wording.WORDS).equals("Breezy Weather version not supported (provider 1.x)"), "and said so");
         loop.source.version = new Pair<>(0, 3);
         loop.source.permitted = false;
         loop.feed.cue(WeatherCue.TIMER);
         loop.run();
         check(loop.last().getStatus() == WeatherStatus.NO_PERMISSION, "no permission");
-        check("Permission not granted".equals(WeatherText.INSTANCE.status(loop.last(), NOON)), "said so");
+        check("Permission not granted".equals(WeatherText.INSTANCE.status(loop.last(), NOON, Wording.WORDS)), "said so");
         loop.source.owner = "com.evil.weather";
         int before = loop.source.calls;
         loop.feed.cue(WeatherCue.TIMER);
@@ -426,19 +426,19 @@ public final class WeatherTest {
         loop.source.owner = null;
         loop.feed.cue(WeatherCue.TIMER);
         loop.run();
-        check("Breezy Weather not installed".equals(WeatherText.INSTANCE.status(loop.last(), NOON)), "not installed");
+        check("Breezy Weather not installed".equals(WeatherText.INSTANCE.status(loop.last(), NOON, Wording.WORDS)), "not installed");
         loop.source.owner = "org.breezyweather";
         loop.source.permitted = true;
         loop.source.places = List.of();
         loop.feed.cue(WeatherCue.TIMER);
         loop.run();
-        check("No locations in Breezy".equals(WeatherText.INSTANCE.status(loop.last(), NOON)), "no locations");
+        check("No locations in Breezy".equals(WeatherText.INSTANCE.status(loop.last(), NOON, Wording.WORDS)), "no locations");
         loop.source.places = List.of(place("31.5&-97.1&openmeteo", 31.5, -97.1, false, "Waco"), place("42.4&-71.2&openmeteo", 42.4, -71.2, false, PLACE));
         loop.feed.setFix(() -> LEXINGTON);
         loop.feed.cue(WeatherCue.NOTIFIER);
         loop.run();
         check(loop.source.asked.get(loop.source.asked.size() - 1).equals("42.4&-71.2&openmeteo"), "the nearest to the fix read");
-        check((PLACE + " · updated 50 min ago").equals(WeatherText.INSTANCE.status(loop.last(), NOON + 20 * MIN)), "the card's line");
+        check((PLACE + " · updated 50 min ago").equals(WeatherText.INSTANCE.status(loop.last(), NOON + 20 * MIN, Wording.WORDS)), "the card's line");
         String report = loop.feed.report();
         check(report.contains("weather_reads=9 ") && report.contains("weather_read_failures=7 ") && report.contains("weather_notifier_cues=2 ")
             && report.contains("weather_provider=ok ") && report.contains("weather_reading_age_min=50 "), "the counts: " + report);
@@ -524,7 +524,8 @@ public final class WeatherTest {
             }
         }
         check(r.source(none, false, 0) == FlexSource.EMPTY, "weather never fills an empty tile by itself");
-        check("weather".equals(r.label(FlexSource.WEATHER, none)) && "weather alert".equals(r.label(FlexSource.WEATHER_ALERT, none)), "labels");
+        check("weather".equals(Wording.WORDS.get(r.label(FlexSource.WEATHER, none)))
+            && "weather alert".equals(Wording.WORDS.get(r.label(FlexSource.WEATHER_ALERT, none))), "labels");
     }
 
     private static List<DashboardLayout> layouts() {
@@ -559,7 +560,7 @@ public final class WeatherTest {
 
     private static Dashboard dashboard(boolean weather, AlertLevel level) {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, null, true, weather, level);
-        Dashboard d = new Dashboard(new DashboardLayout(0, 0, 800, 480, true), "t", UTC, SpeedUnit.MPH,
+        Dashboard d = new Dashboard(new DashboardLayout(0, 0, 800, 480, true), "t", UTC, Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
         d.phone(new PhoneSnapshot(80, false, 3, "lte", 42.4495, -71.2310, null, null, null, true));
         return d;
@@ -659,13 +660,13 @@ public final class WeatherTest {
         d.weather(state(NOON, standardAlerts(NOON)));
         Dashboard.Snapshot s = d.nextFrame(NOON);
         check(s.getFlex() == FlexSource.WEATHER_ALERT && "weather alert".equals(s.getFlexLabel()), "a severe alert over a notification");
-        check("extreme".equals(s.getWeatherAlert().getId()) && s.getWeatherAlert().getMore() == 2 && "Tornado Warning".equals(s.getWeatherAlert().getHeadline()),
+        check("extreme".equals(s.getWeatherAlert().getId()) && "+2 more".equals(s.getWeatherAlert().getMore()) && "Tornado Warning".equals(s.getWeatherAlert().getHeadline()),
             "the most severe first, +2 more");
         check(s.getWeatherAlert().getColour() == 0xFFFF8C00, "an alert with no usable colour gets the warning orange");
         check(s.getWeatherHeader().getAlertColour() != null, "the header's glyph carries the mark");
         tap(d, d.getLayout().getFlexTile(), NOON);
         s = d.nextFrame(NOON);
-        check("severe-soon".equals(s.getWeatherAlert().getId()) && "until 18:15".equals(s.getWeatherAlert().getUntil()) && s.getWeatherAlert().getMore() == 1,
+        check("severe-soon".equals(s.getWeatherAlert().getId()) && "until 18:15".equals(s.getWeatherAlert().getUntil()) && "+1 more".equals(s.getWeatherAlert().getMore()),
             "dismissed: the next, ending sooner, with its end time");
         tap(d, d.getLayout().getFlexTile(), NOON);
         tap(d, d.getLayout().getFlexTile(), NOON);

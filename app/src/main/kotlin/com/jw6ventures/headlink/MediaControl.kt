@@ -417,6 +417,19 @@ class MediaControl(
     }
 }
 
+/** A playback state, by [MediaControl]'s name for it, as the dashboard draws it when a player names no track. */
+object PlaybackWords {
+    private val WORDS = mapOf(
+        "stopped" to DashboardWord.MEDIA_STOPPED,
+        "playing" to DashboardWord.MEDIA_PLAYING,
+        "paused" to DashboardWord.MEDIA_PAUSED,
+        "error" to DashboardWord.MEDIA_ERROR,
+        "unknown" to DashboardWord.MEDIA_UNKNOWN,
+    )
+
+    fun of(state: String, words: DashboardWords): String = WORDS[state]?.let { words[it] } ?: state
+}
+
 /**
  * Which active media sessions are a player's (dashboard part 2b). Pure, so the choice is
  * host-tested (DashboardFlexTest).

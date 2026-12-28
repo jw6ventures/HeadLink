@@ -479,7 +479,7 @@ public final class NotificationFeedTest {
     private static void turningNotificationsOffClosesTheCard() {
         FEED.clear();
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", java.time.ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", java.time.ZoneId.of("UTC"), Wording.WORDS);
         kotlin.jvm.functions.Function1<List<DashNotification>, Unit> listener = rows -> {
             d.notifications(rows);
             return Unit.INSTANCE;

@@ -25,7 +25,9 @@ import com.jw6ventures.headlink.MapEngine;
 import com.jw6ventures.headlink.MapOrientation;
 import com.jw6ventures.headlink.OfferAnswer;
 import com.jw6ventures.headlink.OfferCard;
+import com.jw6ventures.headlink.OfferCause;
 import com.jw6ventures.headlink.OfferLayout;
+import com.jw6ventures.headlink.OfferReason;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.Route;
 import com.jw6ventures.headlink.RouteTraffic;
@@ -38,6 +40,7 @@ import com.jw6ventures.headlink.TrafficPiece;
 import com.jw6ventures.headlink.TrafficProvider;
 import com.jw6ventures.headlink.TrafficRun;
 import com.jw6ventures.headlink.TripPanel;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class DashboardTrafficTest {
@@ -308,12 +311,12 @@ public final class DashboardTrafficTest {
     // --- the arrival time's label (P9.4) ----------------------------------------------
 
     private static void theDelayLabelRounds() {
-        check(Dashboard.trafficDelayLabel(0) == null, "no delay, no label");
-        check(Dashboard.trafficDelayLabel(29) == null, "under half a minute rounds to none");
-        check("+1 min traffic".equals(Dashboard.trafficDelayLabel(30)), "half a minute rounds up to one");
-        check("+1 min traffic".equals(Dashboard.trafficDelayLabel(89)), "89 s is one minute");
-        check("+2 min traffic".equals(Dashboard.trafficDelayLabel(90)), "90 s is two");
-        check("+7 min traffic".equals(Dashboard.trafficDelayLabel(420)), "seven minutes: " + Dashboard.trafficDelayLabel(420));
+        check(Dashboard.trafficDelayLabel(0, Wording.WORDS) == null, "no delay, no label");
+        check(Dashboard.trafficDelayLabel(29, Wording.WORDS) == null, "under half a minute rounds to none");
+        check("+1 min traffic".equals(Dashboard.trafficDelayLabel(30, Wording.WORDS)), "half a minute rounds up to one");
+        check("+1 min traffic".equals(Dashboard.trafficDelayLabel(89, Wording.WORDS)), "89 s is one minute");
+        check("+2 min traffic".equals(Dashboard.trafficDelayLabel(90, Wording.WORDS)), "90 s is two");
+        check("+7 min traffic".equals(Dashboard.trafficDelayLabel(420, Wording.WORDS)), "seven minutes: " + Dashboard.trafficDelayLabel(420, Wording.WORDS));
         check("+12 min traffic".length() == DashboardLayout.TRAFFIC_LABEL_CHARACTERS, "sized for the two-digit label");
 
         Dashboard d = dashboard(new DashboardLayout(0, 0, 1920, 1080, true));
@@ -326,7 +329,7 @@ public final class DashboardTrafficTest {
         d.traffic(new TrafficDisplay(null, 20, null, false));
         check(d.nextFrame(NOON).getTrip().getTraffic() == null, "a delay that rounds to nothing is not labelled");
         d.traffic(new TrafficDisplay(null, 420, null, false));
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.REROUTING, null));
+        d.upcomingTurn(new UpcomingTurn(TurnState.REROUTING));
         check(d.nextFrame(NOON).getTrip().getTraffic() == null, "re-routing has no figures, and no label");
     }
 
@@ -565,7 +568,7 @@ public final class DashboardTrafficTest {
     // --- the offer on the dashboard (P9.6) --------------------------------------------
 
     private static TrafficOffer offer(long id, Route route) {
-        return new TrafficOffer(id, route, 420, "Queue on I-35E", 30.002, -97.0);
+        return new TrafficOffer(id, route, 420, new OfferReason(OfferCause.QUEUE, "I-35E"), 30.002, -97.0);
     }
 
     /** A dashboard on the test route: a turn to show, the vehicle 55 m along, the route on the map. */
@@ -749,7 +752,7 @@ public final class DashboardTrafficTest {
     // --- helpers ----------------------------------------------------------------------
 
     private static Dashboard dashboard(DashboardLayout layout) {
-        return new Dashboard(layout, "t", ZoneId.of("UTC"));
+        return new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
     }
 
     private static UpcomingTurn guiding(int seconds) {

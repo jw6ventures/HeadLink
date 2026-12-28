@@ -51,7 +51,7 @@ class SceneLayout(val x: Int, val y: Int, val width: Int, val height: Int) {
  * the main thread and the renderer thread draws [snapshot]s. Nothing here draws or talks
  * to Android, so tools/jni-host-test can check the rules.
  */
-class DemoScene(layout: SceneLayout, val token: String) {
+class DemoScene(layout: SceneLayout, val token: String, private val words: DashboardWords) {
     /**
      * Where the scene is drawn. A head unit can move the content rectangle inside an
      * unchanged frame mid-stream (`UPDATE_UI_CONFIG_REQUEST`), so this is replaced in
@@ -198,7 +198,7 @@ class DemoScene(layout: SceneLayout, val token: String) {
      * same ones that go on the wire, so the screen and the channel cannot disagree.
      *
      * Every argument may be empty — without notification access that is the normal case —
-     * and the line then reads [NO_MEDIA] rather than a blank or a guess.
+     * and the line then says "no media" rather than a blank or a guess.
      */
     @Synchronized
     fun nowPlaying(access: Boolean, state: String, source: String, title: String, artist: String) {
@@ -215,10 +215,10 @@ class DemoScene(layout: SceneLayout, val token: String) {
             // difference is only actionable from the driver's seat if it is on the
             // screen. Without this both read "no media" and an operator cannot tell a
             // missing grant from a silent phone without exporting a report.
-            !access -> NO_ACCESS
-            track.isEmpty() && state == "stopped" -> NO_MEDIA
-            track.isEmpty() -> state
-            else -> "$state · $track"
+            !access -> words[DashboardWord.MEDIA_NO_ACCESS]
+            track.isEmpty() && state == "stopped" -> words[DashboardWord.MEDIA_NONE]
+            track.isEmpty() -> PlaybackWords.of(state, words)
+            else -> "${PlaybackWords.of(state, words)} · $track"
         }
     }
 
@@ -266,20 +266,6 @@ class DemoScene(layout: SceneLayout, val token: String) {
         if (pair.first < 0) "-" else "${pair.first},${pair.second}"
 
     companion object {
-        /**
-         * Shown when nothing is playing, and when notification access is not granted —
-         * which are the same thing as far as this source knows, and are what the head
-         * unit is told in both cases.
-         */
-        const val NO_MEDIA = "no media"
-
-        /**
-         * Shown instead when this app has no notification access, which is the one thing
-         * an operator can act on from the vehicle — and the one case that otherwise looks
-         * identical to a phone that simply is not playing anything.
-         */
-        const val NO_ACCESS = "no media · grant notification access on the phone"
-
         /** Idle button fill; a tapped button takes its own color. */
         const val COLOR_BACKGROUND = 0xFF1C1C1C.toInt()
         const val COLOR_HEADER = 0xFF3F3F3F.toInt()

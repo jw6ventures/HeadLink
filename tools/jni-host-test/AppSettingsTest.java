@@ -224,8 +224,8 @@ public final class AppSettingsTest {
         }
         SavedSettings odd = stored("weather_alert_level", "apocalyptic", "weather_enabled", "yes", "weather_speak_alerts", 1);
         check(odd.getWeather().equals(new WeatherSettings()), "an unknown level or wrong type reads as the default");
-        check(AlertLevel.Companion.getLABELS().size() == 4
-                && AlertLevel.Companion.getLABELS().get(AlertLevel.SEVERE.ordinal()).equals("Severe"),
+        check(AlertLevel.getEntries().size() == 4
+                && "Severe".equals(Wording.WORDS.get(AlertLevel.SEVERE.getWord())),
                 "the card offers four, in AlertLevel's order");
     }
 

@@ -1,6 +1,5 @@
 package com.jw6ventures.headlink
 
-import java.util.Locale
 
 /**
  * What the Home status card does next to its sentence (docs/phone-app.md, "Status card and the large button"). At most one per
@@ -220,7 +219,8 @@ object StatusText {
      *
      * [trafficSeconds] is live traffic's delay inside [seconds] (P9.4): "+N min traffic"
      * follows the arrival, rounded as the dashboard's trip panel rounds it
-     * ([trafficLabel]), and nothing under half a minute.
+     * ([trafficLabel]), and nothing under half a minute. The figures are the dashboard's own,
+     * so they are written with its [words].
      */
     @JvmOverloads
     fun routeSummary(
@@ -232,6 +232,7 @@ object StatusText {
         seconds: Int?,
         arrival: String?,
         unit: SpeedUnit,
+        words: DashboardWords,
         trafficSeconds: Int = 0,
     ): String? {
         val head = if (destination.isNullOrBlank()) "Route" else "Routing to $destination"
@@ -242,31 +243,27 @@ object StatusText {
             failed -> "$head · no route found"
             metres == null || seconds == null -> head
             else -> buildString {
-                append(head).append(" · ").append(unit.distance(metres)).append(" · ").append(duration(seconds))
+                append(head).append(" · ").append(unit.distance(metres, words)).append(" · ").append(duration(seconds, words))
                 if (arrival != null) append(" · arrive ").append(arrival)
-                trafficLabel(trafficSeconds)?.let { append(" · ").append(it) }
+                trafficLabel(trafficSeconds, words)?.let { append(" · ").append(it) }
             }
         }
     }
 
     /**
-     * "+7 min traffic" for [seconds] of traffic delay, or null under half a minute: the
-     * nearest minute, the same rule as the trip panel's label (`Dashboard.trafficDelayLabel`),
-     * so the phone and the car say the same.
+     * "+7 min traffic" for [seconds] of traffic delay, or null under half a minute: the trip
+     * panel's own label, so the phone and the car say the same.
      */
-    fun trafficLabel(seconds: Int): String? {
-        val minutes = Math.round(seconds / 60.0)
-        return if (minutes >= 1) "+$minutes min traffic" else null
-    }
+    fun trafficLabel(seconds: Int, words: DashboardWords): String? = Dashboard.trafficDelayLabel(seconds, words)
 
     /** Minutes, rounded, with hours from an hour up; under a minute says so. */
-    fun duration(seconds: Int): String {
+    fun duration(seconds: Int, words: DashboardWords): String {
         val minutes = (seconds.coerceAtLeast(0) + 30) / 60
         return when {
-            minutes < 1 -> "under 1 min"
-            minutes < 60 -> "$minutes min"
-            minutes % 60 == 0 -> "${minutes / 60} h"
-            else -> String.format(Locale.ROOT, "%d h %d min", minutes / 60, minutes % 60)
+            minutes < 1 -> words[DashboardWord.DURATION_UNDER_A_MINUTE]
+            minutes < 60 -> words.format(DashboardWord.DURATION_MINUTES, minutes)
+            minutes % 60 == 0 -> words.format(DashboardWord.DURATION_HOURS, minutes / 60)
+            else -> words.format(DashboardWord.DURATION_HOURS_MINUTES, minutes / 60, minutes % 60)
         }
     }
 }

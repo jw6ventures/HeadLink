@@ -433,7 +433,7 @@ public final class TomTomTrafficTest {
     private static TomTomClient client(TrafficSettings s, MemoryTrafficLedger incidents, MemoryTrafficLedger tiles, FakeHttp http, long[] clock) {
         http.incidents = incidents;
         http.tiles = tiles;
-        return new TomTomClient(() -> s, incidents, tiles, http, () -> 42L, () -> clock[0], false, ZoneOffset.UTC);
+        return new TomTomClient(() -> s, incidents, tiles, http, () -> 42L, TrafficClientTest::limitReached, () -> clock[0], false, ZoneOffset.UTC);
     }
 
     private static MemoryTrafficLedger ledger() {
@@ -626,7 +626,7 @@ public final class TomTomTrafficTest {
         MemoryTrafficLedger ti = ledger();
         mid.incidents = in;
         mid.tiles = ti;
-        TomTomClient turning = new TomTomClient(() -> now[0], in, ti, mid, () -> 1L, () -> clock[0], false, ZoneOffset.UTC);
+        TomTomClient turning = new TomTomClient(() -> now[0], in, ti, mid, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], false, ZoneOffset.UTC);
         mid.afterTile = () -> now[0] = tomTom(false, KEY, 2250);
         check(skipped(turning.fetch(DALLAS)).getWhy() == TrafficSkip.OFF && mid.urls.size() == 1 && ti.status().getRequests() == 1
             && in.status().getRequests() == 0, "turned off mid-fetch: no more tiles and no incidents");
@@ -647,7 +647,7 @@ public final class TomTomTrafficTest {
         MemoryTrafficLedger st = ledger();
         switched.incidents = si;
         switched.tiles = st;
-        TomTomClient switching = new TomTomClient(() -> now[0], si, st, switched, () -> 1L, () -> clock[0], false, ZoneOffset.UTC);
+        TomTomClient switching = new TomTomClient(() -> now[0], si, st, switched, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], false, ZoneOffset.UTC);
         switched.afterTile = () -> now[0] = both(true, HERE_KEY, KEY, TrafficSelection.HERE, TrafficTandem.COMBINED);
         check(skipped(switching.fetch(DALLAS)).getWhy() == TrafficSkip.OFF && switched.urls.size() == 1
             && st.status().getRequests() == 1 && si.status().getRequests() == 0, "switched to HERE mid-fetch: TomTom asked nothing more");
@@ -661,7 +661,7 @@ public final class TomTomTrafficTest {
             MemoryTrafficLedger lt = ledger();
             h.incidents = li;
             h.tiles = lt;
-            fetched(new TomTomClient(() -> lab, li, lt, h, () -> 1L, () -> clock[0], debuggable, ZoneOffset.UTC).fetch(DALLAS));
+            fetched(new TomTomClient(() -> lab, li, lt, h, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], debuggable, ZoneOffset.UTC).fetch(DALLAS));
             String base = debuggable ? "http://10.0.2.2:8765" : TomTomClient.TOMTOM_BASE;
             check(TomTomClient.TOMTOM_BASE.equals("https://api.tomtom.com"), "TomTom's host");
             for (String u : h.urls) check(u.startsWith(base + "/maps/orbis/traffic/"), (debuggable ? "debug: the stand-in " : "release: TomTom ") + u);

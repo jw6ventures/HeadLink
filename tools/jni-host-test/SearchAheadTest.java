@@ -261,14 +261,14 @@ public final class SearchAheadTest {
         AheadStop s = new AheadStop(new AheadHit(bucees, 12 * AheadSearch.METRES_PER_MILE, 60, RoadSide.RIGHT, 0), 180);
         String said = AheadSearch.INSTANCE.spoken(PoiKind.GAS, s, SpeedUnit.MPH, 80_000, false);
         check(said.equals("Gas along your route in 12 miles: Buc-ee's, about a 3-minute detour."), said);
-        check(AheadSearch.INSTANCE.detail(s, SpeedUnit.MPH).equals("12 mi ahead · 3 min detour · right"), AheadSearch.INSTANCE.detail(s, SpeedUnit.MPH));
+        check(AheadSearch.INSTANCE.detail(s, SpeedUnit.MPH, Wording.WORDS).equals("12 mi ahead · 3 min detour · right"), AheadSearch.INSTANCE.detail(s, SpeedUnit.MPH, Wording.WORDS));
         AheadStop k = new AheadStop(new AheadHit(bucees, 19_000, 60, RoadSide.LEFT, 0), 20);
         check(AheadSearch.INSTANCE.spoken(PoiKind.GAS, k, SpeedUnit.KMH, 80_000, false)
             .equals("Gas along your route in 19 kilometres: Buc-ee's, about a 1-minute detour."), AheadSearch.INSTANCE.spoken(PoiKind.GAS, k, SpeedUnit.KMH, 80_000, false));
-        check(AheadSearch.INSTANCE.detail(k, SpeedUnit.KMH).equals("19 km ahead · 1 min detour · left"), AheadSearch.INSTANCE.detail(k, SpeedUnit.KMH));
+        check(AheadSearch.INSTANCE.detail(k, SpeedUnit.KMH, Wording.WORDS).equals("19 km ahead · 1 min detour · left"), AheadSearch.INSTANCE.detail(k, SpeedUnit.KMH, Wording.WORDS));
         AheadStop close = new AheadStop(new AheadHit(bucees, 400, 60, RoadSide.RIGHT, 0), 90);
-        check(AheadSearch.INSTANCE.detail(close, SpeedUnit.MPH).equals("0.2 mi ahead · 2 min detour · right"),
-            AheadSearch.INSTANCE.detail(close, SpeedUnit.MPH));
+        check(AheadSearch.INSTANCE.detail(close, SpeedUnit.MPH, Wording.WORDS).equals("0.2 mi ahead · 2 min detour · right"),
+            AheadSearch.INSTANCE.detail(close, SpeedUnit.MPH, Wording.WORDS));
         check(AheadSearch.INSTANCE.spoken(PoiKind.GAS, close, SpeedUnit.MPH, 80_000, false).startsWith("Gas along your route in a quarter mile: "),
             AheadSearch.INSTANCE.spoken(PoiKind.GAS, close, SpeedUnit.MPH, 80_000, false));
         ObfPoi unnamedGas = new ObfPoi(2, 30.5, -97.7, "", null, "transportation", "fuel", PoiKind.GAS, null, null, "lab.obf");
@@ -282,7 +282,7 @@ public final class SearchAheadTest {
         check(AheadSearch.INSTANCE.spoken(PoiKind.SHOP, new AheadStop(new AheadHit(unnamedShop, 3218.688, 0, RoadSide.RIGHT, 0), 240), SpeedUnit.MPH, 1, false)
             .equals("Shopping along your route in 2 miles: a store, about a 4-minute detour."), "an unnamed shop is a store");
         check(AheadSearch.INSTANCE.spokenName(branded, PoiKind.GAS).equals("Shell"), "no name: the brand");
-        check(AheadSearch.INSTANCE.cardLabel(PoiKind.GAS).equals("gas ahead"), "the card's label");
+        check(AheadSearch.INSTANCE.cardLabel(PoiKind.GAS, Wording.WORDS).equals("gas ahead"), "the card's label");
     }
 
     private static void noStopWording() {
@@ -295,11 +295,11 @@ public final class SearchAheadTest {
             "a corridor that reached the destination says so");
         check(AheadSearch.INSTANCE.spoken(PoiKind.GAS, null, SpeedUnit.MPH, fifty, false, true)
             .equals("Gas along your route, but no detour could be worked out."), "every detour failed: said so, not none");
-        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, false).equals("None in the next 50 mi"),
-            AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, false));
-        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.KMH, 80_000, false, false).equals("None in the next 80 km"), "the card line in km");
-        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, 9000, true, false).equals("None before your destination"), "to the destination");
-        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, true).equals("No detour could be worked out"), "every detour failed");
+        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, false, Wording.WORDS).equals("None in the next 50 mi"),
+            AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, false, Wording.WORDS));
+        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.KMH, 80_000, false, false, Wording.WORDS).equals("None in the next 80 km"), "the card line in km");
+        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, 9000, true, false, Wording.WORDS).equals("None before your destination"), "to the destination");
+        check(AheadSearch.INSTANCE.noneLine(SpeedUnit.MPH, fifty, false, true, Wording.WORDS).equals("No detour could be worked out"), "every detour failed");
     }
 
     private static void theViaPointIsLetGo() {

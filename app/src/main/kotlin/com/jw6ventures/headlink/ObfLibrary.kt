@@ -103,13 +103,16 @@ object ObfRules {
         val newestMs: Long = 0,
     )
 
+    /** Why a folder gives no maps to list. */
+    enum class FolderProblem { NOT_CHOSEN, UNREADABLE, NO_MAPS }
+
     private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
     /** The card's status line (docs/navigation.md, "OsmAnd maps: search and places"). */
-    fun status(state: FolderState, zone: ZoneId): String {
-        if (!state.chosen) return "No folder chosen"
-        if (state.unreadable) return "Folder unreadable"
-        if (state.candidates == 0) return "No OsmAnd maps in this folder"
+    fun status(state: FolderState, zone: ZoneId, problem: (FolderProblem) -> String): String {
+        if (!state.chosen) return problem(FolderProblem.NOT_CHOSEN)
+        if (state.unreadable) return problem(FolderProblem.UNREADABLE)
+        if (state.candidates == 0) return problem(FolderProblem.NO_MAPS)
         val parts = ArrayList<String>()
         if (state.open > 0) {
             parts += maps(state.open)
@@ -298,9 +301,15 @@ object ObfLibrary {
         val current = synchronized(lock) { state }
         if (current == null) {
             refresh(context)
-            return if (folder(context) == null && labFiles(context).isEmpty()) "No folder chosen" else context.getString(R.string.osmand_maps_reading)
+            return if (folder(context) == null && labFiles(context).isEmpty()) context.getString(folderProblem(ObfRules.FolderProblem.NOT_CHOSEN)) else context.getString(R.string.osmand_maps_reading)
         }
-        return ObfRules.status(current, ZoneId.systemDefault())
+        return ObfRules.status(current, ZoneId.systemDefault()) { context.getString(folderProblem(it)) }
+    }
+
+    private fun folderProblem(problem: ObfRules.FolderProblem): Int = when (problem) {
+        ObfRules.FolderProblem.NOT_CHOSEN -> R.string.osmand_maps_not_chosen
+        ObfRules.FolderProblem.UNREADABLE -> R.string.osmand_maps_unreadable
+        ObfRules.FolderProblem.NO_MAPS -> R.string.osmand_maps_none
     }
 
     /**

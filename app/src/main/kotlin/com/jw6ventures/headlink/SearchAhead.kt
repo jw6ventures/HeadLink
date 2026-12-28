@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  */
 
 /** Which side of the road a place is on, facing along the route. */
-enum class RoadSide(val word: String) { LEFT("left"), RIGHT("right") }
+enum class RoadSide(val word: DashboardWord) { LEFT(DashboardWord.AHEAD_LEFT), RIGHT(DashboardWord.AHEAD_RIGHT) }
 
 /** A place in the corridor ahead, where it falls on the route. */
 class AheadHit(
@@ -389,11 +389,13 @@ object AheadSearch {
     fun minutes(seconds: Int): Int = max(1, (seconds / 60.0).roundToInt())
 
     /** One card row's detail: "12 mi ahead · 3 min detour · right". */
-    fun detail(stop: AheadStop, unit: SpeedUnit): String =
-        "${unit.distance(stop.hit.aheadM)} ahead · ${minutes(stop.detourSeconds)} min detour · ${stop.hit.side.word}"
+    fun detail(stop: AheadStop, unit: SpeedUnit, words: DashboardWords): String = words.format(
+        DashboardWord.AHEAD_DETAIL, unit.distance(stop.hit.aheadM, words), minutes(stop.detourSeconds), words[stop.hit.side.word],
+    )
 
     /** The card's label: "gas ahead". */
-    fun cardLabel(kind: PoiKind): String = "${PoiRules.cardLabel(kind)} ahead"
+    fun cardLabel(kind: PoiKind, words: DashboardWords): String =
+        words.format(DashboardWord.TILE_PLACES_AHEAD, words[PoiRules.cardLabel(kind)])
 
     /**
      * What is said: "Gas along your route in 12 miles: Buc-ee's, about a 3-minute detour."
@@ -445,10 +447,16 @@ object AheadSearch {
      * in [unit]'s card form), "None before your destination", or, when places were found and
      * every detour failed, "No detour could be worked out".
      */
-    fun noneLine(unit: SpeedUnit, searchedM: Double, reachesDestination: Boolean, detoursFailed: Boolean): String = when {
-        detoursFailed -> "No detour could be worked out"
-        reachesDestination -> "None before your destination"
-        else -> "None in the next ${unit.distance(searchedM)}"
+    fun noneLine(
+        unit: SpeedUnit,
+        searchedM: Double,
+        reachesDestination: Boolean,
+        detoursFailed: Boolean,
+        words: DashboardWords,
+    ): String = when {
+        detoursFailed -> words[DashboardWord.AHEAD_NO_DETOUR]
+        reachesDestination -> words[DashboardWord.AHEAD_NONE_BEFORE_DESTINATION]
+        else -> words.format(DashboardWord.AHEAD_NONE_WITHIN, unit.distance(searchedM, words))
     }
 
     /** [PoiRules.name], else what it is with "a". */

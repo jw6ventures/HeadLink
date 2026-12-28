@@ -186,11 +186,11 @@ data class TrafficSettings @JvmOverloads constructor(
 }
 
 /** The providers the card's Provider spinner offers, in order of preference; [key] is stored. */
-enum class TrafficSelection(val key: String, val order: List<TrafficProvider>, val label: String) {
-    HERE("here", listOf(TrafficProvider.HERE), "HERE"),
-    TOMTOM("tomtom", listOf(TrafficProvider.TOMTOM), "TomTom"),
-    HERE_TOMTOM("here_tomtom", listOf(TrafficProvider.HERE, TrafficProvider.TOMTOM), "HERE, then TomTom"),
-    TOMTOM_HERE("tomtom_here", listOf(TrafficProvider.TOMTOM, TrafficProvider.HERE), "TomTom, then HERE");
+enum class TrafficSelection(val key: String, val order: List<TrafficProvider>) {
+    HERE("here", listOf(TrafficProvider.HERE)),
+    TOMTOM("tomtom", listOf(TrafficProvider.TOMTOM)),
+    HERE_TOMTOM("here_tomtom", listOf(TrafficProvider.HERE, TrafficProvider.TOMTOM)),
+    TOMTOM_HERE("tomtom_here", listOf(TrafficProvider.TOMTOM, TrafficProvider.HERE));
 
     companion object {
         fun of(key: String?): TrafficSelection? = entries.firstOrNull { it.key == key }
@@ -198,9 +198,9 @@ enum class TrafficSelection(val key: String, val order: List<TrafficProvider>, v
 }
 
 /** How two chosen providers are used ([TrafficSources]); [key] is stored. */
-enum class TrafficTandem(val key: String, val label: String) {
-    COMBINED("combined", "Combined: ask both every time"),
-    FAILOVER("failover", "Failover: the second only when the first cannot answer");
+enum class TrafficTandem(val key: String) {
+    COMBINED("combined"),
+    FAILOVER("failover");
 
     companion object {
         fun of(key: String?): TrafficTandem? = entries.firstOrNull { it.key == key }
@@ -272,21 +272,21 @@ data class TrafficStatus(
     /**
      * The card's Status, in lines: last fetch ([lastFetch], formatted by the caller in the
      * phone's own style, or null for never), requests this month against the limit, the
-     * cap when a fetch of [need] requests no longer fits, and the last error.
+     * cap in the words [limitReached] when a fetch of [need] requests no longer fits, and the
+     * last error.
      */
     @JvmOverloads
-    fun describe(month: YearMonth, limit: Int, lastFetch: String?, need: Int = TrafficClient.FETCH_REQUESTS): String = buildString {
+    fun describe(month: YearMonth, limit: Int, lastFetch: String?, limitReached: String, need: Int = TrafficClient.FETCH_REQUESTS): String = buildString {
         append("Last fetch: ").append(lastFetch ?: "never")
         append("\nRequests this month: ")
             .append(String.format(Locale.UK, "%,d of %,d", requestsIn(month), limit))
-        if (atLimit(month, limit, need)) append("\n").append(limitReached(month))
+        if (atLimit(month, limit, need)) append("\n").append(limitReached)
         lastError?.let { append("\nLast error: ").append(it) }
     }
 
     companion object {
-        /** "Limit reached until 1 October": when fetching resumes. */
-        fun limitReached(month: YearMonth): String =
-            "Limit reached until 1 " + month.plusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.UK)
+        /** The month fetching resumes in, "October", once [month]'s limit is reached. */
+        fun resumesIn(month: YearMonth): String = month.plusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.UK)
 
         /** Reads [meter]'s keys from the stored preferences. */
         @JvmOverloads
@@ -397,6 +397,10 @@ object TrafficPrefs {
         }
     }
 
+    /** "Limit reached until 1 October", once [month]'s is. */
+    fun limitReached(context: Context, month: YearMonth): String =
+        context.getString(R.string.traffic_limit_reached, TrafficStatus.resumesIn(month))
+
     /**
      * The client the app uses: settings read afresh for every request, the real
      * `HttpURLConnection` transport, and the base URL override only in a debuggable build.
@@ -408,6 +412,7 @@ object TrafficPrefs {
             ledger = ledger(app),
             http = UrlConnectionHttp(),
             elapsed = SystemClock::elapsedRealtime,
+            limitReached = { limitReached(app, it) },
             debuggable = debuggable(app),
         )
     }
@@ -421,6 +426,7 @@ object TrafficPrefs {
             ledger(app, TrafficMeter.TOMTOM_TILES),
             UrlConnectionHttp(),
             SystemClock::elapsedRealtime,
+            { limitReached(app, it) },
             debuggable = debuggable(app),
         )
     }

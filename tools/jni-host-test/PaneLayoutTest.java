@@ -413,7 +413,7 @@ public final class PaneLayoutTest {
 
     private static void theBadgeIsClear(DashboardLayout l, List<Box> controls, int top, String with) {
         for (SpeedUnit unit : SpeedUnit.values()) {
-            Box badge = SpeedLimitSign.Companion.of(l, 65, unit, top).getBox();
+            Box badge = SpeedLimitSign.Companion.of(l, 65, unit, top, Wording.WORDS).getBox();
             check(inside(badge, l.getMap()), with + ": the limit is on the map");
             for (Box control : controls) check(!badge.overlaps(control), with + ": and clear of the controls: " + badge + " " + control);
         }

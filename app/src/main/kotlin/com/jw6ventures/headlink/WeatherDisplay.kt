@@ -4,7 +4,7 @@ import java.time.ZoneId
 
 /**
  * The header's weather item (P10), in words and flags, so the chrome repaints only
- * when what is drawn changes. [temperature] is "78°F" or [WeatherText.NO_READING].
+ * when what is drawn changes. [temperature] is "78°F", or a dash for no reading.
  */
 data class WeatherHeader(
     val code: WeatherCode?,
@@ -32,7 +32,7 @@ data class WeatherPanel(
     val status: String?,
     val code: WeatherCode? = null,
     val night: Boolean = false,
-    val temperature: String = WeatherText.NO_READING,
+    val temperature: String,
     val text: String? = null,
     /** "Feels 84° · H 91° L 74°", whichever parts there are, or null. */
     val detail: String? = null,
@@ -50,7 +50,8 @@ data class WeatherAlertCard(
     val colour: Int?,
     val headline: String,
     val until: String?,
-    val more: Int,
+    /** "+1 more", or null when it is the only one. */
+    val more: String?,
     val place: String,
     val pressed: Boolean,
 )
@@ -63,6 +64,7 @@ object WeatherDisplay {
      */
     fun header(
         state: WeatherState,
+        words: DashboardWords,
         nowMillis: Long,
         level: AlertLevel,
         pressed: Boolean,
@@ -76,7 +78,7 @@ object WeatherDisplay {
         return WeatherHeader(
             code = data?.code,
             night = data?.daylight == false,
-            temperature = fit(WeatherText.temperature(data?.temperature), WeatherText.shortTemperature(data?.temperature)),
+            temperature = fit(WeatherText.temperature(data?.temperature, words), WeatherText.shortTemperature(data?.temperature, words)),
             dim = data == null || WeatherText.stale(data, nowMillis),
             alertColour = alert?.let { it.colour ?: DEFAULT_ALERT_COLOUR },
             pressed = pressed,
@@ -85,30 +87,38 @@ object WeatherDisplay {
 
     fun panel(
         state: WeatherState,
+        words: DashboardWords,
         nowMillis: Long,
         fix: Pair<Double, Double>?,
         zone: ZoneId,
         pressed: Boolean,
         clock: ClockFormat = ClockFormat.DEFAULT,
     ): WeatherPanel {
-        val reading = state.reading ?: return WeatherPanel(status = WeatherText.status(state, nowMillis), pressed = pressed)
+        val reading = state.reading ?: return WeatherPanel(
+            status = WeatherText.status(state, nowMillis, words), temperature = words[DashboardWord.NO_FIGURE], pressed = pressed,
+        )
         val data = reading.data
-        val detail = listOfNotNull(WeatherText.feels(data), WeatherText.highLow(data)).joinToString(" · ").ifEmpty { null }
+        val detail = listOfNotNull(WeatherText.feels(data, words), WeatherText.highLow(data, words)).joinToString(" · ").ifEmpty { null }
         // The hours after the current one, [WeatherRules.VIEW_HOURS] of them.
         val later = data.hours.filter { it.timeMillis > nowMillis }.take(WeatherRules.VIEW_HOURS)
-        val strip = WeatherRules.active(data.alerts, nowMillis).firstOrNull()?.let { WeatherStrip(it.colour ?: DEFAULT_ALERT_COLOUR, it.headline) }
+        val strip = WeatherRules.active(data.alerts, nowMillis).firstOrNull()?.let {
+            WeatherStrip(it.colour ?: DEFAULT_ALERT_COLOUR, WeatherText.headline(it, words))
+        }
         return WeatherPanel(
             status = null,
             code = data.code,
             night = !data.daylight,
-            temperature = WeatherText.temperature(data.temperature),
+            temperature = WeatherText.temperature(data.temperature, words),
             text = data.text,
             detail = detail,
             hours = later.map {
-                WeatherHourCell(WeatherText.hour(it.timeMillis, zone, clock), it.code, !it.daylight, WeatherText.shortTemperature(it.temperature), WeatherText.rain(it.rain))
+                WeatherHourCell(
+                    WeatherText.hour(it.timeMillis, zone, clock), it.code, !it.daylight,
+                    WeatherText.shortTemperature(it.temperature, words), WeatherText.rain(it.rain, words),
+                )
             },
             strip = strip,
-            place = WeatherText.placeLine(reading, fix, nowMillis),
+            place = WeatherText.placeLine(reading, fix, nowMillis, words),
             dim = WeatherText.stale(data, nowMillis),
             pressed = pressed,
         )
@@ -117,6 +127,7 @@ object WeatherDisplay {
     /** The alert to show over notifications, or null: the first of [WeatherRules.qualifying]. */
     fun alert(
         state: WeatherState,
+        words: DashboardWords,
         nowMillis: Long,
         fix: Pair<Double, Double>?,
         zone: ZoneId,
@@ -131,10 +142,10 @@ object WeatherDisplay {
         return WeatherAlertCard(
             id = first.id,
             colour = first.colour ?: DEFAULT_ALERT_COLOUR,
-            headline = first.headline,
-            until = WeatherText.until(first, zone, clock),
-            more = alerts.size - 1,
-            place = WeatherText.placeLine(reading, fix, nowMillis),
+            headline = WeatherText.headline(first, words),
+            until = WeatherText.until(first, zone, words, clock),
+            more = (alerts.size - 1).takeIf { it > 0 }?.let { words.format(DashboardWord.WEATHER_ALERTS_MORE, it) },
+            place = WeatherText.placeLine(reading, fix, nowMillis, words),
             pressed = pressed,
         )
     }

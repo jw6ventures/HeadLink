@@ -189,10 +189,6 @@ object FlexRules {
     /** The keypad's keys in reading order, three to a row. */
     const val KEYPAD_KEYS = "123456789*0#"
 
-    /** The empty tile's two sayings. */
-    const val NO_NOTIFICATIONS = "No notifications"
-    const val PAUSED = "Notifications paused"
-
     /**
      * Which source the tile shows: a call first, because a missed call is costlier than a
      * missed message (and Ⓟ does not hide calls); then, since P10, the
@@ -252,19 +248,19 @@ object FlexRules {
      * The tile's label, which follows what it shows. "Muted" while the microphone is off,
      * because a forgotten mute is the common mistake.
      */
-    fun label(source: FlexSource, call: CallState): String = when (source) {
+    fun label(source: FlexSource, call: CallState): DashboardWord = when (source) {
         FlexSource.CALL -> when (call.phase) {
-            CallPhase.RINGING -> "incoming call"
-            CallPhase.DIALING -> "calling"
-            CallPhase.ACTIVE -> if (call.muted) "Muted" else "call"
-            CallPhase.HOLDING -> "on hold"
-            CallPhase.ENDED -> "call ended"
-            CallPhase.NONE -> "call"
+            CallPhase.RINGING -> DashboardWord.TILE_INCOMING_CALL
+            CallPhase.DIALING -> DashboardWord.TILE_CALLING
+            CallPhase.ACTIVE -> if (call.muted) DashboardWord.CALL_MUTED else DashboardWord.TILE_CALL
+            CallPhase.HOLDING -> DashboardWord.TILE_CALL_ON_HOLD
+            CallPhase.ENDED -> DashboardWord.TILE_CALL_ENDED
+            CallPhase.NONE -> DashboardWord.TILE_CALL
         }
-        FlexSource.POI -> "place"
-        FlexSource.WEATHER -> WeatherText.LABEL_VIEW
-        FlexSource.WEATHER_ALERT -> WeatherText.LABEL_ALERT
-        FlexSource.NOTIFICATION_CARD, FlexSource.NOTIFICATIONS, FlexSource.EMPTY -> "notifications"
+        FlexSource.POI -> DashboardWord.TILE_PLACE
+        FlexSource.WEATHER -> DashboardWord.TILE_WEATHER
+        FlexSource.WEATHER_ALERT -> DashboardWord.TILE_WEATHER_ALERT
+        FlexSource.NOTIFICATION_CARD, FlexSource.NOTIFICATIONS, FlexSource.EMPTY -> DashboardWord.TILE_NOTIFICATIONS
     }
 
     /**

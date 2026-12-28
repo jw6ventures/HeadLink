@@ -25,7 +25,9 @@ import com.jw6ventures.headlink.LiveAlternative;
 import com.jw6ventures.headlink.Maneuvers;
 import com.jw6ventures.headlink.MapShare;
 import com.jw6ventures.headlink.NextStep;
+import com.jw6ventures.headlink.OfferCause;
 import com.jw6ventures.headlink.OfferLayout;
+import com.jw6ventures.headlink.OfferReason;
 import com.jw6ventures.headlink.PaneSettings;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.Route;
@@ -39,6 +41,7 @@ import com.jw6ventures.headlink.TollCheck;
 import com.jw6ventures.headlink.TrafficDisplay;
 import com.jw6ventures.headlink.TrafficOffer;
 import com.jw6ventures.headlink.TurnCommand;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class LaneGuidanceTest {
@@ -280,7 +283,7 @@ public final class LaneGuidanceTest {
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
             d.getAdaptiveZoom(), d.getVoiceInput(), d.getSpeedLimit(), panes, d.getPressGuardMillis(), shown);
-        Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.MPH, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
+        Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
         dashboard.phone(new PhoneSnapshot(-1, false, -1, "-", LAT, LON, 0.0, 10.0));
         return dashboard;
@@ -313,11 +316,11 @@ public final class LaneGuidanceTest {
             at + "a taller card, the street still on it");
         check(with.getMapMarker().getSecond() > marker, at + "the vehicle is drawn lower, under it");
         check(with.getPoiButtons().getTop() == with.getLayout().getTurnCard().getBottom() + layout.getMargin(), at + "and the place buttons");
-        for (String text : List.of(UpcomingTurn.REROUTING, UpcomingTurn.ARRIVED, UpcomingTurn.WAITING, UpcomingTurn.FINDING,
-                UpcomingTurn.NO_ROUTE, UpcomingTurn.NO_MAP, UpcomingTurn.TRACK_ONLY)) {
+        for (TurnState state : List.of(TurnState.REROUTING, TurnState.ARRIVED, TurnState.WAITING, TurnState.FINDING,
+                TurnState.NO_ROUTE, TurnState.NO_MAP, TurnState.TRACK_ONLY)) {
             frame(d, turn(TURN));
-            Dashboard.Snapshot s = frame(d, new UpcomingTurn(text, null));
-            check(!s.getLayout().getLaneRow() && s.getLayout().getTurnCard().equals(bare), at + "no row with \"" + text + "\"");
+            Dashboard.Snapshot s = frame(d, new UpcomingTurn(state));
+            check(!s.getLayout().getLaneRow() && s.getLayout().getTurnCard().equals(bare), at + "no row with \"" + state + "\"");
         }
         frame(d, turn(TURN));
         check(!frame(d, null).getLayout().getLaneRow(), at + "nor with no route");
@@ -338,7 +341,7 @@ public final class LaneGuidanceTest {
     }
 
     private static TrafficDisplay offered() {
-        return new TrafficDisplay(null, 420, new TrafficOffer(1, laned(), 420, "Queue on I-35E", LAT, LON));
+        return new TrafficDisplay(null, 420, new TrafficOffer(1, laned(), 420, new OfferReason(OfferCause.QUEUE, "I-35E"), LAT, LON));
     }
 
     private static void theyStayDuringAnOffer(DashboardLayout layout) {
