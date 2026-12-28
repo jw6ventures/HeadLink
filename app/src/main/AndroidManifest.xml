@@ -235,6 +235,15 @@
             android:exported="false"
             android:label="@string/preview_title"
             android:process=":preview" />
+        <!-- Home's destination search. Turning the phone keeps the screen, and so what was
+             typed and filtered, which are never saved with its state. -->
+        <activity
+            android:name=".SearchActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/search_title"
+            android:theme="@style/Theme.HeadLink.Search"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
         <!-- W0's probe screen, opened from Diagnostics only: no launcher entry, not exported. -->
         <activity
             android:name=".WirelessProbeActivity"

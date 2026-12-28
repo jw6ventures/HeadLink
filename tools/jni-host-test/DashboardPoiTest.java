@@ -39,6 +39,7 @@ import com.jw6ventures.headlink.ObfStreet;
 import com.jw6ventures.headlink.OfferLayout;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.PoiAction;
+import com.jw6ventures.headlink.PlaceVisitor;
 import com.jw6ventures.headlink.PoiButtons;
 import com.jw6ventures.headlink.PoiCardContent;
 import com.jw6ventures.headlink.PoiCardView;
@@ -741,14 +742,17 @@ public final class DashboardPoiTest {
             this.bounds = bounds;
         }
 
+        @Override public String getVersion() { return name; }
         @Override public String getName() { return name; }
         @Override public GeoBox getBounds() { return bounds; }
         @Override public List<ObfCity> cities() { return List.of(); }
         @Override public List<ObfStreet> streets(ObfCity city) { return List.of(); }
         @Override public List<ObfBuilding> buildings(ObfStreet street) { return List.of(); }
 
+        @Override public void places(PlaceVisitor visitor) { pois.forEach(visitor::visit); }
+
         @Override
-        public List<ObfPoi> pois(GeoBox box, Set<? extends PoiKind> kinds, int limit, double lat, double lon, String query) {
+        public List<ObfPoi> pois(GeoBox box, Set<? extends PoiKind> kinds, int limit, double lat, double lon) {
             calls++;
             if (fail) throw new IllegalStateException("short read");
             List<ObfPoi> out = new ArrayList<>();

@@ -255,7 +255,7 @@ object PoiSearch {
             if (bounds != null && !bounds.intersects(box)) continue
             asked++
             try {
-                found += source.pois(box, kinds, limitPerKind, centreLat, centreLon, null)
+                found += source.pois(box, kinds, limitPerKind, centreLat, centreLon)
             } catch (e: Exception) {
                 // A short read, a file replaced mid-read: that file's markers are missing
                 // this once, and the count says so. Never the file's name.

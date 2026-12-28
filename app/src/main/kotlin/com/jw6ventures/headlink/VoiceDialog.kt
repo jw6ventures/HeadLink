@@ -17,8 +17,21 @@ data class VoiceParts(
     val media: PartState,
 )
 
-/** A place a voice request may route to; [metres] from the vehicle when known. */
-data class Place(val label: String, val detail: String, val latitude: Double, val longitude: Double, val metres: Double?) {
+/**
+ * A place a voice request may route to; [metres] from the vehicle when known. Unless [match]
+ * is direct, [asked] is what it stands in for, and it is never routed to without a yes or a tap.
+ */
+data class Place @JvmOverloads constructor(
+    val label: String,
+    val detail: String,
+    val latitude: Double,
+    val longitude: Double,
+    val metres: Double?,
+    val match: MatchQuality = MatchQuality.DIRECT,
+    val asked: String = "",
+) {
+    val isDirect: Boolean get() = match == MatchQuality.DIRECT
+
     override fun toString(): String = "Place"
 }
 
@@ -178,7 +191,9 @@ object VoiceSay {
     const val NOT_SENT = "Message not sent."
     const val CANCELLED = "Cancelled."
     const val NOT_NAVIGATING = "OK, not navigating."
-    const val PLACES_ON_MAP = "numbered on the map. Say a number, or tap one."
+    const val ON_MAP = "numbered on the map."
+    const val SAY_A_NUMBER = "Say a number, or tap one."
+    const val NOT_EXACT = "not an exact match"
 
     const val SENDING = "Sending…"
     const val SEARCHING = "Searching…"
@@ -272,7 +287,8 @@ class VoiceTally {
  *
  * An answer that isn't understood, or silence, is asked again once with a retry line; a
  * second one gives up ([VoiceTally] outcome `gave_up`). Picking a place among several
- * routes at once: the pick is the confirmation. A call is placed after "Calling <name>."
+ * routes at once: the pick is the confirmation, but for a place that is not a direct match,
+ * which a spoken pick only asks about; a tap on it is enough. A call is placed after "Calling <name>."
  * is said, with no yes asked.
  *
  * **Messages.** One trailing `.`, `!` or `,` is trimmed from a message before it is read
@@ -329,7 +345,9 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
 
         class PickPlace(val places: List<Place>, override val retried: Boolean = false) : Step("pick_place")
 
-        class ConfirmPlace(val place: Place, override val retried: Boolean = false) : Step("confirm_place")
+        /** [picked] from a list that already said what wasn't found. */
+        class ConfirmPlace(val place: Place, val picked: Boolean = false, override val retried: Boolean = false) :
+            Step("confirm_place")
 
         class Calling(val contact: Contact, val number: ContactNumber) : Step("calling")
 
@@ -651,15 +669,18 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
     }
 
     private fun pickPlace(s: Step.PickPlace, answer: VoiceAnswer): Turn = when (answer) {
-        is VoiceAnswer.Pick -> resolve(answer.index, s.places.size)?.let { route(s.places[it]) } ?: unrecognized()
+        is VoiceAnswer.Pick -> resolve(answer.index, s.places.size)?.let { picked(s.places[it]) } ?: unrecognized()
         is VoiceAnswer.Words -> {
             val said = core(answer.words)
             val named = if (said.isEmpty()) null else s.places.filter { ContactMatch.tokens(it.label).containsAll(said) }.singleOrNull()
-            named?.let(::route) ?: unrecognized()
+            named?.let(::picked) ?: unrecognized()
         }
         is VoiceAnswer.Cancel -> end(VoiceSay.NOT_NAVIGATING, "cancelled")
         else -> unrecognized()
     }
+
+    /** A place picked by voice: said to be inexact in passing, so asked about before the route starts. */
+    private fun picked(place: Place): Turn = if (place.isDirect) route(place) else ask(Step.ConfirmPlace(place, picked = true))
 
     private fun confirmPlace(s: Step.ConfirmPlace, answer: VoiceAnswer): Turn = when (answer) {
         is VoiceAnswer.Yes -> route(s.place)
@@ -734,7 +755,7 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
         is Step.Dictate -> Step.Dictate(s.target, retried = true)
         is Step.ConfirmSend -> Step.ConfirmSend(s.target, s.message, retried = true)
         is Step.PickPlace -> Step.PickPlace(s.places, retried = true)
-        is Step.ConfirmPlace -> Step.ConfirmPlace(s.place, retried = true)
+        is Step.ConfirmPlace -> Step.ConfirmPlace(s.place, s.picked, retried = true)
         else -> s
     }
 
@@ -749,13 +770,8 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
             is Target.Reply -> "What's your reply to ${target.name}?"
         }
         is Step.ConfirmSend -> "I heard: ${s.message}. Ready to send to ${s.target.name}?"
-        is Step.PickPlace -> if (s.places.size <= 3) {
-            val each = s.places.mapIndexed { i, place -> "${ORDINALS[i]}, ${spoken(place)}." }
-            "I found ${s.places.size} places. ${each.joinToString(" ")} Which one?"
-        } else {
-            "I found ${s.places.size} places, ${VoiceSay.PLACES_ON_MAP}"
-        }
-        is Step.ConfirmPlace -> "${spoken(s.place)}. Go there?"
+        is Step.PickPlace -> PlaceWording.pick(s.places, unit)
+        is Step.ConfirmPlace -> PlaceWording.confirm(s.place, s.picked, unit)
         else -> null
     }
 
@@ -776,12 +792,12 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
         is Step.ConfirmSend -> VoicePanelContent("Send to ${s.target.name}?", body = s.message, primary = VoiceSay.SEND)
         is Step.PickPlace -> VoicePanelContent(
             "Which one?",
-            rows = s.places.mapIndexed { i, place -> VoiceRow("${i + 1}. ${place.label}", detail(place)) },
+            rows = s.places.mapIndexed { i, place -> VoiceRow("${i + 1}. ${place.label}", PlaceWording.detail(place, unit)) },
             pins = s.places.mapIndexed { i, place -> VoicePin(place.latitude, place.longitude, "${i + 1}") },
         )
         is Step.ConfirmPlace -> VoicePanelContent(
             "Go to ${s.place.label}?",
-            rows = listOf(VoiceRow(s.place.label, detail(s.place))),
+            rows = listOf(VoiceRow(s.place.label, PlaceWording.detail(s.place, unit))),
             primary = VoiceSay.GO,
             pins = listOf(VoicePin(s.place.latitude, s.place.longitude, "1")),
         )
@@ -829,21 +845,12 @@ class VoiceDialog(private val parts: VoiceParts, private val unit: SpeedUnit, pr
         }
     }
 
-    /** A place as said: its label, then its distance when known. */
-    private fun spoken(place: Place): String =
-        place.metres?.let { "${place.label}, ${SpokenText.distance(it, unit)}" } ?: place.label
-
-    /** A place row's second line: its detail, then its distance when known. */
-    private fun detail(place: Place): String =
-        listOfNotNull(place.detail.ifEmpty { null }, place.metres?.let { SpokenText.distance(it, unit) }).joinToString(" · ")
-
     private companion object {
         const val MAX_CONTACTS = 3
         const val MAX_PLACES = 5
 
         /** [VoiceCommand.Reply]'s key, for a reply that was tapped rather than said. */
         const val REPLY_KEY = "reply"
-        val ORDINALS = listOf("First", "Second", "Third")
         val NUMBER_WORDS = listOf("one", "two", "three", "four", "five")
         val NO_NAME = listOf("that", "it", "them", "the message", "the last message").map { VoiceWords.phrase(it) }
         val MESSAGE_LEADS = setOf("saying", "that", "with")

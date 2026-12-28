@@ -159,9 +159,7 @@ class PhoneViews(private val activity: Activity) {
         minimumHeight = dp(56)
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), dp(8), dp(4), dp(8))
-        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
-        background = attributes.getDrawable(0)
-        attributes.recycle()
+        touchable(this)
         val text = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(primary(TextView(activity)).apply {
@@ -174,6 +172,37 @@ class PhoneViews(private val activity: Activity) {
             })
         }
         addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    /** Gives [view] the theme's own touch feedback. */
+    fun touchable(view: View) {
+        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        view.background = attributes.getDrawable(0)
+        attributes.recycle()
+    }
+
+    /** Home's way into the search screen: looks like a text box, and opens one. */
+    fun searchBox(open: () -> Unit): TextView = TextView(activity).apply {
+        setText(R.string.search_box)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(56)
+        setBackgroundResource(R.drawable.search_box)
+        foreground = activity.getDrawable(R.drawable.search_box_touch)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        compoundDrawablePadding = dp(12)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+        compoundDrawableTintList = activity.getColorStateList(R.color.tab_text)
+        setTextColor(activity.getColor(R.color.tab_text))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, dp(8), 0, dp(8)) }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
+        setOnClickListener { open() }
     }
 
     /** Views side by side, equal widths. */

@@ -1,95 +1,13 @@
 package com.jw6ventures.headlink
 
 import android.app.Activity
-import android.text.Editable
-import android.text.TextWatcher
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
-import android.widget.TextView
 import java.util.Locale
-
-/**
- * The live suggestions under the connection screen's destination box (P11.4):
- * up to eight rows, a label and a detail line each, refreshed [PhoneSearch.DEBOUNCE_MS]
- * after the last keystroke. A tap hands the place to [onPick]. What is typed and shown
- * stays in these views: nothing is noted or reported but counts ([PhoneSearch.report]).
- */
-class SearchSuggestions(
-    private val activity: Activity,
-    private val ui: PhoneViews,
-    private val input: EditText,
-    private val near: () -> Pair<Double, Double>?,
-    private val onPick: (Suggestion) -> Unit,
-) {
-    val view: LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        visibility = View.GONE
-    }
-
-    init {
-        input.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-            override fun afterTextChanged(s: Editable?) {
-                PhoneSearch.typed(activity, s?.toString().orEmpty(), near, ::show)
-            }
-        })
-    }
-
-    /** Hides the rows and stops any search; the box keeps its text. */
-    fun hide() {
-        PhoneSearch.cancel()
-        show(emptyList())
-    }
-
-    private fun show(suggestions: List<Suggestion>) {
-        if (activity.isDestroyed) return
-        view.removeAllViews()
-        if (suggestions.isEmpty()) {
-            // Text worth searching found nothing, with no maps to search: say where they come from.
-            val text = input.text.toString().trim()
-            if (text.length >= PhoneSearch.MIN_CHARS && PhoneSearch.looksLikeSearch(text) && !ObfLibrary.hasSources()) {
-                view.addView(ui.caption().apply { setText(R.string.search_no_maps) })
-                view.visibility = View.VISIBLE
-            } else {
-                view.visibility = View.GONE
-            }
-            return
-        }
-        suggestions.forEach { view.addView(row(it)) }
-        view.visibility = View.VISIBLE
-    }
-
-    private fun row(suggestion: Suggestion): View = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        minimumHeight = ui.dp(48)
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6))
-        val attributes = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
-        background = attributes.getDrawable(0)
-        attributes.recycle()
-        isClickable = true
-        setOnClickListener {
-            PhoneSearch.picked()
-            hide()
-            onPick(suggestion)
-        }
-        addView(ui.primary(TextView(activity)).apply {
-            text = suggestion.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        })
-        if (suggestion.detail.isNotEmpty()) addView(ui.caption().apply { text = suggestion.detail })
-    }
-}
 
 /**
  * Maps → OsmAnd maps (P11.1, docs/navigation.md, "OsmAnd maps: search and places"): the folder, its status,

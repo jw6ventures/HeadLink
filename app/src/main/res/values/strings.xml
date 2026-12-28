@@ -98,9 +98,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="call_popup_label">Call pop-up</string>
     <string name="call_popup_help">A call opens over everything beside the map, with its buttons as large as they fit. Minimise makes it a card on a tile; tapping the card opens it again. Off, a call is only ever a card on a tile. Needs Call controls. Takes effect when projection next starts.</string>
     <string name="speed_unit_help">Speed unit (the dashboard header; every source reports metres per second)</string>
-    <string name="route_input_hint">Address or place, lat,lon, or two points lat,lon lat,lon</string>
     <string name="route_input_invalid">Enter a destination as lat,lon, or two points as lat,lon lat,lon</string>
-    <string name="compute_route">Compute route</string>
     <string name="clear_route">Clear route</string>
     <string name="destination_label">Route here with HeadLink</string>
     <string name="destination_line">Destination: %1$s (from %2$s)</string>
@@ -108,7 +106,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="destination_none">No destination set</string>
     <string name="destination_routing">Routing to %1$s</string>
     <string name="destination_waiting">Destination set: %1$s. No position to route from yet: it will route once the vehicle reports one, or allow this app location access for the phone\'s own.</string>
-    <string name="destination_address_only">That is an address with no coordinates. Type it in the destination box on Home and pick a match (this needs OsmAnd\'s maps: Maps, OsmAnd maps), or search for it in OsmAnd and share the point.</string>
+    <string name="destination_address_only">That is an address with no coordinates. Search for it on Home and pick a match (this needs OsmAnd\'s maps: Maps, OsmAnd maps), or search for it in OsmAnd and share the point.</string>
     <string name="destination_no_location">No coordinates found in what was shared.</string>
     <string name="destination_no_osmand_map">No OsmAnd map with roads in your maps folder covers %1$s. Download the map for that area in OsmAnd, or choose the folder it is in under Maps, OsmAnd maps.</string>
     <string name="destination_mirrored">No OsmAnd map covers %1$s. Did you mean %2$s? The longitude\'s sign may be missing.</string>
@@ -166,7 +164,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="parking_walk">Walk to car</string>
     <string name="parking_forget">Forget</string>
     <string name="parking_no_maps_app">No maps app can open the spot. Install OsmAnd for walking directions.</string>
-    <string name="route_none">No destination. Share a place from OsmAnd, type one below, or tap a recent destination or a favorite.</string>
+    <string name="route_none">No destination. Share a place from OsmAnd, search for one below, or tap a recent destination or a favorite.</string>
     <string name="recents_label">Recent destinations</string>
     <string name="recents_help">The last five places set as a destination, newest first, whether or not you drove there. A favorite is not listed here. The newest one is also at the top of the dashboard\'s favorites tile. Names and coordinates stay on this phone and out of every report.</string>
     <string name="recents_hint">Tap to route there. Touch and hold to save as a favorite or remove.</string>
@@ -419,6 +417,4 @@ Incomplete from a previous run: %3$s</string>
     <string name="poi_corridor_help">How far either side of the route a place may be and still count as along it.</string>
     <string name="poi_candidates_label">Candidates to check</string>
     <string name="poi_candidates_help">How many of the nearest places ahead get their detour worked out. More finds a better stop and takes longer.</string>
-    <!-- P11.4: typed search under the destination box. -->
-    <string name="search_no_maps">No OsmAnd maps to search. Choose their folder in Maps → OsmAnd maps.</string>
 </resources>

@@ -28,7 +28,7 @@ enum class DestinationSource(val label: String) {
     /** A row of the connection screen's recent destinations. */
     RECENT("recent"),
 
-    /** A suggestion picked from the connection screen's typed search over OsmAnd's maps (P11.4). */
+    /** A result picked from the phone's search screen over OsmAnd's maps (P11.4). */
     SEARCH("search"),
 
     /** Go on the dashboard's POI card: a Gas, Food or Shop marker tapped on the projected map (P11.5). */

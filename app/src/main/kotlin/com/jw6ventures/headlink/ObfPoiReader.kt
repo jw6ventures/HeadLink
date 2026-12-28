@@ -140,50 +140,16 @@ internal class ObfPoiReader(
         limit: Int,
         centreLat: Double,
         centreLon: Double,
-        nameQuery: String?,
     ): List<ObfPoi> {
-        if (limit <= 0) return emptyList()
-        val query = nameQuery?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
-        if (kinds.isEmpty() && query == null) return emptyList()
-        val left = ObfTiles.x31(box.west)
-        val right = ObfTiles.x31(box.east)
-        val top = ObfTiles.y31(box.north)
-        val bottom = ObfTiles.y31(box.south)
+        if (limit <= 0 || kinds.isEmpty()) return emptyList()
         val hits = ArrayList<Hit>()
         val cosLat = cos(Math.toRadians(centreLat))
         for (section in sections) {
             if (section.bounds != null && !section.bounds.intersects(box)) continue
-            val t = tables(section)
-            val wanted: (Int) -> Boolean = if (kinds.isEmpty()) { _ -> true } else { id -> t.kind(id) in kinds }
-            val wire = ObfWire(bytes, 16384)
-            val offsets = ArrayList<Long>()
-            wire.seek(section.offset)
-            val old = wire.pushLimit(section.length)
-            loop@ while (true) {
-                val tag = wire.readTag()
-                if (tag == 0) break
-                when (tag ushr 3) {
-                    6 -> {
-                        val o = wire.pushLimit(wire.readLength(tag))
-                        readBox(wire, left, right, top, bottom, 0, 0, 0, wanted, offsets)
-                        wire.seek(wire.limit)
-                        wire.popLimit(o)
-                    }
-                    9 -> break@loop
-                    else -> wire.skipField(tag)
-                }
-            }
-            wire.popLimit(old)
-            offsets.sort()
-            for (offset in offsets) {
-                wire.seek(section.offset + offset)
-                val o = wire.pushLimit(wire.readBigLength())
-                readData(wire, t, left, right, top, bottom, kinds, query) { poi ->
-                    val dy = poi.latitude - centreLat
-                    val dx = (poi.longitude - centreLon) * cosLat
-                    hits += Hit(poi, dx * dx + dy * dy)
-                }
-                wire.popLimit(o)
+            read(section, Area.of(box), kinds) { poi ->
+                val dy = poi.latitude - centreLat
+                val dx = (poi.longitude - centreLon) * cosLat
+                hits += Hit(poi, dx * dx + dy * dy)
             }
         }
         hits.sortBy { it.distance }
@@ -208,11 +174,62 @@ internal class ObfPoiReader(
         return out
     }
 
+    /** Every place with a name or a kind, in file order: what the search's own name index is built from. */
+    fun places(visitor: PlaceVisitor) {
+        for (section in sections) {
+            read(section, Area.EVERYWHERE, null) { poi ->
+                if (poi.kind != null || PoiRules.name(poi).isNotEmpty()) visitor.visit(poi)
+            }
+        }
+    }
+
+    /** A query's box on the zoom-31 grid. */
+    private class Area(val left: Long, val right: Long, val top: Long, val bottom: Long) {
+        companion object {
+            val EVERYWHERE = Area(0L, 0xffffffffL, 0L, 0xffffffffL)
+
+            fun of(box: GeoBox) =
+                Area(ObfTiles.x31(box.west), ObfTiles.x31(box.east), ObfTiles.y31(box.north), ObfTiles.y31(box.south))
+        }
+    }
+
+    /** Hands [found] the places of [section] inside [area], of [kinds] or of any category when null. */
+    private fun read(section: PoiSectionHeader, area: Area, kinds: Set<PoiKind>?, found: (ObfPoi) -> Unit) {
+        val t = tables(section)
+        val wanted: (Int) -> Boolean = if (kinds == null) { _ -> true } else { id -> t.kind(id) in kinds }
+        val wire = ObfWire(bytes, 16384)
+        val offsets = ArrayList<Long>()
+        wire.seek(section.offset)
+        val old = wire.pushLimit(section.length)
+        loop@ while (true) {
+            val tag = wire.readTag()
+            if (tag == 0) break
+            when (tag ushr 3) {
+                6 -> {
+                    val o = wire.pushLimit(wire.readLength(tag))
+                    readBox(wire, area, 0, 0, 0, wanted, offsets)
+                    wire.seek(wire.limit)
+                    wire.popLimit(o)
+                }
+                9 -> break@loop
+                else -> wire.skipField(tag)
+            }
+        }
+        wire.popLimit(old)
+        offsets.sort()
+        for (offset in offsets) {
+            wire.seek(section.offset + offset)
+            val o = wire.pushLimit(wire.readBigLength())
+            readData(wire, t, area, kinds, found)
+            wire.popLimit(o)
+        }
+    }
+
     private fun rank(kind: PoiKind?): Int = kind?.ordinal ?: PoiKind.entries.size
 
     private fun readBox(
         wire: ObfWire,
-        left: Long, right: Long, top: Long, bottom: Long,
+        area: Area,
         px: Long, py: Long, pzoom: Int,
         wanted: (Int) -> Boolean,
         offsets: MutableList<Long>,
@@ -236,7 +253,7 @@ internal class ObfPoiReader(
                     val xr = ((x + 1) shl shift) - 1
                     val yt = y shl shift
                     val yb = ((y + 1) shl shift) - 1
-                    if (left > xr || xl > right || bottom < yt || yb < top) { wire.seek(wire.limit); return }
+                    if (area.left > xr || xl > area.right || area.bottom < yt || yb < area.top) { wire.seek(wire.limit); return }
                 }
                 4 -> {
                     val o = wire.pushLimit(wire.readLength(tag))
@@ -261,7 +278,7 @@ internal class ObfPoiReader(
                 }
                 10 -> {
                     val o = wire.pushLimit(wire.readLength(tag))
-                    readBox(wire, left, right, top, bottom, x, y, zoom, wanted, offsets)
+                    readBox(wire, area, x, y, zoom, wanted, offsets)
                     wire.seek(wire.limit)
                     wire.popLimit(o)
                 }
@@ -274,9 +291,8 @@ internal class ObfPoiReader(
     private fun readData(
         wire: ObfWire,
         t: Tables,
-        left: Long, right: Long, top: Long, bottom: Long,
-        kinds: Set<PoiKind>,
-        query: String?,
+        area: Area,
+        kinds: Set<PoiKind>?,
         found: (ObfPoi) -> Unit,
     ) {
         var zoom = 0
@@ -291,7 +307,7 @@ internal class ObfPoiReader(
                 3 -> tileY = wire.readVarint64() and 0xffffffffL
                 5 -> {
                     val o = wire.pushLimit(wire.readLength(tag))
-                    readAtom(wire, t, tileX, tileY, zoom, left, right, top, bottom, kinds, query)?.let(found)
+                    readAtom(wire, t, tileX, tileY, zoom, area, kinds)?.let(found)
                     wire.seek(wire.limit)
                     wire.popLimit(o)
                 }
@@ -304,9 +320,8 @@ internal class ObfPoiReader(
         wire: ObfWire,
         t: Tables,
         tileX: Long, tileY: Long, zoom: Int,
-        left: Long, right: Long, top: Long, bottom: Long,
-        kinds: Set<PoiKind>,
-        query: String?,
+        area: Area,
+        kinds: Set<PoiKind>?,
     ): ObfPoi? {
         var x = 0L
         var y = 0L
@@ -331,13 +346,15 @@ internal class ObfPoiReader(
                 2 -> x = (wire.readSInt32() + (tileX shl (24 - zoom))) shl 7
                 3 -> {
                     y = (wire.readSInt32() + (tileY shl (24 - zoom))) shl 7
-                    if (x < left || x > right || y < top || y > bottom) return null
+                    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
                 }
                 4 -> {
                     val cat = wire.readVarint32()
                     val kind = t.kind(cat)
-                    val accept = if (kinds.isEmpty()) t.category(cat) != null else kind in kinds
-                    if (accept && chosen < 0) { chosen = cat; chosenKind = kind }
+                    val accept = if (kinds == null) t.category(cat) != null else kind in kinds
+                    // Asked for any category, one of the three kinds says more than the others.
+                    val better = kinds == null && rank(kind) < rank(chosenKind)
+                    if (accept && (chosen < 0 || better)) { chosen = cat; chosenKind = kind }
                 }
                 5 -> {
                     val st = t.subtype(wire.readVarint32())
@@ -372,12 +389,6 @@ internal class ObfPoiReader(
         tags?.get("name")?.let { if (name.isEmpty()) name = unzip(it) }
         tags?.get("name:en")?.let { if (nameEn.isNullOrEmpty()) nameEn = unzip(it) }
         val brand = tags?.get("brand")?.let(::unzip)
-        if (query != null) {
-            val match = name.lowercase(Locale.ROOT).contains(query) ||
-                nameEn?.lowercase(Locale.ROOT)?.contains(query) == true ||
-                brand?.lowercase(Locale.ROOT)?.contains(query) == true
-            if (!match) return null
-        }
         val (c, s) = t.category(chosen) ?: return null
         return ObfPoi(
             id = id,

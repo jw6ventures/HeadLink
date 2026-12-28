@@ -91,19 +91,56 @@ data class GeoBox(val south: Double, val west: Double, val north: Double, val ea
         south <= other.north && other.south <= north && west <= other.east && other.west <= east
 }
 
-/** What one search suggestion is. */
-enum class SuggestionKind { EXACT, INTERPOLATED, CLOSEST, STREET, CITY, POSTCODE, POI }
+/** What one search suggestion is. The last two are the driver's own places, not the map's. */
+enum class SuggestionKind { EXACT, INTERPOLATED, CLOSEST, STREET, CITY, POSTCODE, POI, FAVORITE, RECENT }
 
-class Suggestion(
-    /** One line, as shown: "123 Main St, Austin", "No 123 on Main St — 121 Main St". */
+/** How well a result answers what was asked. Anything but [DIRECT] must say so wherever it is shown or spoken. */
+enum class MatchQuality {
+    /** The name, and the house number when one was given, as asked. */
+    DIRECT,
+
+    /** The number isn't in the map; the position is worked out from the numbers around it. */
+    ESTIMATED,
+
+    /** The number isn't on the street; this is the nearest one that is. */
+    NEAREST_NUMBER,
+
+    /** The map has no house numbers on the street; this is the street itself. */
+    STREET_ONLY,
+
+    /** Nothing has the name asked for; this one is spelled most like it. */
+    SIMILAR_NAME,
+}
+
+class Suggestion @JvmOverloads constructor(
+    /** One line, as shown: "123 Main Street, Austin". Always the place itself, never what it stands in for. */
     val label: String,
-    /** A second line, may be empty: the city, the distance, "estimated". */
+    /** A second line, may be empty: the neighbourhood, the ZIP, what a place is. */
     val detail: String,
     val latitude: Double,
     val longitude: Double,
     val kind: SuggestionKind,
     val file: String,
-)
+    val match: MatchQuality = MatchQuality.DIRECT,
+    /** What was asked for and not found, for the call-out ("1101 Congress Avenue"); "" on a direct match. */
+    val asked: String = "",
+    /** Why this isn't a direct match, one sentence; "" on a direct match. */
+    val reason: String = "",
+    /** Metres from the search point (along the route for a search along it), or null with no point. */
+    val metres: Double? = null,
+    /** The map's own place, for its category and opening hours; null for anything else. */
+    val poi: ObfPoi? = null,
+) {
+    val isDirect: Boolean get() = match == MatchQuality.DIRECT
+
+    /** This result [metres] from the search point. */
+    fun measured(metres: Double) = Suggestion(label, detail, latitude, longitude, kind, file, match, asked, reason, metres, poi)
+}
+
+/** Takes each place of a file in turn ([ObfSource.places]). */
+fun interface PlaceVisitor {
+    fun visit(poi: ObfPoi)
+}
 
 /**
  * The reader's surface, one per open file. Implemented by [ObfFile]; tests and the search
@@ -111,6 +148,9 @@ class Suggestion(
  * replaced mid-read); callers count and drop rather than crash.
  */
 interface ObfSource {
+    /** Tells one version of a file from any other: the same each time an unchanged file is opened. */
+    val version: String
+
     /** Display name of the file. */
     val name: String
 
@@ -128,8 +168,7 @@ interface ObfSource {
 
     /**
      * POIs of [kinds] in [box], at most [limit] per kind, nearest ([centreLat], [centreLon])
-     * first. With [nameQuery] set, only POIs whose name or brand contains it (case-folded),
-     * of any kind when [kinds] is empty.
+     * first.
      */
     fun pois(
         box: GeoBox,
@@ -137,6 +176,11 @@ interface ObfSource {
         limit: Int,
         centreLat: Double,
         centreLon: Double,
-        nameQuery: String? = null,
     ): List<ObfPoi>
+
+    /**
+     * Every place in the file that has a name or is one of the [PoiKind]s, in file order. A
+     * place under several categories is visited once for each, under one id.
+     */
+    fun places(visitor: PlaceVisitor)
 }

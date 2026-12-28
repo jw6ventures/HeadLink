@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -213,11 +214,15 @@ public final class ObfTest {
     private static void aSyntheticFile() throws IOException {
         Path file = Files.createTempFile("obftest", ".obf");
         try {
-            Files.write(file, syntheticObf());
+            Files.write(file, syntheticObf(false));
             try (ObfFile obf = ObfFile.Companion.open(file.toFile())) {
                 syntheticToc(obf);
                 syntheticAddress(obf);
                 syntheticPois(obf);
+            }
+            Files.write(file, syntheticObf(true));
+            try (ObfFile obf = ObfFile.Companion.open(file.toFile())) {
+                everySyntheticPlace(obf);
             }
         } finally {
             Files.deleteIfExists(file);
@@ -229,14 +234,14 @@ public final class ObfTest {
 
     private static final int SHIFT_PLACEHOLDER = 0;
 
-    private static byte[] syntheticObf() throws IOException {
+    private static byte[] syntheticObf(boolean everyBoxReads) throws IOException {
         ByteArrayOutputStream f = new ByteArrayOutputStream();
         tag(f, 1, 0); varint(f, 2);
         tag(f, 18, 0); varint(f, 1790812800000L);
         tag(f, 6, 6); be4(f, 5); f.write(new byte[] {1, 2, 3, 4, 5}, 0, 5); // a map section, never read
         byte[] address = addressSection();
         tag(f, 7, 6); be4(f, address.length); f.write(address, 0, address.length);
-        byte[] poi = poiSection();
+        byte[] poi = poiSection(everyBoxReads);
         tag(f, 8, 6); be4(f, poi.length); f.write(poi, 0, poi.length);
         tag(f, 9, 6); be4(f, 3); f.write(new byte[3], 0, 3);                 // routing, never read
         tag(f, 32, 0); varint(f, 2);
@@ -334,7 +339,7 @@ public final class ObfTest {
         return (1 << 4) | (bx26 << 3) | (by26 << 2) | (bx25 << 1) | by25;
     }
 
-    private static byte[] poiSection() throws IOException {
+    private static byte[] poiSection(boolean everyBoxReads) throws IOException {
         ByteArrayOutputStream head = new ByteArrayOutputStream();
         string(head, 1, "Synthetic");
         ByteArrayOutputStream bounds = new ByteArrayOutputStream();
@@ -373,10 +378,10 @@ public final class ObfTest {
         // boxes: root zoom 12 holding child A (zoom 14, the data) and child B (another tile, charging only,
         // whose shiftToData is nonsense: following it would fail, so a gas query must prune it)
         int boxesFixedLength;
-        byte[] boxes = boxes(0);
+        byte[] boxes = boxes(0, everyBoxReads);
         boxesFixedLength = boxes.length;
         int dataOffset = head.size() + 1 + 4 + boxesFixedLength + 1;
-        boxes = boxes(dataOffset);
+        boxes = boxes(dataOffset, everyBoxReads);
         if (boxes.length != boxesFixedLength) throw new AssertionError("box layout moved");
         ByteArrayOutputStream p = new ByteArrayOutputStream();
         p.write(head.toByteArray(), 0, head.size());
@@ -385,7 +390,7 @@ public final class ObfTest {
         return p.toByteArray();
     }
 
-    private static byte[] boxes(int dataOffset) throws IOException {
+    private static byte[] boxes(int dataOffset, boolean everyBoxReads) throws IOException {
         ByteArrayOutputStream a = new ByteArrayOutputStream();
         tag(a, 1, 0); varint(a, 2);
         tag(a, 2, 0); varint(a, zig((int) (x(14) - (x(12) << 2)))); tag(a, 3, 0); varint(a, zig((int) (y(14) - (y(12) << 2))));
@@ -396,7 +401,7 @@ public final class ObfTest {
         tag(b, 1, 0); varint(b, 2);
         tag(b, 2, 0); varint(b, zig((int) (otherX - (x(12) << 2)))); tag(b, 3, 0); varint(b, zig((int) (y(14) - (y(12) << 2))));
         b.write(categories(CHARGING), 0, categories(CHARGING).length);
-        tag(b, 14, 5); be4(b, 0x7ffffff0);
+        tag(b, 14, 5); be4(b, everyBoxReads ? dataOffset : 0x7ffffff0);
         ByteArrayOutputStream root = new ByteArrayOutputStream();
         tag(root, 1, 0); varint(root, 12);
         tag(root, 2, 0); varint(root, zig((int) x(12))); tag(root, 3, 0); varint(root, zig((int) y(12)));
@@ -476,7 +481,7 @@ public final class ObfTest {
 
     private static void syntheticPois(ObfFile obf) throws IOException {
         GeoBox around = new GeoBox(LAT - 0.01, LON - 0.01, LAT + 0.01, LON + 0.01);
-        List<ObfPoi> gas = obf.pois(around, EnumSet.of(PoiKind.GAS), 25, LAT, LON, null);
+        List<ObfPoi> gas = obf.pois(around, EnumSet.of(PoiKind.GAS), 25, LAT, LON);
         check(gas.size() == 1, "one gas station; the charger is left out and the charging-only box pruned unread");
         ObfPoi fuel = gas.get(0);
         check(fuel.getName().equals("Synth Fuel") && "SynthOil".equals(fuel.getBrand()) && "24/7".equals(fuel.getOpeningHours())
@@ -485,21 +490,27 @@ public final class ObfTest {
         check(metres(fuel.getLatitude(), fuel.getLongitude(), LAT, LON) < 0.8, "precisionXY puts it within a zoom-26 tile");
         double plain = metres(ObfTiles.INSTANCE.latitude(24, y(24)), ObfTiles.INSTANCE.longitude(24, x(24)), LAT, LON);
         check(plain >= metres(fuel.getLatitude(), fuel.getLongitude(), LAT, LON), "and closer than zoom 24 alone");
-        List<ObfPoi> both = obf.pois(around, EnumSet.of(PoiKind.GAS, PoiKind.SHOP), 25, LAT, LON, null);
+        List<ObfPoi> both = obf.pois(around, EnumSet.of(PoiKind.GAS, PoiKind.SHOP), 25, LAT, LON);
         check(both.size() == 2 && both.stream().filter(p -> p.getId() == 1000L).count() == 1
             && both.stream().anyMatch(p -> p.getId() == 1000L && p.getKind() == PoiKind.GAS),
             "a place under two categories is one result, as gas");
         ObfPoi market = both.stream().filter(p -> p.getId() == 3000L).findFirst().orElseThrow();
         check(market.getName().equals("Field Six Market") && market.getKind() == PoiKind.SHOP, "a name in field 6 still reads");
         check(Math.abs(market.getLongitude() - LON) > 1e-4, "without precisionXY a zoom-24 position");
-        check(obf.pois(around, EnumSet.of(PoiKind.SHOP), 1, LAT, LON, null).size() == 1, "the limit per kind");
-        check(obf.pois(around, EnumSet.of(PoiKind.SHOP), 25, LAT, LON, null).get(0).getId() == 1000L, "nearest first");
-        check(obf.pois(around, EnumSet.of(PoiKind.SHOP), 25, LAT, LON, "SYNTHOIL").size() == 1, "a name query matches the brand, any case");
-        check(obf.pois(around, EnumSet.of(PoiKind.GAS), 25, LAT, LON, "market").isEmpty(), "and filters within the kinds");
-        check(obf.pois(around, EnumSet.of(PoiKind.FOOD), 25, LAT, LON, null).isEmpty(), "no food here");
-        check(obf.pois(new GeoBox(LAT + 0.02, LON, LAT + 0.03, LON + 0.01), EnumSet.of(PoiKind.GAS), 25, LAT, LON, null).isEmpty(),
+        check(obf.pois(around, EnumSet.of(PoiKind.SHOP), 1, LAT, LON).size() == 1, "the limit per kind");
+        check(obf.pois(around, EnumSet.of(PoiKind.SHOP), 25, LAT, LON).get(0).getId() == 1000L, "nearest first");
+        check(obf.pois(around, EnumSet.of(PoiKind.FOOD), 25, LAT, LON).isEmpty(), "no food here");
+        check(obf.pois(new GeoBox(LAT + 0.02, LON, LAT + 0.03, LON + 0.01), EnumSet.of(PoiKind.GAS), 25, LAT, LON).isEmpty(),
             "a box elsewhere finds nothing");
-        check(obf.pois(around, Collections.emptySet(), 25, LAT, LON, null).isEmpty(), "no kinds and no name is no query");
+        check(obf.pois(around, Collections.emptySet(), 25, LAT, LON).isEmpty(), "no kinds is no query");
+    }
+
+    private static void everySyntheticPlace(ObfFile obf) throws IOException {
+        List<ObfPoi> all = new ArrayList<>();
+        obf.places(all::add);
+        check(all.stream().anyMatch(p -> p.getId() == 1000L && p.getKind() == PoiKind.GAS && "SynthOil".equals(p.getBrand()))
+            && all.stream().anyMatch(p -> p.getId() == 3000L && p.getName().equals("Field Six Market")),
+            "every place of the file, wherever it is: " + all.size());
     }
 
     // --- the real files (Nominatim's positions, 3 October 2026)
@@ -567,10 +578,10 @@ public final class ObfTest {
             // POIs downtown
             GeoBox downtown = new GeoBox(30.262, -97.752, 30.282, -97.735);
             t0 = System.nanoTime();
-            List<ObfPoi> pois = obf.pois(downtown, EnumSet.allOf(PoiKind.class), 100000, 30.272, -97.7435, null);
+            List<ObfPoi> pois = obf.pois(downtown, EnumSet.allOf(PoiKind.class), 100000, 30.272, -97.7435);
             long tPoisCold = System.nanoTime() - t0;
             t0 = System.nanoTime();
-            List<ObfPoi> again = obf.pois(downtown, EnumSet.allOf(PoiKind.class), 25, 30.272, -97.7435, null);
+            List<ObfPoi> again = obf.pois(downtown, EnumSet.allOf(PoiKind.class), 25, 30.272, -97.7435);
             long tPoisWarm = System.nanoTime() - t0;
             Map<PoiKind, Integer> n = new EnumMap<>(PoiKind.class);
             for (ObfPoi p : pois) n.merge(p.getKind(), 1, Integer::sum);
@@ -593,7 +604,7 @@ public final class ObfTest {
                 for (int i = 0; i < 32; i++) {
                     final int k = i;
                     results.add(pool.submit(() -> {
-                        if (k % 2 == 0) return ids(obf.pois(downtown, EnumSet.allOf(PoiKind.class), 25, 30.272, -97.7435, null));
+                        if (k % 2 == 0) return ids(obf.pois(downtown, EnumSet.allOf(PoiKind.class), 25, 30.272, -97.7435));
                         ObfCity c = cities.get((k * 37) % cities.size());
                         StringBuilder s = new StringBuilder();
                         for (ObfStreet st : obf.streets(c)) s.append(st.getName()).append(obf.buildings(st).size());
@@ -625,7 +636,7 @@ public final class ObfTest {
         try (ObfFile obf = ObfFile.Companion.open(file)) {
             check(obf.getToc().getComplete() && obf.getToc().getSections().size() == 2, "Amarillo: the same layout as Austin");
             near("Amarillo", city(obf.cities(), "Amarillo", CityType.CITY), 35.2072900, -101.8371192, 5);
-            List<ObfPoi> gas = obf.pois(new GeoBox(35.10, -101.95, 35.30, -101.75), EnumSet.of(PoiKind.GAS), 25, 35.207, -101.837, null);
+            List<ObfPoi> gas = obf.pois(new GeoBox(35.10, -101.95, 35.30, -101.75), EnumSet.of(PoiKind.GAS), 25, 35.207, -101.837);
             check(gas.size() == 25, "Amarillo: 25 gas stations nearest the centre");
         }
     }
@@ -663,11 +674,20 @@ public final class ObfTest {
     private static void poi(ObfFile obf, String what, String query, long osmId, boolean way, double lat, double lon, PoiKind kind)
             throws IOException {
         long id = (osmId << 1) | (way ? 1 : 0);
-        GeoBox box = new GeoBox(lat - 0.01, lon - 0.01, lat + 0.01, lon + 0.01);
-        ObfPoi p = obf.pois(box, Collections.emptySet(), 100, lat, lon, query).stream().filter(x -> x.getId() == id).findFirst()
+        ObfPoi p = places(obf, query).stream().filter(x -> x.getId() == id).findFirst()
             .orElseThrow(() -> new AssertionError("obf: " + what + " not found"));
         check(p.getKind() == kind, what + ": kind " + p.getKind());
         near(what, p.getLatitude(), p.getLongitude(), lat, lon, way ? 25 : 5);
+    }
+
+    /** Every place of the file whose name or brand holds [query]. */
+    private static List<ObfPoi> places(ObfFile obf, String query) throws IOException {
+        List<ObfPoi> out = new ArrayList<>();
+        obf.places(p -> {
+            String brand = p.getBrand() == null ? "" : p.getBrand();
+            if ((p.getName() + "|" + brand).toLowerCase(Locale.ROOT).contains(query)) out.add(p);
+        });
+        return out;
     }
 
     private static String ids(List<ObfPoi> pois) {

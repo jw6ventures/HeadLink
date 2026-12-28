@@ -30,9 +30,9 @@ default.
   exit where the map has them.
 - **Turn-by-turn on the instrument cluster**, on cars whose cluster shows Android Auto
   directions.
-- **Destinations** shared from OsmAnd or any other app, address search from OsmAnd's map
-  files, places of interest on the map, saved favorites, and a route preview with
-  alternatives on the phone.
+- **Destinations** shared from OsmAnd or any other app, a search of OsmAnd's map files for
+  addresses and places that forgives spelling and says when a match isn't exact, places of
+  interest on the map, saved favorites, and a route preview with alternatives on the phone.
 - **Find your car**: HeadLink remembers where the drive ended, and **Walk to car** on the
   Home screen opens OsmAnd with walking directions back to it.
 - **Media controls** and now-playing for whatever is playing on the phone.
@@ -123,7 +123,7 @@ trusted over USB.
 HeadLink also listens for the Android Auto button on the car's screen, but that hasn't
 been confirmed to work yet.
 
-To set a destination, share a place to HeadLink from OsmAnd or a maps app, search on the
+To set a destination, share a place to HeadLink from OsmAnd or a maps app, search from the
 **Home** tab, or tap a favorite on the car's dashboard.
 
 ## Known issues

@@ -64,8 +64,12 @@ class AddressQuery(
     val state: String?,
     /** A trailing 5-digit ZIP. */
     val zip: String?,
-    /** The whole text minus ZIP and state, folded: what a POI name search uses. */
+    /** The whole text folded: what a place name search uses. */
     val nameText: String,
+    /** The street part as it was typed, capitals and all, for saying it back; "" when none was. */
+    val streetTyped: String = streetRaw,
+    /** The city part as it was typed; "" when none was. */
+    val cityTyped: String = city.orEmpty(),
 ) {
     /** Only a city (or the start of one) was typed: "Austin", "Au". */
     val cityOnly: Boolean get() = houseNumber == null && street.isEmpty() && city != null
@@ -91,6 +95,8 @@ class AddressQuery(
             if (segments.isEmpty()) return emptyList()
             val all = segments.flatten()
             val nameText = all.joinToString(" ")
+            // The same words with their own capitals, or the folded ones should the two not line up.
+            val typed = AddressText.typedWords(text).takeIf { it.size == all.size } ?: all
             // Where each segment starts, in word positions.
             val segmentStarts = ArrayList<Int>()
             var at = 0
@@ -148,6 +154,12 @@ class AddressQuery(
                     continue
                 }
                 val rest = words.subList(start, words.size)
+                val restTyped = typed.subList(start, words.size)
+                /** The first [split] words as the street and the others as the city. */
+                fun split(split: Int, fromComma: Boolean) = reading(
+                    number, rest.subList(0, split), rest.subList(split, rest.size), fromComma, state, zip, nameText,
+                    restTyped.subList(0, split).joinToString(" "), restTyped.subList(split, rest.size).joinToString(" "),
+                )
                 // Where the first comma after the number falls, if any, inside rest.
                 val comma = segmentStarts.firstOrNull { it > start && it < stop }?.minus(start)
                 if (rest.isEmpty()) {
@@ -156,19 +168,17 @@ class AddressQuery(
                     continue
                 }
                 if (comma != null) {
-                    val street = rest.subList(0, comma)
-                    val city = rest.subList(comma, rest.size)
-                    add(out, seen, reading(number, street, city, true, state, zip, nameText))
+                    add(out, seen, split(comma, true))
                     continue
                 }
                 // No comma: no city (cities near the phone, or the ZIP's), then 1..3 trailing words as the city.
-                add(out, seen, reading(number, rest, emptyList(), false, state, zip, nameText))
+                add(out, seen, split(rest.size, false))
                 for (k in 1..minOf(MAX_CITY_WORDS, rest.size - 1)) {
-                    add(out, seen, reading(number, rest.subList(0, rest.size - k), rest.subList(rest.size - k, rest.size), false, state, zip, nameText))
+                    add(out, seen, split(rest.size - k, false))
                 }
                 // No number and short: the whole thing may be only a city ("Austin", "Round Rock", "Au").
                 if (number == null && rest.size <= MAX_CITY_WORDS) {
-                    add(out, seen, reading(null, emptyList(), rest, false, state, zip, nameText))
+                    add(out, seen, split(0, false))
                 }
             }
             return out
@@ -176,7 +186,7 @@ class AddressQuery(
 
         private fun reading(
             number: HouseNumber?, street: List<String>, city: List<String>, comma: Boolean,
-            state: String?, zip: String?, nameText: String,
+            state: String?, zip: String?, nameText: String, streetTyped: String, cityTyped: String,
         ): AddressQuery = AddressQuery(
             houseNumber = number,
             street = AddressText.normalizeWords(street),
@@ -186,6 +196,8 @@ class AddressQuery(
             state = state,
             zip = zip,
             nameText = nameText,
+            streetTyped = streetTyped,
+            cityTyped = cityTyped,
         )
 
         private fun add(out: MutableList<AddressQuery>, seen: MutableSet<String>, q: AddressQuery) {
@@ -270,6 +282,13 @@ object AddressText {
         return out
     }
 
+    /** [text] split where [words] splits it folded, with its own capitals, accents and apostrophes. */
+    fun typedWords(text: String): List<String> {
+        val out = ArrayList<String>()
+        for (piece in text.replace("½", " 1/2").split(WORD_BREAK)) if (piece.any(Char::isLetterOrDigit)) out.add(piece)
+        return out
+    }
+
     /** [text] folded, split into words and rewritten to canonical words, joined by single spaces. */
     fun normalize(text: String): String = normalizeWords(words(fold(text)))
 
@@ -301,11 +320,31 @@ object AddressText {
         return out
     }
 
+    /**
+     * The street type [word] stands for when it is one misspelled ("avnue") or half typed
+     * ("aven"), else null. A word that is a type already is not: nothing about it is wrong.
+     */
+    fun typeLike(word: String): String? {
+        if (word.length < 3 || SINGLE.containsKey(word)) return null
+        TYPE_FORMS.firstOrNull { (form, _) -> form.startsWith(word) }?.let { return it.second }
+        if (word.length < 4) return null
+        return TYPE_FORMS.firstOrNull { (form, _) -> form.length >= 4 && Spelling.distance(word, form, 1) <= 1 }?.second
+    }
+
+    /** True for a direction as written ("n", "north"). */
+    fun isDirectionForm(word: String): Boolean = SINGLE[word]?.let(::isDirection) == true
+
+    /** True for a street type as written ("ave", "avenue"). */
+    fun isTypeForm(word: String): Boolean = SINGLE[word]?.let(::isType) == true
+
     /** True for a canonical direction word ("n", "sw"). */
     fun isDirection(word: String): Boolean = word in DIRECTIONS
 
     /** True for a canonical street type word ("st", "ave"). */
     fun isType(word: String): Boolean = word in TYPES
+
+    /** Anything that ends a word: not a letter, digit, accent, apostrophe, nor the slash of a fraction. */
+    private val WORD_BREAK = Regex("""(?:(?<!\d)/|/(?!\d)|[^\p{L}\p{N}\p{Mn}'’`/])+""")
 
     private data class Phrase(val words: List<String>, val canon: String, val needsNumber: Boolean)
 
@@ -314,6 +353,9 @@ object AddressText {
 
     private val SINGLE: Map<String, String>
     private val PHRASES: List<Phrase>
+
+    /** Every way a street type is written, with its canonical form; whole words before abbreviations. */
+    private val TYPE_FORMS: List<Pair<String, String>>
 
     init {
         val single = HashMap<String, String>()
@@ -356,6 +398,8 @@ object AddressText {
         )
         for ((long, short) in dirs) { single[long] = short; single[short] = short }
         SINGLE = single
+        TYPE_FORMS = single.entries.filter { it.value in TYPES }.map { it.key to it.value }
+            .sortedWith(compareByDescending<Pair<String, String>> { it.first.length }.thenBy { it.first })
 
         val phrases = ArrayList<Phrase>()
         fun route(canon: String, vararg forms: String) {

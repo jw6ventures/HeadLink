@@ -11,7 +11,7 @@ routing, OsmAnd, weather, HERE and identity files onto the phone is in [data.md]
 
 ## Shape of the screen
 
-There is one activity, `ConnectionActivity`, with five tabs in a bar along the bottom:
+There is one main activity, `ConnectionActivity`, with five tabs in a bar along the bottom:
 **Home**, **Setup**, **Maps**, **Settings** and **Diagnostics**. Diagnostics shows only
 while its switch in Settings is on. Setup shows only while it lists something, required or
 optional; with nothing left to do its tab goes away, and an open Setup page moves to Home.
@@ -21,10 +21,11 @@ When Setup has required items, its tab reads `Setup (N)`.
   every page (`buildViews`) and renders them all from one `SessionController` listener
   (`renderState`). `PhoneViews.kt` has the cards, rows, ⓘ buttons, the large button and
   the tab bar. `StatusText.kt` has the Home sentence and the Setup checklist, both pure
-  JVM. `OsmAndMapsViews.kt` has the search suggestions and the OsmAnd maps card.
+  JVM. `OsmAndMapsViews.kt` has the OsmAnd maps card.
   `AppSettings.kt` stores the choices.
 - **Why one activity.** Separate activities would have had to pass session state around.
-  The tabs change where controls sit, not what they do.
+  The tabs change where controls sit, not what they do. The [search](#search) and the route
+  preview are screens of their own: each does one thing, returns, and holds no session state.
 - **Why platform views.** The app uses no AndroidX, AppCompat or Material libraries
   (spec.md §2.2). The theme is `Theme.HeadLink`, a child of
   `Theme.DeviceDefault.DayNight`, drawn edge to edge. The content clears the status bar
@@ -165,19 +166,62 @@ OsmAnd's source (`IntentHelper.parseNavigationIntent`, October 2026).
   on (`destination_track_only`, `stop_track_only`); a start only a track reaches also says
   to drive onto a road (`start_track_only`). Points no road in the maps joins name the
   destination and say a map between them may be missing (`route_not_connected`).
-- **Destination box.** It takes `lat,lon`, two points `lat,lon lat,lon` (a route between
-  them), a `geo:` URI or an OsmAnd link. From three characters, typed text that isn't
-  coordinates searches the OsmAnd maps (250 ms after the last keystroke) and lists up to
-  eight suggestions. Tapping one routes there. The search is ranked from the vehicle's
-  position while projecting, otherwise the phone's last cached fix. With no OsmAnd folder
-  chosen, it says where to choose one.
-- **Compute route** (needs an OsmAnd maps folder), **Clear route**, and **Preview route and
+- **Search box.** Looks like a text box and opens the [search screen](#search).
+- **Clear route**, and **Preview route and
   alternatives**, which opens `PreviewActivity` in its own `:preview` process. That
   process keeps VTM's statics apart from the car's map. If the route changed while the
   preview was open (a re-route or a new destination), the choice is not applied.
   Routing, search and preview are covered in [navigation.md](navigation.md).
 
 **Verified:** emulator lab. The preview is emulator-only.
+
+### Search
+
+A tap on the Route card's search box opens `SearchActivity`, a full screen with the keyboard
+up. Back, or its arrow, closes it and changes nothing.
+
+- **Nothing typed** lists the favorites and recent destinations, nearest first.
+- **Typing** searches the OsmAnd maps from three characters, 250 ms after the last
+  keystroke; a newer keystroke stops the older search. Addresses, places, towns, ZIP codes
+  and saved places come in one scrolling list of up to 100. A saved place comes before a map
+  result that matches as well.
+- **A row** has a picture of what it is, its name, a second line, how far it is in the
+  chosen unit, and **Open now** or **Closed now** when the map has hours it can be sure of.
+  One that isn't what was asked for is marked **Not an exact match**, with the reason under
+  it: "No 1101 on this street. Nearest is 1099."
+- **A tap** sets the destination (source `search`, `favorite` or `recent`) and closes the
+  screen.
+- **Coordinates**, a `geo:` URI, an OsmAnd link or two points `lat,lon lat,lon` are not
+  searched: one row offers to go there, or to route between them.
+
+| Filter | Choices |
+| --- | --- |
+| Gas, Food, Shop | One kind of place. Works with nothing typed: the nearest are listed |
+| Open now | Only places whose hours in the map say so; those with no hours are left out |
+| Type | Addresses, places, cities and ZIP codes, saved and recent |
+| Where to search | Near me; in a town, by name: its streets, and anything else within 15 km of its middle; near the destination; along the route, within the search-ahead width. The last two only while there is one |
+| Distance | From the search point: 1 to 50 mi, or 2 to 100 km. With no position known it says so, and lists nothing rather than guess |
+
+Filters combine and act at once. **Clear** removes them all, and they end with the screen. A
+kind of place or Open now is about places only, so choosing one lets go of another type, and
+the other way round. "Near me" is the vehicle while projecting, otherwise the phone's last
+cached fix.
+
+With no maps folder the screen says where to choose one, and saved places still work. With
+nothing found it says so, and offers **Clear filters** when there are any. For the few seconds
+the maps' names are first being read, it shows what it has and says more may follow.
+
+What is typed, filtered and found is never saved, logged or reported, and the keyboard is
+asked not to learn from it. How the search works is in
+[navigation.md](navigation.md#osmand-maps-search-and-places).
+
+![Closest matches called out, day and night](images/search/search-not-exact-day-night.png)
+
+![Food open now with nothing typed, day and night](images/search/search-filters-day-night.png)
+
+**Verified:** the filters and rows in host tests (`SearchFiltersTest`). The pictures are the
+real screen over the real Austin map, drawn on a desktop with Robolectric. It has not been
+run in the emulator or on a phone.
 
 ### Speech card
 
@@ -218,7 +262,7 @@ large and the coordinates small.
 - **Save current destination** appears while a destination is set. It uses the
   destination's label, or its coordinates, and won't save the same point twice.
 - **Add by coordinates** opens a name and location dialog that accepts the same forms as
-  the destination box. It is disabled at 50.
+  the search box. It is disabled at 50.
 
 Names and coordinates are shown on the phone and the car only. The event log records
 counts only ("favorite added (12 saved)"). The dashboard tile and its recent row are

@@ -27,7 +27,7 @@ grepping reports for marker strings.
 | Cluster | `core/aap-session/src/navigation.rs`, `core/aap-session/src/projection.rs`, `NativeBridge.submitGuidance` |
 | Preview, alternatives | `PreviewActivity.kt`, `RoutePreview.kt`, `LiveAlternatives.kt` |
 | Live traffic | `Traffic*.kt` |
-| OsmAnd maps | `Obf*.kt`, `AddressQuery.kt`, `AddressSearch.kt`, `PhoneSearch.kt`, `PoiMarkers.kt`, `SearchAhead.kt`, `AheadSearcher.kt` |
+| OsmAnd maps | `Obf*.kt`, `AddressQuery.kt`, `AddressSearch.kt` and its parts (below), `SearchEngine.kt`, `PhoneSearch.kt`, `PoiMarkers.kt`, `SearchAhead.kt`, `AheadSearcher.kt` |
 
 ## Maps
 
@@ -368,11 +368,11 @@ replaces any route on show and routes; coverage is checked on the routing thread
 | --- | --- | --- |
 | Share sheet text (OsmAnd "Message", any app) | `DestinationActivity`, `ACTION_SEND text/plain` | `send` |
 | `geo:` link (OsmAnd "Geo", Contacts, Calendar) | `DestinationActivity`, `ACTION_VIEW geo:` | `view` |
-| Home's box: a point, a `geo:`, an OsmAnd link, or two points | `ConnectionActivity` | `typed` |
-| Address search suggestion | Home's box, see [OsmAnd maps](#osmand-maps-search-and-places) | `search` |
+| The search screen's box: a point, a `geo:`, an OsmAnd link, or two points | `SearchActivity` | `typed` |
+| A search result | `SearchActivity`, see [OsmAnd maps](#osmand-maps-search-and-places) | `search` |
 | Long press on the projected map | `MapControl`, 800 ms within the pan slop, read at lift | `map` |
-| A row of the favorites tile, or of Home's Favorites card | dashboard, `ConnectionActivity` | `favorite` |
-| A row of Home's Recent destinations card | `RecentsCard` | `recent` |
+| A row of the favorites tile or of Home's Favorites card, or a favorite in the search screen | dashboard, `ConnectionActivity`, `SearchActivity` | `favorite` |
+| A row of Home's Recent destinations card, or a recent in the search screen | `RecentsCard`, `SearchActivity` | `recent` |
 | Go on a POI marker's card | dashboard | `map-poi` |
 | Debug lab intent | `lab_route` | `lab` |
 
@@ -1531,17 +1531,52 @@ Lessons from real files:
 
 Decoded positions agree with OSM to within a few metres for points and small ways.
 
-**Typed search** (`AddressQuery`, `AddressSearch`, `PhoneSearch`). On Home's destination
-box: 250 ms after the last keystroke, 3 characters minimum, one background thread, a newer
-keystroke cancels an older search, 8 rows. The parser yields every plausible reading (a
-trailing ZIP, state, city with or without a comma, a state code that may be a street word
-like "Oak Ct"), and folds street types, directions and numbered-road prefixes (FM, RM, SH,
-US, I, CR) both ways. With a house number: an exact building, else an interpolated
-estimate along a range ("(estimated)"), else the nearest numbers below and above, same
-side of the street first, else the street itself. With no number and no street, POI names
-nearby ("HEB" finds "H-E-B"). Addresses rank before places, then by street match, then
-kind, city match and distance. A pick routes with source `search`. Typed text is never
-kept or reported.
+**Search** (`AddressSearch`, one engine for the phone's search screen and the voice
+assistant, held by `SearchEngine`). Pure JVM; entirely over the open `.obf` files.
+
+| Piece | Code |
+| --- | --- |
+| The text's plausible readings, and what is asked for besides it | `AddressQuery.kt`, `SearchRequest.kt` |
+| Every name in the open files, packed in memory; how alike two names are | `MapNames.kt`, `PlaceNames.kt`, `StreetNames.kt`, `Spelling.kt` |
+| What finds towns, streets and house numbers, places, and saved places | `TownFinder.kt`, `StreetFinder.kt`, `HouseNumbers.kt`, `PlaceFinder.kt`, `SavedFinder.kt` |
+| Order, and the reason given for a result that isn't exact | `SearchRun.kt`, `CallOut.kt` |
+| The phone's screen, its filters and rows | [phone-app.md](phone-app.md#search) |
+
+- **Reading the text.** The parser yields every plausible reading (a trailing ZIP, state,
+  city with or without a comma, a state code that may be a street word like "Oak Ct"), and
+  folds street types, directions and numbered-road prefixes (FM, RM, SH, US, I, CR) both
+  ways.
+- **Where it looks.** With no town named, streets are looked for in every loaded town,
+  nearest first. A town named limits streets to it. Places are looked for in widening rings
+  round the search point until there are enough, then without limit. "gas", "food" and
+  "shop", and words like them, also list places of that kind.
+- **Limits count what is in reach.** Only so many towns, streets and ZIP codes are shown or
+  looked in, and one that turns out to lie outside the area or distance asked for doesn't
+  count (`SearchRun.firstGiving`), so it can't crowd out one inside.
+- **Direct and not.** Every result carries a `MatchQuality`: direct, an estimated
+  position between known numbers, the nearest number, a street the map has no numbers for,
+  or a similar name. Anything but direct comes with one sentence saying why, shown on the
+  phone and spoken by the assistant. The nearest number prefers the same side of the street.
+- **Bus stops** are named after what is beside them, so one never ends the widening and
+  comes after every other direct match. The assistant leaves it out when there is another.
+- **Similar names** are those within one edit from four letters and two from eight
+  (`Spelling`): a letter changed, added, dropped, or two swapped. Under four letters nothing
+  is similar. A place typed with a misspelled town is looked for in the town like it.
+- **Order.** Direct before not; among equals a favorite or a recent first, then by how well
+  the name matches, then by distance.
+- **Memory and time.** The names are read once per file version, packed as bytes and
+  bounded at 40 MB in all (`MapNames`, the least recently used file let go first), kept
+  while the files close between screens, and dropped when the phone is short of memory.
+  Reading them takes seconds; meanwhile a search gives what it has and says more may
+  follow.
+- **Privacy.** Typed text, results and picks are never kept or reported. `[routing]` in the
+  report holds counts and times: results by kind, how many were not direct, which filters
+  were used, and the median, 95th percentile and slowest search.
+
+**Verified:** host tests (`AddressSearchTest`, `SearchMatchTest`, `SearchLoadingTest`, `SearchFiltersTest`,
+`VoicePlacesTest`) on a made-up map and on the real Austin and Dallas files, where on a
+desktop a search with the names in memory took 66 ms at the median and 162 ms at the 95th
+percentile. Not timed on a phone.
 
 **Markers** (`PoiMarkers`, `PoiMarkerArt`, `MapEngine.setPois`). Gas, Food and Shop
 buttons along the top of the map pane, off at every projection start. Gas is `fuel` only
@@ -1571,6 +1606,7 @@ passes it on the route.
 
 **Verified:** host tests against real Austin, Amarillo and Lubbock files; markers and
 search ahead in the emulator lab in Austin. Nothing has run on the Pixel or the truck: the
-folder grant on the real phone, search speed on a release build (target 300 ms), and Add
+folder grant on the real phone, search speed on a release build (target 300 ms median, 1 s
+for 95 in 100), and Add
 stop on a drive are open. OsmAnd's on-device search API was considered as a second source
 and not built.

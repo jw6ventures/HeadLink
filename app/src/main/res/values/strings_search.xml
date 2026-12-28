@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full-screen destination search (docs/phone-app.md, "Search"). -->
+<resources>
+    <string name="search_title">Search</string>
+    <string name="search_box">Search for a place or address</string>
+    <string name="search_hint">Address, place or lat,lon</string>
+    <string name="search_back">Back</string>
+    <string name="search_clear_text">Clear text</string>
+    <string name="search_go_point">Go to this point</string>
+    <string name="search_go_two_points">Route between these two points</string>
+    <string name="search_reading">Still reading your maps. More results may follow.</string>
+    <string name="search_not_exact">Not an exact match</string>
+
+    <string name="search_type">Type</string>
+    <string name="search_type_any">Any type</string>
+    <string name="search_type_addresses">Addresses</string>
+    <string name="search_type_places">Places</string>
+    <string name="search_type_cities">Cities and ZIP codes</string>
+    <string name="search_type_saved">Saved and recent</string>
+
+    <string name="search_where">Where to search</string>
+    <string name="search_where_me">Near me</string>
+    <string name="search_where_town">In a town…</string>
+    <string name="search_where_in">In %1$s</string>
+    <string name="search_where_destination">Near the destination</string>
+    <string name="search_where_route">Along the route</string>
+    <string name="search_town_title">Search in a town</string>
+    <string name="search_town_hint">Town name</string>
+    <string name="search_town_unknown">No town named %1$s in your maps</string>
+
+    <string name="search_distance">Distance</string>
+    <string name="search_distance_any">Any distance</string>
+    <string name="search_distance_within">Within %1$s</string>
+
+    <string name="search_gas">Gas</string>
+    <string name="search_food">Food</string>
+    <string name="search_shop">Shop</string>
+    <string name="search_open_now">Open now</string>
+    <string name="search_clear_short">Clear</string>
+    <string name="search_clear_filters">Clear filters</string>
+    <string name="search_chip_list">%1$s ▾</string>
+    <string name="search_filter_state">%1$s: %2$s</string>
+
+    <string name="search_start">Type an address, a place, a town or a ZIP code. Gas, food and shop list what is nearest.</string>
+    <string name="search_nothing">Nothing found. Check the spelling, or that the map for that area is in your maps folder.</string>
+    <string name="search_nothing_filtered">Nothing found with these filters.</string>
+    <string name="search_nothing_open">Nothing found with these filters. Open now leaves out places whose hours aren\'t in the map.</string>
+    <string name="search_no_location">Your location isn\'t known, so there is nothing to measure a distance from. Search in a town instead, or use any distance.</string>
+    <string name="search_no_maps">No OsmAnd maps to search. Choose their folder in Maps → OsmAnd maps.</string>
+
+    <string name="search_kind_address">Address</string>
+    <string name="search_kind_place">Place</string>
+    <string name="search_kind_city">City or ZIP code</string>
+    <string name="search_kind_favorite">Favorite</string>
+    <string name="search_kind_recent">Recent destination</string>
+</resources>
