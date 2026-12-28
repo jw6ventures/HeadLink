@@ -1,7 +1,8 @@
 # The app side of the emulator lab's settings script; the header of tools/emulator-lab.sh
 # describes the run. It changes each display setting on the phone's own Settings tab while the
-# dashboard projects, and checks that the report has the new value and that the video never
-# started again. What each looks like is in the run's frames/.
+# dashboard projects, and checks that the report has the new value and no rebuilt encoder.
+# tools/emulator-lab.sh then checks that the receiver was sent one video configuration. What
+# each setting looks like is in the run's frames/.
 #
 # Sourced by that script's container, whose helpers it uses (tap_text, scroll_to, checked,
 # fresh_report, fail, ...), and not run by itself. In a file of its own for the reason
@@ -23,7 +24,7 @@ now_reads() { # a file's name, then the fields the report must have
     shift
     fresh_report > "$file"
     grep -qx "stage=PROJECTING" "$file" || fail "no longer projecting: $file"
-    for want in "$@"; do
+    for want in projection_rebuilds=0 "$@"; do
         grep -Eq "(^| )$want( |\$)" "$file" \
             || fail "the report lacks $want: $(grep -oE "(^| )${want%%=*}=[^ ]*" "$file" | tr "\n" " ")"
     done

@@ -769,7 +769,7 @@ class ProjectionService : Service() {
             }
             session.poiExecutor = executor
             pipeline.poiFeed = PoiFeed({ ObfLibrary.sources(app) }, { PoiSettings.markersPerKind(app) }, executor)
-            session.speedLimits = RoadLimits { speedLimitLookup(app) }.also {
+            session.speedLimits = roadLimits(app).also {
                 pipeline.dashboard?.roadLimit = it::limit
                 it.show(saved.speedLimit.shown)
             }
@@ -1223,7 +1223,7 @@ class ProjectionService : Service() {
     }
 
     /** Looks up the road under the vehicle on a thread of its own, over its own handles on the maps this projection holds. */
-    private fun speedLimitLookup(app: Context): SpeedLimitLookup {
+    private fun roadLimits(app: Context): RoadLimits {
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
             Thread({
                 // As the routing thread: below the scene's and encoder's, which have frames to meet.
@@ -1231,7 +1231,9 @@ class ProjectionService : Service() {
                 runnable.run()
             }, "aap-speed-limit").apply { isDaemon = true }
         }
-        return SpeedLimitLookup(NearbyRoads { ObfLibrary.routingMaps(app) }, executor, SystemClock::elapsedRealtime)
+        return RoadLimits(executor) { thread ->
+            SpeedLimitLookup(NearbyRoads { ObfLibrary.routingMaps(app) }, thread, SystemClock::elapsedRealtime)
+        }
     }
 
     /**

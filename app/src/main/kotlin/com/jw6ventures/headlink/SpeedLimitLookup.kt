@@ -1,13 +1,14 @@
 package com.jw6ventures.headlink
 
 import java.io.IOException
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The speed limit of the road under the vehicle, for when no route says which road that is
- * (docs/navigation.md, "Speed limits"): each fix is looked up among [roads] on [executor], a
- * thread of its own, and [limit] is the latest answer. Pure JVM, so the host tests run it.
+ * (docs/navigation.md, "Speed limits"): each fix is looked up among [roads] on [executor], one
+ * thread that whoever made it ends, and [limit] is the latest answer. Pure JVM, so the host tests run it.
  *
  * It follows every fix, on a route too, so the limit is ready when the vehicle leaves the
  * route. Whether the route's own limit is shown instead is [Dashboard]'s to say.
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class SpeedLimitLookup(
     private val roads: NearbyRoads,
-    private val executor: ExecutorService,
+    private val executor: Executor,
     /** Milliseconds that only ever go forward (`SystemClock.elapsedRealtime`). */
     private val clock: () -> Long,
 ) {
@@ -133,12 +134,11 @@ class SpeedLimitLookup(
         }
     }
 
-    /** Projection is ending: no more lookups, and the maps are closed once one under way is done. Same thread as [onFix]. */
+    /** No more lookups, and the maps are closed once one under way is done. Same thread as [onFix]. */
     fun stop() {
         if (stopped) return
         stopped = true
         executor.execute(roads::close)
-        executor.shutdown()
     }
 
     private fun lookUp() {
@@ -259,11 +259,15 @@ class SpeedLimitLookup(
 /**
  * The road-limit lookup of one projection, there only while *Show speed limit* is on: the
  * driver may switch it on the phone mid-session, and each time on is a new lookup from
- * [create], with a thread and maps of its own. At most one runs, and none once [end]ed.
+ * [create]. At most one runs, and none once [end]ed.
  *
- * Main thread, but [limit] is any thread's and never waits.
+ * **One thread for them all**, [executor], which this owns. A map being read cannot be
+ * interrupted, so a lookup switched off may still be reading: the next one waits behind it,
+ * and behind the closing of its maps, instead of reading beside it.
+ *
+ * Main thread, but [limit] is any thread's. Nothing here waits.
  */
-class RoadLimits(private val create: () -> SpeedLimitLookup) {
+class RoadLimits(private val executor: ExecutorService, private val create: (Executor) -> SpeedLimitLookup) {
     @Volatile
     private var lookup: SpeedLimitLookup? = null
     private var ended = false
@@ -272,7 +276,7 @@ class RoadLimits(private val create: () -> SpeedLimitLookup) {
     fun show(on: Boolean) {
         if (ended || on == (lookup != null)) return
         val before = lookup
-        lookup = if (on) create() else null
+        lookup = if (on) create(executor) else null
         before?.stop()
     }
 
@@ -292,9 +296,10 @@ class RoadLimits(private val create: () -> SpeedLimitLookup) {
     /** The running lookup's [SpeedLimitLookup.report], or nothing while off. */
     fun report(): String = lookup?.report().orEmpty()
 
-    /** Projection is ending: nothing starts after this. */
+    /** Projection is ending: nothing starts after this, and the thread ends once a read under way is done and its maps closed. */
     fun end() {
         show(false)
         ended = true
+        executor.shutdown()
     }
 }

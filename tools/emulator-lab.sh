@@ -2856,6 +2856,11 @@ receiver_status=$(cat "$out/receiver-exit.txt" 2>/dev/null || echo "unknown")
 echo "emulator-lab: receiver exit=$receiver_status app exit=$status"
 echo "emulator-lab: results in $out"
 grep -E "receiver_(video_decoded_frames|checks|check_failed|tap_result|track|guidance|daynight|control|endroute|calls|speech|card|voice|traffic|weather|congestion|assistant)" "$out/receiver.txt" 2>/dev/null || true
+# The settings script: the head unit saw one stream, never started again.
+if [ "$SCRIPT" = settings ] && ! grep -Eq "(^| )receiver_video_configs=1( |\$)" "$out/receiver.txt"; then
+    echo "emulator-lab: FAIL the video was not configured exactly once: $(grep -o "receiver_video_configs=[0-9]*" "$out/receiver.txt")" >&2
+    status=1
+fi
 # P6.4: the route line in the picture the head unit decoded, not only in the app's own
 # counters. Route colour (MapEngine.ROUTE_COLOR, 34,199,240) is in no part of the owned
 # theme or the dashboard chrome, so the first frames, before any route, must have almost
