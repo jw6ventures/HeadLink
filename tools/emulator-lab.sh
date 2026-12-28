@@ -14,7 +14,7 @@
 # localhost/openauto-lab-receiver:p4 with tools/lab-receiver.sh build, and the debug APK
 # from tools/android-build.sh. Results go to $OPENAUTO_CACHE/emulator-lab/<UTC time>/.
 #
-#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|card|voice|traffic|weather|congestion|assistant|none]
+#   tools/emulator-lab.sh [taps|focus|stall|audio|track|navigation|guidance|daynight|controls|endroute|calls|speech|card|voice|traffic|weather|congestion|assistant|settings|none]
 #
 # The congestion script (2026-10-11, report d11eec1e) makes the receiver a head unit that
 # falls behind the video for a while and then catches up: 5 s normal, LAB_CONGESTION_SLOW_MS
@@ -421,6 +421,9 @@ RECEIVER_IMAGE=localhost/openauto-lab-receiver:p4
 # the adb-reversed local socket: WirelessLink opens TCP to the receiver on the pod loopback
 # (the emulator's 10.0.2.2) and the service runs the session over it. There is no Bluetooth
 # bootstrap and no Wi-Fi join in the emulator; this checks the transport and its cleanup.
+# The settings script (needs OBF data; LAB_ROUTE is set for it) changes each display setting on
+# the phone's Settings tab while the dashboard projects a parked vehicle's route, and checks
+# the values in force by the app's report. The receiver runs no script of its own.
 # The osmand script (LAB_REGION=austin) is OsmAnd routing with traffic held, the path that
 # ran out of memory on the Pixel (2026-11-13, docs/navigation.md, "Routing on OsmAnd maps").
 # The receiver runs no script of its own. The stand-in HERE server serves scenario austin, a
@@ -463,6 +466,7 @@ if [ "$SCRIPT" = calls ]; then DEFAULT_MS=180000; fi
 if [ "$SCRIPT" = speech ]; then DEFAULT_MS=150000; fi
 # The card: a score of presses, a 30 s timeout, updates one by one and a spoken reply.
 if [ "$SCRIPT" = card ]; then DEFAULT_MS=600000; fi
+if [ "$SCRIPT" = settings ]; then DEFAULT_MS=300000; fi
 # The guidance drive is several kilometres long and ends only when the app says it arrived.
 if [ "$SCRIPT" = guidance ] || [ "$SCRIPT" = voice ]; then DEFAULT_MS=600000; fi
 # The voice assistant: six scenes, each a few listens, a recognition and an action.
@@ -558,6 +562,7 @@ fi
 # P6.3: the cross-town route asked for through the lab intent: LAB_ROUTE=1 the region own,
 # otherwise the two points given.
 ROUTE=
+if [ "$SCRIPT" = settings ]; then LAB_ROUTE=${LAB_ROUTE:-1}; fi
 if [ -n "${LAB_ROUTE:-}" ]; then
     if [ "$LAB_ROUTE" != 1 ]; then ROUTE=$LAB_ROUTE
     elif [ "$REGION" = austin ]; then ROUTE="30.2660,-97.7360 $AUSTIN_DEST"
@@ -591,7 +596,7 @@ fi
 # colon-separated list as PATH is (Podman mounts cannot name a path with a colon anyway);
 # LAB_OBF=none runs map-less, which only a run that needs no map may do.
 NEEDS_OBF=0
-case $SCRIPT in track|guidance|daynight|controls|endroute|voice|traffic|osmand|assistant) NEEDS_OBF=1 ;; esac
+case $SCRIPT in track|guidance|daynight|controls|endroute|voice|traffic|osmand|assistant|settings) NEEDS_OBF=1 ;; esac
 if [ -n "$ROUTE" ] || [ -n "${LAB_DESTINATION:-}" ] || [ -n "${LAB_POI:-}" ] || [ -n "$POI_AHEAD" ]; then NEEDS_OBF=1; fi
 if [ -n "${LAB_OBF:-}" ]; then OBF_FILES=$LAB_OBF
 elif [ "$NEEDS_OBF" = 1 ] || [ "$REGION" = austin ]; then OBF_FILES=$REGION_OBF
@@ -812,7 +817,7 @@ podman run -d --pod "$pod" --name "$pod-receiver" --security-opt label=disable \
     openssl x509 -in receiver-cert.pem -noout -fingerprint -sha256 \
         | sed "s/.*=//; s/://g" | tr "A-F" "a-f" > receiver-fingerprint.txt
     /receiver/build/lab-receiver --listen 127.0.0.1:5288 --request-version 1.1 --projection \
-        --script '"$([ "$SCRIPT" = osmand ] && echo none || echo "$SCRIPT")"' --timeout-ms '"$((PROJECTION_MS + 120000))"' --hold-ms 2000 --tolerance 24 \
+        --script '"$(case $SCRIPT in osmand|settings) echo none ;; *) echo "$SCRIPT" ;; esac)"' --timeout-ms '"$((PROJECTION_MS + 120000))"' --hold-ms 2000 --tolerance 24 \
         --video-config '"${LAB_VIDEO_CONFIG:-800x480}"' \
         '"$([ "$AUDIO" = 1 ] && echo '--audio --audio-out /out/audio.pcm')"' \
         '"$([ "$NAVIGATION" = 1 ] && echo "--navigation --navigation-cluster $NAVIGATION_CLUSTER --navigation-expect $NAVIGATION_EXPECT --navigation-lanes $([ "$NAVIGATION_LANES" = 1 ] && echo any || echo none)")"' \
@@ -1731,6 +1736,7 @@ https://osmand.net/map?pin=30.50860,-97.67880#16/30.50860/-97.67880"
 
     # The card script, in a file of its own.
     if [ "$SCRIPT" = card ]; then . tools/emulator-lab-card.sh; fi
+    if [ "$SCRIPT" = settings ]; then . tools/emulator-lab-settings.sh; fi
 
     # The assistant script: six scenes, as the header lists them. Each queues its clips in
     # files/lab-voice/ as NN-<id>.pcm (the app plays the first by name, so in order), writes

@@ -213,6 +213,12 @@ object VoiceAssistant {
         }
     }
 
+    /** The speed unit changed on the phone: distances are in [unit] from the next turn on. */
+    fun speedUnitChanged(unit: SpeedUnit) {
+        this.unit = unit
+        dialog?.unit = unit
+    }
+
     /**
      * Settings changed on the phone while this projects: with Voice input turned off, a
      * conversation in progress ends at once and sends nothing. A single part turned off is

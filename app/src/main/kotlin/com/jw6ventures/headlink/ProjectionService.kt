@@ -109,8 +109,8 @@ class ProjectionService : Service() {
         var poiExecutor: java.util.concurrent.ExecutorService? = null
         /** P11.5a: search ahead on the route, for the length of the projection. */
         var ahead: AheadSearcher? = null
-        /** The limit of the road under the vehicle, for the length of the projection; null with *Show speed limit* off. */
-        var speedLimits: SpeedLimitLookup? = null
+        /** The limit of the road under the vehicle, for the length of the projection. */
+        var speedLimits: RoadLimits? = null
         /**
          * Latest vehicle position and motion, and the latest restriction.
          *
@@ -769,7 +769,10 @@ class ProjectionService : Service() {
             }
             session.poiExecutor = executor
             pipeline.poiFeed = PoiFeed({ ObfLibrary.sources(app) }, { PoiSettings.markersPerKind(app) }, executor)
-            if (saved.speedLimit.shown) session.speedLimits = speedLimitLookup(app).also { pipeline.dashboard?.roadLimit = it::limit }
+            session.speedLimits = RoadLimits { speedLimitLookup(app) }.also {
+                pipeline.dashboard?.roadLimit = it::limit
+                it.show(saved.speedLimit.shown)
+            }
             session.ahead = AheadSearcher(app, executor, session.attempt.settings.speedUnit, { pipeline.poiFeed }, { pipeline.dashboard })
             // Voice input's assistant, for the length of the projection; its panel is drawn
             // over the media pane and stopped in stopProjection before speech is released.
@@ -939,6 +942,8 @@ class ProjectionService : Service() {
             }
             session.weatherReport = null
             Weather.start(this, saved.weather) { session.pipeline?.followPosition() }
+            // The display settings that show at once, as the settings screen saves them.
+            LiveDisplay.listener = { change -> if (running === session) displayChanged(session, change) }
             // The Home Assistant button, shown or hidden as the phone's card changes it.
             HomeAssistantPrefs.listener = { settings ->
                 main.post { if (running === session) session.pipeline?.homeAssistantShown(settings.usable) }
@@ -974,6 +979,17 @@ class ProjectionService : Service() {
         )
     }
 
+    /** The settings screen changed how the running dashboard looks. The speed unit reaches what is spoken too. */
+    private fun displayChanged(session: Running, change: DisplayChange) {
+        session.pipeline?.displayChanged(change)
+        change.speedUnit?.let { unit ->
+            session.ahead?.unit = unit
+            VoiceAssistant.speedUnitChanged(unit)
+            Guide.speedUnitChanged(unit)
+        }
+        change.speedLimit?.let { session.speedLimits?.show(it.shown) }
+    }
+
     private fun startAudio(session: Running, fields: Map<String, String>) {
         if (session.audio != null) return
         val params = AudioStartParams.parse(fields)
@@ -1006,6 +1022,7 @@ class ProjectionService : Service() {
         session.weatherReport = Weather.report()
         Weather.listener = null
         Weather.choicesListener = null
+        LiveDisplay.listener = null
         HomeAssistantPrefs.listener = null
         Weather.stop()
         // Speech first, so its report counts what projection's end cut off and shows the
@@ -1085,7 +1102,12 @@ class ProjectionService : Service() {
      * orientation save is.
      */
     private fun dashboardSaves(): DashboardSaves = DashboardSaves(
-        dayNight = { mode -> main.post { AppSettings.update(this) { it.copy(dayNight = mode) } } },
+        dayNight = { mode ->
+            main.post {
+                AppSettings.update(this) { it.copy(dayNight = mode) }
+                LiveDisplay.dayNightListener?.invoke(mode)
+            }
+        },
         notificationsPaused = { paused ->
             main.post {
                 NotificationFeed.paused = paused
@@ -1223,7 +1245,7 @@ class ProjectionService : Service() {
         session.ahead = null
         session.poiExecutor?.shutdown()
         session.poiExecutor = null
-        session.speedLimits?.stop()
+        session.speedLimits?.end()
         session.speedLimits = null
         MapEngine.obfMaps = null
         ObfLibrary.hold(MAPS_HOLDER, false)

@@ -496,11 +496,12 @@ class PoiFeed(
 /**
  * One place on the flex tile's POI card. [detail] null composes "Gas station · 0.4 mi" from
  * the place and the vehicle each frame; P11.5a passes its own ("12 mi ahead · 3 min detour
- * · right"). [openNow] adds the open-now line where the hours parse ([PoiRules.openNow]).
+ * · right"), in the speed unit of the frame. [openNow] adds the open-now line where the
+ * hours parse ([PoiRules.openNow]).
  */
 class PoiEntry @JvmOverloads constructor(
     val poi: ObfPoi,
-    val detail: String? = null,
+    val detail: ((SpeedUnit) -> String)? = null,
     val openNow: Boolean = true,
 )
 
@@ -511,14 +512,15 @@ class PoiEntry @JvmOverloads constructor(
  * knows which flow the press belongs to; [label] is the tile's label.
  *
  * With no entries and a [message], it is a notice instead (P11.5a: "None in the next 50
- * mi"): the one line and Close alone, so a driver with the voice off still gets the answer.
+ * mi", in the speed unit of the frame): the one line and Close alone, so a driver with the
+ * voice off still gets the answer.
  */
 class PoiCardContent @JvmOverloads constructor(
     val label: String,
     val entries: List<PoiEntry>,
     val primary: String = GO,
     val tag: String = TAG_MAP,
-    val message: String? = null,
+    val message: ((SpeedUnit) -> String)? = null,
 ) {
     /** A notice: no places, only [message] and Close. */
     val notice: Boolean get() = entries.isEmpty() && message != null

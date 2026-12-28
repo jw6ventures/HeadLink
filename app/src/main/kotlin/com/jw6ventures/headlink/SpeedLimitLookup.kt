@@ -255,3 +255,46 @@ class SpeedLimitLookup(
         const val STUCK_M = 30.0
     }
 }
+
+/**
+ * The road-limit lookup of one projection, there only while *Show speed limit* is on: the
+ * driver may switch it on the phone mid-session, and each time on is a new lookup from
+ * [create], with a thread and maps of its own. At most one runs, and none once [end]ed.
+ *
+ * Main thread, but [limit] is any thread's and never waits.
+ */
+class RoadLimits(private val create: () -> SpeedLimitLookup) {
+    @Volatile
+    private var lookup: SpeedLimitLookup? = null
+    private var ended = false
+
+    /** *Show speed limit* is [on] now; saying so again changes nothing. */
+    fun show(on: Boolean) {
+        if (ended || on == (lookup != null)) return
+        val before = lookup
+        lookup = if (on) create() else null
+        before?.stop()
+    }
+
+    /** [SpeedLimitLookup.onFix]. */
+    fun onFix(lat: Double, lon: Double, speedMps: Double?) {
+        lookup?.onFix(lat, lon, speedMps)
+    }
+
+    /** [SpeedLimitLookup.onCarSpeed]. */
+    fun onCarSpeed(speedMps: Double?) {
+        lookup?.onCarSpeed(speedMps)
+    }
+
+    /** [SpeedLimitLookup.limit], or null while off. */
+    fun limit(): SpeedLimit? = lookup?.limit()
+
+    /** The running lookup's [SpeedLimitLookup.report], or nothing while off. */
+    fun report(): String = lookup?.report().orEmpty()
+
+    /** Projection is ending: nothing starts after this. */
+    fun end() {
+        show(false)
+        ended = true
+    }
+}

@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import com.jw6ventures.headlink.NearbyRoads;
 import com.jw6ventures.headlink.OsmAndRouter;
+import com.jw6ventures.headlink.RoadLimits;
 import com.jw6ventures.headlink.RouteRequest;
 import com.jw6ventures.headlink.RoutingException;
 import com.jw6ventures.headlink.SpeedLimit;
@@ -71,6 +72,7 @@ public final class SpeedLimitLookupTest {
         aReplacedMapIsReadAfresh();
         theTilesKeptAreCapped();
         aSearchDoesNotHoldItUp();
+        switchedOffAndOnOnlyOneRuns();
         System.out.println("jni-host-test: ok " + passed + " speed limit lookup checks");
     }
 
@@ -1065,6 +1067,55 @@ public final class SpeedLimitLookupTest {
             lookups.shutdownNow();
             Files.deleteIfExists(file);
         }
+    }
+
+    /** Show speed limit pressed off and on during a drive, on real threads: each lookup but the newest ends. */
+    private static void switchedOffAndOnOnlyOneRuns() throws Exception {
+        Path file = Files.createTempFile("limit-roads", ".obf");
+        List<ExecutorService> threads = new ArrayList<>();
+        try {
+            Files.write(file, SyntheticObf.taggedRoads(road(at(0, 0), at(4000, 0), "highway", "primary", "maxspeed", "45 mph")));
+            List<OsmAndRouter.MapFile> maps = List.of(OsmAndRouter.MapFile.of(file.toFile()));
+            RoadLimits limits = new RoadLimits(() -> {
+                ExecutorService thread = Executors.newSingleThreadExecutor();
+                threads.add(thread);
+                // A hundred times life, as above.
+                return new SpeedLimitLookup(new NearbyRoads(() -> maps), thread, () -> System.nanoTime() / 1_000_000 * 100);
+            });
+            drive(limits, 0);
+            check(threads.isEmpty() && limits.limit() == null && limits.report().isEmpty(), "off from the start: no lookup, no thread");
+            limits.show(true);
+            limits.show(true);
+            check(threads.size() == 1, "on, said twice, is one lookup");
+            check(mph(45).equals(drive(limits, 0)), "which finds the limit");
+            for (int i = 0; i < 10; i++) {
+                limits.show(false);
+                check(limits.limit() == null, "off: the limit goes at once");
+                limits.show(true);
+                check(limits.limit() == null, "on: none until the road is known again");
+            }
+            check(threads.size() == 11, "each time on is a lookup of its own");
+            for (ExecutorService old : threads.subList(0, 10)) check(old.awaitTermination(10, TimeUnit.SECONDS), "every one before the newest has ended");
+            check(!threads.get(10).isShutdown() && mph(45).equals(drive(limits, 1000)), "and the newest finds the limit");
+            limits.end();
+            check(threads.get(10).awaitTermination(10, TimeUnit.SECONDS) && limits.limit() == null, "none after the projection");
+            limits.show(true);
+            check(threads.size() == 11 && limits.limit() == null, "nor from a change that comes after it");
+        } finally {
+            threads.forEach(ExecutorService::shutdownNow);
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /** Drives north from [from] until a limit is shown, or for 100 fixes: the limit then. */
+    private static SpeedLimit drive(RoadLimits limits, double from) throws Exception {
+        for (int i = 0; i < 100 && limits.limit() == null; i++) {
+            double[] p = at(from + 20 * i, 0);
+            limits.onCarSpeed(20.0);
+            limits.onFix(p[0], p[1], 20.0);
+            Thread.sleep(5);
+        }
+        return limits.limit();
     }
 
     /** Drives north from [from] until [limit] is shown, or for 200 fixes. */

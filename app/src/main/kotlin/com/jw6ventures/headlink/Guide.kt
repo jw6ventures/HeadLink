@@ -215,7 +215,7 @@ object Guide {
 
     /**
      * The phone's Voice guidance screen saved [settings] (P8.3): taken at once by
-     * the prompts, in the unit the projection started with, so a change mid-drive needs no
+     * the prompts, in the unit [speedUnitChanged] last gave, so a change mid-drive needs no
      * restart. On or off is the trip panel's toggle too: it goes to [Speaker]'s gate, and
      * to the dashboard through [voiceListener], only when it changed. Unlike a press on the
      * head unit, turning it on from the phone says no confirming prompt; the phone has Play
@@ -228,6 +228,13 @@ object Guide {
         if (Speaker.guidanceEnabled == settings.enabled) return
         Speaker.guidanceOn(settings.enabled)
         voiceListener?.invoke(settings.enabled)
+    }
+
+    /** The speed unit changed on the phone: the next prompt is in [unit]; one being spoken finishes as it is. */
+    fun speedUnitChanged(unit: SpeedUnit) {
+        voice.unit = unit
+        // What was rendered ahead says the old unit's distances.
+        Speaker.prefetchGuidance(emptyList())
     }
 
     /**

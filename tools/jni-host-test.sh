@@ -37,6 +37,9 @@
 # * DashboardPanesTest: what the tiles hold, the cards over them, the panes that move by
 #   themselves, the call pop-up, the expanded panes, and that nothing moves under a finger or
 #   takes a press meant for what was there before.
+# * LiveDisplayTest: each display setting changed on the phone mid-session, on the next frame:
+#   only what changed is taken, the map's side and the lane row never under a finger and kept
+#   through a relayout, a zoom the driver holds left alone, and day/night as by its button.
 # * DriveDetailsTest: the drive details tile's figures and where each is a dash.
 # * RoutePlannerTest: the routing thread over a stand-in RouteEngine - a typed request read
 #   as two points or nothing, a newer request superseding one in progress and stopping its
@@ -77,7 +80,8 @@
 #   a temporary folder.
 # * AdaptiveZoomTest: the follow view's zoom by speed band, the waits before zooming out
 #   and in, the margin at a band's edge, the glide, that a pinch or +/- holds the zoom
-#   until recentre, that a panned map is left alone, and the settings' repair.
+#   until recentre, that a panned map is left alone, the settings changed mid-session, and
+#   the settings' repair.
 # * RouteOptionsTest: Maps & routing -> Route preferences: repair, labels, the time
 #   adjustment, the toll saving's factor and its note, the stored keys, Learn my pace and its pace
 #   learned across drives (kinds of road, buckets, fading, saved text), over synthetic
@@ -413,6 +417,7 @@ java -cp "$out:$classes:$stdlib" DashboardTripTest
 java -cp "$out:$classes:$stdlib" DashboardFlexTest
 java -cp "$out:$classes:$stdlib" PaneLayoutTest
 java -cp "$out:$classes:$stdlib" DashboardPanesTest
+java -cp "$out:$classes:$stdlib" LiveDisplayTest
 java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" RecentsTest
