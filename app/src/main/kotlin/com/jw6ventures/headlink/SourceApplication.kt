@@ -146,7 +146,7 @@ object IdentityWork {
             if (AppSettings.load(app).allowExpiredIdentity) IdentityImport.IfExpired.ASK else IdentityImport.IfExpired.REFUSE
         install(app, ifExpired) {
             app.contentResolver.openInputStream(uri)?.use(IdentityImport::read)
-                ?: throw java.io.IOException("cannot open certificate")
+                ?: throw java.io.IOException("cannot open identity")
         }
         return true
     }
@@ -190,7 +190,7 @@ object IdentityWork {
                 }
                 null
             } catch (e: Exception) {
-                e.message?.replace('\n', ' ') ?: "certificate import failed"
+                e.message?.replace('\n', ' ') ?: "identity import failed"
             }
             val report = NativeBridge.ensureIdentity(dir.absolutePath, false, allowExpired)
             main.post {
@@ -204,7 +204,11 @@ object IdentityWork {
                     return@post
                 }
                 SessionController.note(if (failure == null) "supplied source identity installed" else "identity import failed: $failure")
-                android.widget.Toast.makeText(app, failure ?: "Phone certificate installed", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(
+                    app,
+                    failure?.let(EverydayText::of) ?: "Phone certificate installed",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }

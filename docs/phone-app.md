@@ -21,7 +21,8 @@ When Setup has required items, its tab reads `Setup (N)`.
   every page (`buildViews`) and renders them all from one `SessionController` listener
   (`renderState`). `PhoneViews.kt` has the cards, rows, ⓘ buttons, the large button and
   the tab bar. `StatusText.kt` has the Home sentence and the Setup checklist, both pure
-  JVM. `OsmAndMapsViews.kt` has the OsmAnd maps card.
+  JVM. `EverydayText.kt` puts reasons and errors shared with the event log into the
+  app's everyday words where a screen shows them. `OsmAndMapsViews.kt` has the OsmAnd maps card.
   `AppSettings.kt` stores the choices.
 - **Why one activity.** Separate activities would have had to pass session state around.
   The tabs change where controls sit, not what they do. The [search](#search) and the route

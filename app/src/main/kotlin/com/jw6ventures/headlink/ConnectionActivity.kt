@@ -1716,7 +1716,7 @@ class ConnectionActivity : Activity() {
         identityStatusText.text = when {
             SessionController.identityBusy -> getString(R.string.identity_status_busy)
             SessionController.identityState() == AutoStart.Identity.EXPIRED -> StatusText.expiredUnusable(identity.expiryDate())
-            identity.error != null -> getString(R.string.identity_status_error, identity.error)
+            identity.error != null -> getString(R.string.identity_status_error, EverydayText.of(identity.error.orEmpty()))
             fingerprint != null -> listOfNotNull(
                 getString(R.string.identity_status_ready, fingerprint.take(16)),
                 expired?.let(StatusText::expiredWarning),

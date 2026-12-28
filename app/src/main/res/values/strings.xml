@@ -7,7 +7,7 @@
     <string name="identity_status_ready">In use: %1$s…</string>
     <string name="identity_status_busy">Preparing the certificate…</string>
     <string name="identity_status_error">Not ready: %1$s</string>
-    <string name="import_identity_description">Select a PEM file containing your source certificate, any intermediate certificates in issuer order, and matching unencrypted RSA-2048 private key. Use a certificate you are authorized to use. A valid import replaces the current phone certificate; cars you have trusted stay trusted. Importing does not guarantee that the car will accept it.</string>
+    <string name="import_identity_description">Select a PEM file containing the phone certificate, any intermediate certificates in issuer order, and matching unencrypted RSA-2048 private key. Use a certificate you are authorized to use. A valid import replaces the current phone certificate; cars you have trusted stay trusted. Importing does not guarantee that the car will accept it.</string>
     <string name="app_name">HeadLink</string>
     <string name="connect">Connect</string>
     <string name="stop">Stop</string>

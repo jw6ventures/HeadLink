@@ -179,6 +179,8 @@
 #   order, the flex tile's notification filter and feed with what a dismissed one comes back
 #   for, and the call state mapping. The
 #   Android halves (TelephonyCallback, MediaBrowser, the listener, Telecom) need a phone.
+# * EverydayTextTest: reasons and errors shared with the event log, in the words the
+#   everyday screens show them in.
 # * StatusTextTest: P7.7's status in words (every row of the status table in docs/phone-app.md and the
 #   raw-name fallback), the route summary on Home, and the Setup checklist.
 # * VoicePromptsTest: P8.2's turn prompts — when each stage fires over synthetic approaches
@@ -433,6 +435,7 @@ java -cp "$out:$classes:$stdlib" PlayersTest
 java -cp "$out:$classes:$stdlib" NotificationFeedTest
 java -cp "$out:$classes:$stdlib" CallStateTest
 java -cp "$out:$classes:$stdlib" StatusTextTest
+java -cp "$out:$classes:$stdlib" EverydayTextTest
 java -cp "$out:$classes:$stdlib" SourceIdentityTest
 java -cp "$out:$classes:$stdlib" SpeechQueueTest
 java -cp "$out:$classes:$stdlib" MicCaptureTest
