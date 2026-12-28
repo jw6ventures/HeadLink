@@ -2453,7 +2453,6 @@ class ConnectionActivity : Activity() {
             .show()
     }
 
-    /** The providers' terms, linked, a paragraph each: in the dialog and at the foot of the card. */
     private fun selectionLabel(selection: TrafficSelection): Int = when (selection) {
         TrafficSelection.HERE -> R.string.traffic_selection_here
         TrafficSelection.TOMTOM -> R.string.traffic_selection_tomtom
@@ -2466,6 +2465,7 @@ class ConnectionActivity : Activity() {
         TrafficTandem.FAILOVER -> R.string.traffic_tandem_failover
     }
 
+    /** The providers' terms, linked, a paragraph each: in the dialog and at the foot of the card. */
     private fun termsText(providers: Collection<TrafficProvider>): TextView = ui.caption().apply {
         autoLinkMask = android.text.util.Linkify.WEB_URLS
         movementMethod = android.text.method.LinkMovementMethod.getInstance()

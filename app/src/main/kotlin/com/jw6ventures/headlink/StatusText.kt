@@ -1,6 +1,5 @@
 package com.jw6ventures.headlink
 
-
 /**
  * What the Home status card does next to its sentence (docs/phone-app.md, "Status card and the large button"). At most one per
  * state: a status with two buttons is a status the driver has to read twice.
