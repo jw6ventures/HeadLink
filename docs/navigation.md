@@ -164,7 +164,7 @@ followed:
   continues and the dashboard shows that route's turns, not the coverage text. Off it, the
   line stays on the map but its next turn is no longer the way, so the turn card says "No
   map covers this place" instead, no prompt is spoken and the cluster is idle
-  (`UpcomingTurn.stranded`) until the vehicle is back on the route.
+  (`TurnState.stranded`) until the vehicle is back on the route.
 
 **A standalone two-point request** (`lat,lon lat,lon`) that misses gets the reason's text
 on Home only; it does not mark the held trip uncovered.
