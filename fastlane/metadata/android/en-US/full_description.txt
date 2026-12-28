@@ -1,8 +1,8 @@
-HeadLink is an independent, open-source app that drives a car's Android Auto head unit from your phone, without Google's Android Auto app. It is not made by or affiliated with Google or any car maker.
+HeadLink is an independent, open-source app that drives a car's Android Auto screen from your phone, without Google's Android Auto app. It is not made by or affiliated with Google or any car maker.
 
 <b>What it does</b>
 <ul>
-<li>Projects over USB, or wirelessly over the head unit's own Wi-Fi, started from the phone, automatically when the car connects, or from the car's Android Auto button.</li>
+<li>Connects over USB, or wirelessly over the car's own Wi-Fi, started from the phone, automatically when the car connects, or from the car's Android Auto button.</li>
 <li>Its own offline map and turn-by-turn navigation from the maps you download in OsmAnd, used read-only, with turn instructions on the instrument cluster where the car supports it.</li>
 <li>Media controls and now-playing for whatever is playing on the phone; phone audio stays on Bluetooth.</li>
 <li>Destinations shared from OsmAnd or any app, address search from OsmAnd map files, saved places.</li>
@@ -10,8 +10,8 @@ HeadLink is an independent, open-source app that drives a car's Android Auto hea
 </ul>
 
 <b>Before you install</b>
-Head units only talk to a phone that presents a certificate they trust. HeadLink generates its own identity, which some head units reject (the 2024 Ford SYNC 4.0 among them). For those you need to import a source identity you have obtained yourself. The project does not provide one or explain how to get one, and without one such a head unit will not connect.
+Cars only talk to a phone that presents a certificate they trust. HeadLink generates its own certificate, which some cars reject (the 2024 Ford SYNC 4.0 among them). For those you need to import a phone certificate you have obtained yourself. The project does not provide one or explain how to get one, and without one such a car will not connect.
 
-Tested on a 2024 Ford SYNC 4.0 head unit. Other head units may not work. No certification or vehicle compatibility is claimed. Do not operate the phone while driving.
+Tested on a 2024 Ford with SYNC 4.0. Other cars may not work. No certification or car compatibility is claimed. Do not operate the phone while driving.
 
 No ads, no analytics, no account. The app connects to the internet only if you turn on live traffic, the Home Assistant button, or sending your drives to your own Dawarich server. Privacy policy: https://github.com/jw6ventures/headlink/blob/main/PRIVACY.md

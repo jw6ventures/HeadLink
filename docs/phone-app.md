@@ -7,7 +7,7 @@ does and its default, the Setup checklist, diagnostic reports, and the permissio
 are asked for. How the features work underneath is covered elsewhere:
 [connecting.md](connecting.md), [protocol.md](protocol.md), [dashboard.md](dashboard.md),
 [navigation.md](navigation.md), [audio-and-speech.md](audio-and-speech.md). Getting map,
-routing, OsmAnd, weather, HERE and identity files onto the phone is in [data.md](data.md).
+routing, OsmAnd, weather, HERE and certificate files onto the phone is in [data.md](data.md).
 
 ## Shape of the screen
 
@@ -21,7 +21,8 @@ When Setup has required items, its tab reads `Setup (N)`.
   every page (`buildViews`) and renders them all from one `SessionController` listener
   (`renderState`). `PhoneViews.kt` has the cards, rows, ⓘ buttons, the large button and
   the tab bar. `StatusText.kt` has the Home sentence and the Setup checklist, both pure
-  JVM. `OsmAndMapsViews.kt` has the OsmAnd maps card.
+  JVM. `EverydayText.kt` puts reasons and errors shared with the event log into the
+  app's everyday words where a screen shows them. `OsmAndMapsViews.kt` has the OsmAnd maps card.
   `AppSettings.kt` stores the choices.
 - **Why one activity.** Separate activities would have had to pass session state around.
   The tabs change where controls sit, not what they do. The [search](#search) and the route
@@ -57,29 +58,29 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 
 | State | Card says | Action |
 | --- | --- | --- |
-| Idle, no head unit trusted yet | First time with this car? Tap Trust and connect, then plug in the USB cable | Trust and connect |
-| Idle, Start when plugged in on | Plug in to start projecting | — |
+| Idle, no car trusted yet | First time with this car? Tap Trust and connect, then plug in the USB cable | Trust and connect |
+| Idle, Start when plugged in on | Plug in to connect | — |
 | Idle, Start when plugged in off | Ready to connect | Connect |
-| Idle, source identity expired and not allowed (before any other idle row) | The source identity expired on *date*. It can't be used unless you import a new one or turn on Allow an expired identity | Import identity |
-| Armed, nothing plugged in | Waiting for the head unit — plug in the USB cable | Stop |
-| Armed, accessory doesn't match the filter | A USB device is connected, but it doesn't look like a head unit | Use it anyway |
+| Idle, phone certificate expired and not allowed (before any other idle row) | This phone's certificate expired on *date*. It can't be used unless you import a new one or turn on Allow an expired certificate | Import certificate |
+| Armed, nothing plugged in | Waiting for the car — plug in the USB cable | Stop |
+| Armed, accessory doesn't match the filter | A USB device is connected, but it doesn't look like a car | Use it anyway |
 | Waiting for USB permission | Allow USB access on the prompt | — |
-| Handshake stages | Connecting to the head unit… | Stop |
-| Projecting | Projecting · routing to *destination* (or just Projecting) | Stop |
+| Handshake stages | Connecting to the car… | Stop |
+| Connected | Connected to the car · routing to *destination* (or just Connected to the car) | Stop |
 | `USB_PERMISSION_DENIED` | USB access was refused | Try again |
-| `AUTH_FAILED` with `auth_status=-3` | The head unit didn't accept this phone's identity | Import identity |
-| `AUTH_FAILED` with `auth_status=-3`, or `TLS_ALERT_PEER`, when the attempt's identity had expired | What it says otherwise, then: The identity has expired, which may be why the head unit refused it | Import identity |
-| `TLS_CERT_POLICY` (head unit not pinned), and every ending after it until a head unit connects | This car is new to HeadLink. Tap Trust and connect to use it | Trust and connect |
+| `AUTH_FAILED` with `auth_status=-3` | The car didn't accept this phone's certificate. It may need one you import | Import certificate |
+| `AUTH_FAILED` with `auth_status=-3`, or `TLS_ALERT_PEER`, when the attempt's certificate had expired | What it says otherwise, then: The certificate has expired, which may be why the car refused it | Import certificate |
+| `TLS_CERT_POLICY` (car not pinned), and every ending after it until a car connects | This car is new to HeadLink. Tap Trust and connect to use it | Trust and connect |
 | Unplugged, or `NO_ACCESSORY` | Unplugged | — |
 | Any other category | Ended: *CATEGORY* | Open Diagnostics |
 
 - Ordinary endings go back to the idle sentence: Stop, a planned end of a diagnostic run,
-  or the head unit closing the session (`CANCELLED`, `PROJECTION_COMPLETE`,
+  or the car closing the session (`CANCELLED`, `PROJECTION_COMPLETE`,
   `PEER_SHUTDOWN`, `HOLD_COMPLETE`, `STAGE_LIMIT`).
 - An unplug mid-session ends as a stop or an I/O error, not `NO_ACCESSORY`. Home detects
   it from `accessory detached` in this attempt's event log.
-- While an expired identity is allowed, a second line stands under the sentence, idle and
-  while connecting: "The source identity expired on *date*. The vehicle may refuse it"
+- While an expired certificate is allowed, a second line stands under the sentence, idle and
+  while connecting: "This phone's certificate expired on *date*. The car may refuse it"
   (`StatusText.homeWarning`). It is only on the phone, and no attempt pops anything up.
 - Whether a refusal mentions expiry comes from that attempt's record
   (`Attempt.identityExpired`), not from the clock when the card is drawn.
@@ -92,21 +93,21 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 - **Open Diagnostics** shows the Diagnostics tab for this visit without saving the switch,
   because the saved switch also puts a debug line in the dashboard header.
 - **Trust and connect** asks for confirmation, then ticks the per-attempt "Trust the next
-  head unit" box and connects. If no attempt starts (the identity was still loading), the
+  head unit" box and connects. If no attempt starts (the certificate was still loading), the
   box is cleared straight away so it can't arm a later Connect. Pinning is covered in
   [protocol.md](protocol.md).
 - **A car refused as unknown** (`SessionController.headUnitRefused`): with another car
   already trusted, plugging into a new one starts by itself and fails the pin check. The
   same confirmation then opens by itself, once (`ConnectionActivity.offerTrust`), or the
-  next time the screen is in front. The status row stands until a head unit completes TLS,
+  next time the screen is in front. The status row stands until a car completes TLS,
   because the car re-attaches after a refusal and those attempts end as `VERSION_TIMEOUT`
   or `IO_ERROR`.
 - **Connect** asks for the notification permission if it isn't held, at most once per
   attempt, and arms either way. A plug-in start never asks. It may run behind the lock
   screen where nobody would see a prompt.
 
-The plug-in start (**Start when plugged in**) and its rules (filter match, a pinned head
-unit, saved stop-after = projection, waiting up to 30 s for the source identity) are in
+The plug-in start (**Start when plugged in**) and its rules (filter match, a pinned
+car, saved stop-after = projection, waiting up to 30 s for the phone certificate) are in
 [connecting.md](connecting.md). Once an auto-started session is past the USB permission
 step, the screen moves itself to the back. A failed start leaves it showing.
 
@@ -115,19 +116,19 @@ The wired plug-in start with the phone locked in a pocket has no truck run on re
 
 ### Connect wirelessly
 
-Shown while idle. Until a head unit has been trusted over USB it is hidden, and a line
-says to connect over USB first. It goes to the head unit used last (saved as `wireless_device`, outside
-`SavedSettings`, and never reported). The first time, it goes to the only paired vehicle;
+Shown while idle. Until a car has been trusted over USB it is hidden, and a line
+says to connect over USB first. It goes to the car used last (saved as `wireless_device`, outside
+`SavedSettings`, and never reported). The first time, it goes to the only paired car;
 if there is more than one, or on a **long press**, it asks you to pick from the paired
-devices, vehicles listed first. The first tap asks for **Nearby devices**. While the link is
+devices, cars listed first. The first tap asks for **Nearby devices**. While the link is
 being set up, the button reads **Cancel wireless**. The line under it shows
 `WirelessLink.lastStatus`, or a hint when there is none yet. In order, the status reads:
-"Reading the truck's wireless setup over Bluetooth…", a retry countdown if the car didn't
-finish its setup, "Joining the truck's Wi-Fi…", "Connecting to the truck over its Wi-Fi…",
-"Projecting wirelessly", and "Wireless ended (…)". While standing by it reads "Waiting for
-the truck. Press Android Auto on the truck's screen…", and once that button is pressed,
-"The truck's Android Auto button was pressed. Setting up over Bluetooth…". The same text
-appears in the wireless notification (`res/values/wireless_probe.xml`). Once projecting, the large Stop ends a wireless session as it ends a wired one. A tap while
+"Reading the car's wireless setup over Bluetooth…", a retry countdown if the car didn't
+finish its setup, "Joining the car's Wi-Fi…", "Connecting to the car over its Wi-Fi…",
+"Connected wirelessly", and "Wireless ended (…)". While standing by it reads "Waiting for
+the car. Press Android Auto on the car's screen…", and once that button is pressed,
+"The car's Android Auto button was pressed. Setting up over Bluetooth…". The same text
+appears in the wireless notification (`res/values/wireless_probe.xml`). Once connected, the large Stop ends a wireless session as it ends a wired one. A tap while
 the app is standing by for the car's Android Auto button replaces the standby. The
 transport is covered in [connecting.md](connecting.md). **Verified:** truck.
 
@@ -204,7 +205,7 @@ up. Back, or its arrow, closes it and changes nothing.
 
 Filters combine and act at once. **Clear** removes them all, and they end with the screen. A
 kind of place or Open now is about places only, so choosing one lets go of another type, and
-the other way round. "Near me" is the vehicle while projecting, otherwise the phone's last
+the other way round. "Near me" is the car while connected, otherwise the phone's last
 cached fix.
 
 With no maps folder the screen says where to choose one, and saved places still work. With
@@ -273,21 +274,21 @@ covered in [dashboard.md](dashboard.md) and [navigation.md](navigation.md).
 
 A checklist of what a drive still needs. Each item has one button that fixes it
 (`SetupItem` and `SetupCheck.items` in `StatusText.kt`, `renderSetup` and `fix` in the
-activity). The head unit's trust comes first, since nothing connects without it. Items
+activity). The car's trust comes first, since nothing connects without it. Items
 marked optional are listed last under their own heading and don't keep Setup from showing
 **Ready**: a drive works without them. The items are listed in this order:
 
 | Item | Listed when | Button |
 | --- | --- | --- |
-| No head unit trusted yet | No head unit is pinned | Trust and connect |
+| No car trusted yet | No car is pinned | Trust and connect |
 | No OsmAnd maps folder chosen | No maps folder is chosen. The map, routes and address search all read OsmAnd's maps, so nothing navigates without one. | Choose folder |
 | Notification access is off | Something you turned on reads notifications (Media controls, Notifications on the dashboard, or Call controls without the adb grant) and access isn't granted | Grant access: the consent text, then Android's notification-access screen |
 | Weather permission not granted | Show weather is on and Breezy Weather's permission isn't held | Grant |
 | Location is off | Neither location grant is held. Optional. | Allow location: an explanation, then Android's prompt |
 | Notifications are blocked | `POST_NOTIFICATIONS` is not granted. The session still runs, but its Stop may be hidden. Optional. | Opens the app's notification settings |
 
-- Trust and connect is enabled only while idle with no identity work running. Choose
-  folder is always enabled, even during a projection or a route computation.
+- Trust and connect is enabled only while idle with no certificate work running. Choose
+  folder is always enabled, even during a session or a route computation.
 - Location is asked for only from this button. The app never asks for it on its own
   (APP09).
 - If Android won't show a prompt again because it was refused for good, Allow location,
@@ -395,7 +396,7 @@ host tests and the lab against the stand-in; no real TomTom key has been tried.
 | Announce arrival | on | "You have arrived", once |
 | Play a sample | — | Speaks a Prepare-style prompt the way a real prompt is spoken, even with prompts off, and then says why if nothing was heard (no engine, no English voice, no Bluetooth audio, in a call, focus lost…) |
 
-Changes go to a running projection immediately (`Guide.voiceChanged`). See
+Changes go to a running session immediately (`Guide.voiceChanged`). See
 [audio-and-speech.md](audio-and-speech.md). **Verified:** emulator lab with a silent
 stand-in engine. Speech has been heard on the truck by ear: a read-aloud notification was
 barely audible while turn prompts were fine, which is why both now use
@@ -403,10 +404,10 @@ barely audible while turn prompts were fine, which is why both now use
 
 ## Settings
 
-Each change saves at once, but most of these choices are read when a projection starts
+Each change saves at once, but most of these choices are read when a session starts
 (`ProjectionService.startProjection`, `Speaker.bind`), so they take effect at the next
 connection. That includes Read aloud and While speaking. Five things reach a running
-projection at once: Hidden apps, the Weather card (`Weather.settings`), the Home Assistant
+session at once: Hidden apps, the Weather card (`Weather.settings`), the Home Assistant
 button's switch, everything on the Dawarich card, and Day/night
 when changed from the dashboard's own ☀/☾. The Maps tab's Route preferences and Voice
 guidance also apply at once. Controls that configure the session itself (media, audio,
@@ -417,18 +418,18 @@ cluster) are enabled only while idle with Stop after = projection.
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Speed unit | mph | km/h is the other choice. Sets the header speed and the distances shown on the phone. Hidden with the demo scene. |
-| Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. Takes effect at the next projection. |
-| Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. Takes effect at the next projection. |
-| Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect at the next projection. |
-| Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. Takes effect at the next projection. |
+| Clock | 24-hour | 12-hour is the other choice. Covers the header clock, trip-panel arrival, weather times and Home's route line. The 12-hour header clock drops AM/PM for lack of room at 726×480. Takes effect the next time you connect. |
+| Show speed limit | on | The limit of the road being driven on the map, with a route or without, and the header speed tinted when over it. With no route it is left out while the app is not sure which road that is. Off removes both. Takes effect the next time you connect. |
+| Over-limit margin | 10% | How far over the limit the speed must be to be tinted: 0, 5 or 10 in the Speed unit (the number stays when the unit is changed), or 5%, 10% or 15%. Greyed out while Show speed limit is off. Takes effect the next time you connect. |
+| Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. Takes effect the next time you connect. |
 | Map side | map left | Map right is the other choice. Hidden with the demo scene. |
-| Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect at the next projection. |
-| Vehicle marker colour | blue | White, yellow, orange, green, red or magenta |
-| Day/night | automatic | Day and night are the other choices. Automatic follows the head unit's night signal. The dashboard's ☀/☾ button writes the same setting, so this row is re-read whenever the screen returns. |
+| Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect the next time you connect. |
+| Car marker colour | blue | White, yellow, orange, green, red or magenta |
+| Day/night | automatic | Day and night are the other choices. Automatic follows the car's night signal. The dashboard's ☀/☾ button writes the same setting, so this row is re-read whenever the screen returns. |
 
 The Clock setting is host-tested only and has not been seen rendered.
 
-**Dashboard panes** (hidden with the demo scene; all take effect at the next projection)
+**Dashboard panes** (hidden with the demo scene; all take effect the next time you connect)
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -442,23 +443,23 @@ What each does on the car's screen: [dashboard.md](dashboard.md#panes). **Verifi
 stored form and defaults in `AppSettingsTest`; the card has been compiled and linted, not seen
 on a phone.
 
-**Source identity**
+**Phone certificate**
 
-What the source identity is, the one in use (its fingerprint, or that it is still being
-prepared), and **Import source identity** (a PEM; pins kept; file format in
-[data.md](data.md#source-identity-pem)). Enabled only while idle with no identity work
+What the phone certificate is, the one in use (its fingerprint, or that it is still being
+prepared), and **Import certificate** (a PEM; trusted cars stay trusted; file format in
+[data.md](data.md#phone-certificate-pem)). Enabled only while idle with no certificate work
 running.
 
-**Allow an expired identity** (`SavedSettings.allowExpiredIdentity`, off by default) lets
-HeadLink use an identity whose certificate, or one in its chain, is past its end date. Turning
-it on asks for confirmation, because some vehicles might not accept one and possibly none will;
+**Allow an expired certificate** (`SavedSettings.allowExpiredIdentity`, off by default) lets
+HeadLink use a certificate that is past its end date, or has one in its chain that is. Turning
+it on asks for confirmation, because some cars might not accept one and possibly none will;
 cancelling leaves it off. Turning it off does not ask. It can be changed only while idle with
-no identity work running, and changing it reloads the identity. Automatic starts follow it
+no certificate work running, and changing it reloads the certificate. Automatic starts follow it
 without asking. The card then says one of:
 
-- off, and the identity has expired: when it expired, and that it can't be used unless a new
+- off, and the certificate has expired: when it expired, and that it can't be used unless a new
   one is imported or the switch is turned on. Connect and both automatic starts refuse;
-- on, and it has expired: its fingerprint, with the date and that the vehicle may refuse it;
+- on, and it has expired: its fingerprint, with the date and that the car may refuse it;
 - otherwise, what it says without the setting.
 
 **Verified:** the states and texts in `SourceIdentityTest`, `StatusTextTest` and
@@ -468,8 +469,8 @@ without asking. The card then says one of:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Start when plugged in | on | A USB attach starts projecting, but only to a head unit already trusted |
-| Link the car for wireless | not linked | Shows whether Android's companion-device link exists rather than a saved value. Turning it on asks for Nearby devices, picks the head unit and opens Android's companion-device dialog. Turning it off removes the link. Re-read on every return, since the link can also be removed in Android's settings. |
+| Start when plugged in | on | A USB attach connects, but only to a car already trusted |
+| Link the car for wireless | not linked | Shows whether Android's companion-device link exists rather than a saved value. Turning it on asks for Nearby devices, picks the car and opens Android's companion-device dialog. Turning it off removes the link. Re-read on every return, since the link can also be removed in Android's settings. |
 | Start wirelessly when the car connects | on | Enabled only with the link. On, the car's own automatic start offers are accepted as well as its Android Auto button. |
 
 See [connecting.md](connecting.md) for the start rules, standby and the loop guard.
@@ -479,7 +480,7 @@ See [connecting.md](connecting.md) for the start rules, standby and the loop gua
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Media controls | on | The head unit's transport buttons control what's playing on the phone. Showing the track needs notification access. A line under the switch says whether access is granted, with a **Grant notification access** button when it isn't. |
+| Media controls | on | The car's transport buttons control what's playing on the phone. Showing the track needs notification access. A line under the switch says whether access is granted, with a **Grant notification access** button when it isn't. |
 | Audio out over USB | off | Sends the app's own audio (a test tone) over the USB audio channel. Phone audio goes over Bluetooth instead; see [audio-and-speech.md](audio-and-speech.md). |
 
 **Instrument cluster**
@@ -488,7 +489,7 @@ See [connecting.md](connecting.md) for the start rules, standby and the loop gua
 | --- | --- | --- |
 | Turn-by-turn on the cluster | on | Sends the followed route's next maneuver to the cluster |
 | Cluster distance units | imperial | Metric is the other choice. Shown only with turn-by-turn on, as are the next three. |
-| Send even if the cluster stays silent | on | Sends without waiting for the head unit to offer the cluster. Required for Ford SYNC 4, which never offers one ([navigation.md](navigation.md)). |
+| Send even if the cluster stays silent | on | Sends without waiting for the car to offer the cluster. Required for Ford SYNC 4, which never offers one ([navigation.md](navigation.md)). |
 | Send lanes to the cluster | off | An experiment: sends the lanes before each maneuver too. What Ford does with them is unknown ([navigation.md](navigation.md#lane-guidance)). |
 | Demonstration sequence | off | Plays a fixed maneuver script instead of the route |
 
@@ -529,7 +530,7 @@ Keystore key), service as `domain.service`, and an optional target (entity ids, 
 separated). **Save** checks every field and saves them together; **Check** sends only GETs
 (the API, the service list, each target's state) and says what is wrong, with a nearest
 match for a mistyped service. *Show the Home Assistant button* can be on only while the
-address, token and service are saved, and reaches a running projection at once. See
+address, token and service are saved, and reaches a running session at once. See
 [data.md](data.md#home-assistant-button) and [dashboard.md](dashboard.md#header).
 **Verified:** host tests (`HomeAssistantTest`). Not yet tried against a real server.
 
@@ -586,7 +587,7 @@ dashboard header.
 
 ## Diagnostics
 
-The protocol and test options, the identity, and the reports live here. Nothing was
+The protocol and test options, the source identity, and the reports live here. Nothing was
 removed when the screen was reorganised; it was moved here.
 
 - **Top card:** the version (`versionName (versionCode)`), the raw `Stage: X (last
@@ -675,19 +676,19 @@ Further cards:
   `fromStored`). Keys are never renamed once shipped, because a renamed key would read as
   the default. `tools/jni-host-test/AppSettingsTest.java` pins the stored form.
 - **Not settings fields**, so no screen write resets them:
-  - `last_resolved_night`: the palette the last projection ended in.
+  - `last_resolved_night`: the palette the last session ended in.
   - `wireless_device`: the car's Bluetooth address.
 - **Separate files:** `traffic` (holds the key), `home_assistant` (holds the sealed
   token), `dawarich` (holds the sealed key), `poi`, `favorites`, `map` (map
   orientation) and `played_players`.
-- **Lab intents never touch saved settings**, or follow them: an expired identity is refused
+- **Lab intents never touch saved settings**, or follow them: an expired certificate is refused
   unless the intent says otherwise, even with the setting on. In debug builds `handleLabIntent` builds its
   attempt from intent extras, so a lab run can't leave the truck with lab settings. The
   extras are listed in `ConnectionActivity`'s companion object and used by
   [development.md](development.md)'s lab scripts. Release builds ignore them.
 - **No backup.** `allowBackup="false"`, and `res/xml/data_extraction_rules.xml` excludes
   every domain from cloud backup and device transfer. A new install, including the move
-  to the `com.jw6ventures.headlink` package, starts with defaults. The identity, pins,
+  to the `com.jw6ventures.headlink` package, starts with defaults. The certificate, pins,
   folder grants, favorites and settings all have to be set up again.
 
 ## Diagnostic reports
@@ -739,10 +740,10 @@ spec.md §5.2 and `app/src/main/AndroidManifest.xml`.
 
 | What you see | When | Effect of refusing |
 | --- | --- | --- |
-| Android's USB prompt for HeadLink | The first connection to a head unit. Ticking "use by default" lets later plug-in starts through without the prompt. | `USB access was refused` · Try again |
+| Android's USB prompt for HeadLink | The first connection to a car. Ticking "use by default" lets later plug-in starts through without the prompt. | `USB access was refused` · Try again |
 | Notifications (`POST_NOTIFICATIONS`) | The first **Connect**. Never on a plug-in start. | The session runs, but its notification and its Stop may be hidden. Setup lists it. |
 | Notification access (a Settings screen, not a prompt) | **Grant notification access** under Media controls, or from Setup. The consent text says it exposes every notification on the phone. | Transport buttons still work. No track info, no dashboard notifications, and no call fallback. |
-| Location (fine and coarse, so "approximate" works) | Setup's **Allow location** only | The map and routes use the vehicle's position. Without either, nothing can be routed before projection. |
+| Location (fine and coarse, so "approximate" works) | Setup's **Allow location** only | The map and routes use the car's position. Without either, nothing can be routed before you connect. |
 | Nearby devices (`BLUETOOTH_CONNECT`) | The first **Connect wirelessly**, **Link the car for wireless**, or opening the wireless probe | No wireless |
 | Android's companion-device dialog | Turning on **Link the car for wireless** | No wake-up when the car connects |
 | Android's Wi-Fi network approval | The first wireless connection to a car's Wi-Fi ([connecting.md](connecting.md)) | No wireless |

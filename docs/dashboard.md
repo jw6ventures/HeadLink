@@ -1,7 +1,7 @@
 # The dashboard: what the car screen shows
 
 HeadLink does not mirror the phone or project another app. It draws its own picture, the
-**dashboard**, and encodes it as the H.264 stream the head unit displays. The picture has
+**dashboard**, and encodes it as the H.264 stream the car displays. The picture has
 three parts:
 
 - a **header** across the top: clock, speed, compass, weather, two icons, signal and battery;
@@ -30,7 +30,7 @@ those features put on the screen.
 layout), `DashboardDrawing.kt` (chrome), `DashboardRenderer.kt` (EGL/GLES compositing),
 `MapEngine.kt` (VTM map).
 
-- `Dashboard` is pure JVM and `@Synchronized`. Head-unit touches, sensor events, phone
+- `Dashboard` is pure JVM and `@Synchronized`. Car touches, sensor events, phone
   status and media updates arrive on other threads. Once per frame the scene thread calls
   `Dashboard.mapCamera()` and then `nextFrame(now)`, which returns an immutable `Snapshot`.
   Pure JVM means `tools/jni-host-test` checks layout, hit testing and every rule without a
@@ -40,7 +40,7 @@ layout), `DashboardDrawing.kt` (chrome), `DashboardRenderer.kt` (EGL/GLES compos
   1. **The map.** `MapEngine` drives VTM's `MapRenderer` by hand into its own framebuffer,
      sized to the pane. It uses its own framebuffer because VTM issues an unscoped
      `glClear`, needs depth and stencil, and only has to rasterise the pane. A parked
-     vehicle re-uses the last texture without redrawing.
+     car re-uses the last texture without redrawing.
   2. **The chrome.** A full-frame ARGB `Canvas` bitmap with the map pane punched
      transparent, blended over the map with premultiplied alpha. It is repainted and
      uploaded **only when the snapshot differs** from the last one drawn. Every value is
@@ -98,7 +98,7 @@ the dashboard with the old numbered-button test pattern. Its colour patches and
 calibration crosses are what `tools/lab-receiver` samples and the touch calibration aims
 at. `scene=dashboard` is the default.
 
-**When the head unit takes the screen** (SYNC's own pages, the reversing and parking
+**When the car takes the screen** (SYNC's own pages, the reversing and parking
 cameras): `ProjectionPipeline.setFocused(false)` stops drawing, and the `Dashboard` keeps
 all its state. On regain the encoder, EGL surface and renderer, map engine included, are
 rebuilt before drawing resumes, and presentation times keep rising. The map reloads its
@@ -116,7 +116,7 @@ to the same rule; the report says only which panes were chosen and how often the
 **Where:** `DashboardLayout` in `Dashboard.kt`; `PaneMeasures`, `PaneBoxes`, `MediaBoxes` and
 `CallPopupBoxes` in `PaneGeometry.kt`.
 
-The scene is laid out in the head unit's **content rectangle**. That is the default
+The scene is laid out in the car's **content rectangle**. That is the default
 `scene_area=content`; `frame` uses the whole video frame. Every size is a proportion of
 that rectangle, so one layout serves every screen:
 
@@ -157,8 +157,8 @@ The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the t
 - **Tightest case.** The 726x480 rectangle is the one the host tests hold every element
   to: no overlap, nothing cut, at every size, with the map on either side.
 - **Map side.** The map is on the left by default; the *Map on left* setting moves it.
-  Which side falls to hand depends on the vehicle, and only the driver's seat can tell.
-- **Relayout.** The head unit can change the content rectangle mid-session. SYNC 4 sends
+  Which side falls to hand depends on the car, and only the driver's seat can tell.
+- **Relayout.** The car can change the content rectangle mid-session. SYNC 4 sends
   `UPDATE_UI_CONFIG` with new insets a second or two in. `ProjectionPipeline.relayout`
   swaps the layout, sets the bitrate to the new rectangle and asks for a keyframe.
   `DashboardRenderer.fitMap` resizes the map framebuffer and quad on the same frame.
@@ -167,7 +167,7 @@ The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the t
   moved it, because it was not part of the map. The report's `map_engine=… resizes=N`
   counts these.
 
-**Touch.** Head-unit touches arrive already mapped to frame pixels (see
+**Touch.** Car touches arrive already mapped to frame pixels (see
 [protocol.md](protocol.md)), so hit testing uses the layout directly.
 
 - **Press and release.** Every button acts on press and release on the **same target**.
@@ -252,7 +252,7 @@ puts the pane back.
 ### Nothing moves under a finger
 
 - **While a finger is on the glass** the layout does not change, whatever arrives. It changes
-  on the next frame after the last finger lifts. When the head unit takes the screen or gives
+  on the next frame after the last finger lifts. When the car takes the screen or gives
   it back, a gesture in flight is cancelled (`Dashboard.cancelTouch`), because its lift may
   never come.
 - **For 300 ms after a target appears or moves** (`PressGuard`) it takes no press, so a press
@@ -270,16 +270,16 @@ The report counts `dashboard_pane_changes`, `dashboard_presses_held`,
 **Where:** `DriveDetails.kt`. The tile shows five figures, each a dash where there is no
 reading:
 
-- **Time** and **Distance** since this projection began, added up from the speed. Only moving
+- **Time** and **Distance** since this session began, added up from the speed. Only moving
   time counts (0.5 m/s and over), and a silence of more than 10 s adds nothing. A reading is a
   message in which the speed or the position changed: frames, and messages that only repeat the
-  last speed, add nothing. The phone's speed counts once the vehicle's has been silent for 10 s.
+  last speed, add nothing. The phone's speed counts once the car's has been silent for 10 s.
 - **Average**, over the moving time.
-- **Altitude** from the head unit, in steps of 10 ft or 5 m. **The scale is a reading of one
+- **Altitude** from the car, in steps of 10 ft or 5 m. **The scale is a reading of one
   value**: the truck once sent 11490, taken as hundredths of a metre
   ([references.md](references.md)). A height no road has is a dash. It needs checking against
   a known height on a drive.
-- **Gear**, by the head unit's own code; one this build does not know is a dash.
+- **Gear**, by the car's own code; one this build does not know is a dash.
 
 Verified: host tests (`PaneLayoutTest`, `DashboardPanesTest`, `DriveDetailsTest`,
 `AppSettingsTest`), and still frames of the real drawing code rendered on a desktop at
@@ -328,9 +328,9 @@ middle of the header stays empty; the turn moved to the turn card.
   ever moves or changes size for it. The tint does not need the badge on the map: it goes on
   while a faster-route offer hides the badge.
 - **Speed and bearing sources.** Each is taken independently:
-  - **Speed:** the head unit's `car_speed`, else its `gps_speed`, each only at a validated
+  - **Speed:** the car's `car_speed`, else its `gps_speed`, each only at a validated
     scale; otherwise the phone's.
-  - **Bearing:** the head unit's, when its scale validated; otherwise the phone's.
+  - **Bearing:** the car's, when its scale validated; otherwise the phone's.
 
   Ford's bearing arrives as degrees × 1e6, and that scale is confirmed on a drive.
   [protocol.md](protocol.md) covers sensor scales.
@@ -349,7 +349,7 @@ middle of the header stays empty; the turn moved to the turn card.
 - **☀/☾: day/night.** See [Day and night](#day-and-night).
 - **Diagnostics line.** Setting *Diagnostics*, off by default. A small second line:
   - `gear` (Ford sends Park as 101, Drive 100, Reverse 102);
-  - the head unit's own `driving=` and `night=` words;
+  - the car's own `driving=` and `night=` words;
   - `sats used/visible`;
   - `scale inferred` when a shown value rests on an unconfirmed divisor;
   - `src vehicle|phone|none`, the position source.
@@ -369,10 +369,10 @@ host tests and the emulator, which shows `wifi`. The 12-hour clock is host-teste
 - **The setting.** *Day/night* is Automatic (default), Day or Night. Tapping ☀/☾ on the
   dashboard cycles Automatic → Day → Night → Automatic and saves the result. The icon
   shows the palette in use, with a small accent "A" while Automatic chose it.
-- **Automatic** follows the head unit's `NIGHT_DATA is_night` **every time it changes**.
+- **Automatic** follows the car's `NIGHT_DATA is_night` **every time it changes**.
   `Dashboard.restriction` counts only `true` or `false` as a night signal. A `-` (a
   driving status arriving alone) is not day.
-- **Before the head unit says anything,** Automatic draws the palette the last session
+- **Before the car says anything,** Automatic draws the palette the last session
   ended in (`last_resolved_night`), else night. Guessing day used to theme the map day and
   then reload every tile for night a moment later. The service also hands any night
   signal already held to the pipeline before it starts.
@@ -426,15 +426,15 @@ transport buttons smaller than a fingertip.
   - **Buttons** go through `AudioManager.dispatchMediaKeyEvent` to whatever is playing.
     That needs no permission and always works.
   - **Reading** what plays needs the notification-listener grant
-    (`MediaAccessService`); without it the head unit is told a stopped, empty state rather
-    than a guess. What is published on the head unit's `media_info` channel, and the
+    (`MediaAccessService`); without it the car is told a stopped, empty state rather
+    than a guess. What is published on the car's `media_info` channel, and the
     wheel buttons, are covered in [protocol.md](protocol.md) and
     [audio-and-speech.md](audio-and-speech.md).
   - **Progress** sits between the artist and the buttons: elapsed time, a bar, and the
     track's length, from the session's position and `METADATA_KEY_DURATION`. The phone
     polls once a second and the dashboard carries the position forward between polls
     while playing, so the clock ticks rather than jumps. It is left out when the player
-    gives no length (live radio and streams). Not a touch target; the head unit's
+    gives no length (live radio and streams). Not a touch target; the car's
     rewind and fast-forward already seek. The report counts frames drawn with it, never
     the track or the position.
   - **Cover art** is copied and scaled to at most 512 px when the track changes, because
@@ -458,7 +458,7 @@ transport buttons smaller than a fingertip.
 
 Verified: transport buttons and the now-playing text are verified on the truck, with
 Spotify. Real cover art and Resume have been exercised only in the emulator, with a lab
-player app. The progress row is host-tested only, not yet seen on a phone or head unit.
+player app. The progress row is host-tested only, not yet seen on a phone or car.
 
 ## Favourites tile and trip panel
 
@@ -499,7 +499,7 @@ player app. The progress row is host-tested only, not yet seen on a phone or hea
   While re-routing, or with no fix yet on the route, the figures are dashes rather than
   stale numbers.
 - **Routes** shows the other ways to the destination and lets one be taken. A press:
-  - zooms the map out of following to frame the rest of the route, the vehicle and every
+  - zooms the map out of following to frame the rest of the route, the car and every
     other route, under the turn card (`MapControl.fit`, as the traffic offer frames its two
     routes), and frames them again as they arrive;
   - asks for the other routes (`LiveAlternatives.ask`): those already on the map at once,
@@ -508,7 +508,7 @@ player app. The progress row is host-tested only, not yet seen on a phone or hea
     to take it", or "No other routes".
 
   Each other route is the usual grey line with its "+N min" bubble; tapping a bubble takes
-  that route. Routes closes, and the map goes back to the vehicle at its old zoom, on that
+  that route. Routes closes, and the map goes back to the car at its old zoom, on that
   tap, a second press, recentre, Take on a traffic offer, a new route (a re-route), or the
   route ending. A map the driver has panned or zoomed is left where they put it. With the
   setting off, the bubbles go again when Routes closes.
@@ -614,7 +614,7 @@ The dismissed list is keys only, in memory, and is forgotten when the session en
 notifications are turned off; one removed on the phone is dropped from it. What matches an
 update to its group's summary (key, group and post time) is held apart from it, in memory,
 and goes after 5 s, checked every second. *Notifications on the dashboard* is checked every
-second of the projection: turned off on the phone, it closes the card and empties the list
+second of the session: turned off on the phone, it closes the card and empties the list
 at once.
 
 The report counts cards opened (`dashboard_notification_cards`), closed by the timeout and by
@@ -628,7 +628,7 @@ Back, dismissals, replies started from a card, and dismissed notifications that 
 *Call controls* is off by default. Two routes are chosen per session:
 
 - **Telecom (full controls).** A no-UI `InCallService`, declared disabled in the manifest.
-  - **Enabled** only while the setting is on and a session is projecting. Disabled at
+  - **Enabled** only while the setting is on and HeadLink is connected to the car. Disabled at
     session end, and again at launch in case a crash left it on.
   - **Binding.** Telecom binds a third-party no-UI in-call service only with
     `MANAGE_ONGOING_CALLS`. `CALL_COMPANION_APP` stopped working in Android 11. The
@@ -671,7 +671,7 @@ On the tile:
   from the render thread.
 
 Verified: emulator only, with the lab player app's calls, on both routes. What SYNC shows
-over the projection when the phone is also paired for calls is unknown.
+over the dashboard when the phone is also paired for calls is unknown.
 
 ## Weather
 
@@ -693,13 +693,13 @@ weather has to come from another app on the phone.
 - **No refresh requests.** Breezy offers no way to ask for a refresh, so HeadLink shows
   how old the reading is instead.
 
-**When it reads:** only while a projection is attached and *Show weather* is on. It reads
-at projection start, on Breezy's update-notifier broadcast (a cue with no data in it, so a
+**When it reads:** only while connected to the car and *Show weather* is on. It reads
+when a session starts, on Breezy's update-notifier broadcast (a cue with no data in it, so a
 forged one costs only an extra read), and every 15 min as a backstop. Reads run one at a
 time off the main thread. The reading is held in memory only and dropped at session end.
 A failed read keeps the last good reading, so its age still shows. A refusal drops it.
 
-**Which place:** Breezy's current-position location, else the one nearest the vehicle's (or
+**Which place:** Breezy's current-position location, else the one nearest the car's (or
 phone's) fix, else the first. Location ids are never saved; Breezy says they can change.
 
 **Staleness is shown, not hidden.** Every view carries a place line, such as
@@ -756,7 +756,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
 
 - **Gestures.**
   - **One-finger drag** pans and stops following. Panning starts only after 24 px of
-    travel, so a pinch's wobble does not drop the vehicle.
+    travel, so a pinch's wobble does not drop the car.
   - **Two fingers** pinch to zoom and twist to rotate. Pinch works on SYNC 4.
   - **A still press of 800 ms** picks the place under the finger as a destination. That
     is longer than Android's long press on purpose: a tap lingering over a bump must not
@@ -780,7 +780,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     own, else the phone's. It is never reported; the band changes are counted.
   - **The driver wins.** A pinch or + or − holds the zoom where it was put until recentre
     is pressed. A panned map, the offer's two-route view and Routes' overview are left alone.
-  - **When it applies.** Read when projection starts, like the other display choices: a
+  - **When it applies.** Read when a session starts, like the other display choices: a
     change on the phone shows at the next connection.
 - **Floating bubbles.** Each is an eighth of the pane:
   - bottom-left: **recentre**, and the **compass** above it, which flips north-up and
@@ -792,14 +792,14 @@ traffic colours and alternatives: [navigation.md](navigation.md).
   - The top of the pane is kept for the turn card.
 - **Heading-up** holds the last heading when the bearing drops out. Spinning the map at a
   junction, where it is being read, is worse than being a few degrees stale.
-- **Vehicle marker.** A dot, which becomes an arrow along the bearing above 5 mph and goes
+- **Car marker.** A dot, which becomes an arrow along the bearing above 5 mph and goes
   back to a dot below 4 mph.
   - **Colour:** setting *Marker colour*, one of seven fixed colours, each with a rim that
     shows on both themes. Blue is the default. A free colour picker could choose a colour
     with no workable rim.
   - **Position:** the marker sits at the pane's centre while following; once panned, it
-    moves to wherever the vehicle is on screen.
-- **Position source.** The vehicle's own fix is used when it has one: it needs no Android
+    moves to wherever the car is on screen.
+- **Position source.** The car's own fix is used when it has one: it needs no Android
   location permission. The phone's fix is the fallback. The map pane follows whichever
   wins.
 - **Turn card.** During a route, a plate across the top fifth of the pane shows:
@@ -810,7 +810,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
 
   Near a maneuver whose lanes the map has, the card grows by a **lane row** (below).
 
-  It is drawn even with no map installed. While it shows, the followed vehicle sits half a
+  It is drawn even with no map installed. While it shows, the followed car sits half a
   card lower, in the middle of the uncovered map. When a faster route is offered, the card
   divides (`OfferLayout`).
   - **Layout.** Side by side is the default (`defaultOfferLayout`). At 726x480 it takes
@@ -828,7 +828,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     A lane with several directions has all its arrows, and only the one the route takes is in the
     accent. The app draws the arrows itself.
   - **What moves.** Whatever sits under the card goes down with it: the speed limit badge, the POI
-    buttons, the followed vehicle and a framed route. Where a row of POI buttons would then reach
+    buttons, the followed car and a framed route. Where a row of POI buttons would then reach
     the bottom-left bubbles, under an offer, it starts one bubble further right; on a third-width
     map at 1080p, too narrow for that, they stand two abreast with the third below. On a third-width map at
     1080p the badge is drawn smaller, to stay clear of the expand button. With no lane row
@@ -855,7 +855,7 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     faster-route offer that comes while a row is up waits too, and is put up with the layout made
     for it. With no row an offer is put up at once.
     If the maneuver is passed under the finger, its row stays, empty, until the lift.
-  - **Setting:** *Show lane guidance*, on by default, read when projection starts. Off removes the
+  - **Setting:** *Show lane guidance*, on by default, read when a session starts. Off removes the
     row and nothing else; the cluster has its own switch.
 - **Speed limit** (`SpeedLimitSign`, `SpeedLimitDrawing`). With a route or without, a
   badge in the pane's top-right corner shows the limit of the road being driven, under the
@@ -878,17 +878,17 @@ traffic colours and alternatives: [navigation.md](navigation.md).
     buttons and every other bubble (`BubblePlacement`). With no such place it is left out for
     that frame.
   - **Hidden** where the map has no limit for the road and, when no route is being followed,
-    while the app is not sure which road the vehicle is on or has had no new position for
+    while the app is not sure which road the car is on or has had no new position for
     10 s. It stays while the car says it stands, as at a red light. Where the limit comes from is in
     [navigation.md](navigation.md#speed-limits).
   - **Settings:** *Show speed limit*, on by default, removes both the badge and the header's
-    tint when off. It and *Over-limit margin* are read when projection starts.
+    tint when off. It and *Over-limit margin* are read when a session starts.
 - **Lines on the map** (`MapEngine`, `TrafficLines`):
   - **Route:** cyan `#22C7F0`, 9 px at 240 dpi. The day theme adds a `#0B4F6C` casing
     4 px wider underneath.
   - **Traffic on the route ahead:** amber `#F59A00` for slow, red `#F2362B` for queuing,
     and closures dashed `#7A0A0A` on `#F4EFEA`. Each has a near-black edge. At most 8
-    pieces are drawn, and a piece is re-cut every 50 m the vehicle moves along it.
+    pieces are drawn, and a piece is re-cut every 50 m the car moves along it.
   - **Live alternatives:** grey on a darker edge, under the route.
 - **POI buttons** (Gas, Food, Shop). They are round bubbles holding each kind's marker
   icon, in the left column from the top of the pane, or below the turn card. Where the
@@ -966,7 +966,7 @@ conversation itself, the parts and the privacy rules: [audio-and-speech.md](audi
   alternatives' plates, filled with the accent and numbered in the on-action colour so
   they stand apart from a "+6 min". A tap on a pin picks it, like its row; a pin off the
   pane is not drawn and takes no press. New pins frame the map on them alone, without
-  the vehicle, so a town far away is shown on its own; `MapControl.fit` never zooms in,
+  the car, so a town far away is shown on its own; `MapControl.fit` never zooms in,
   so one pin only re-centres. When the pins go, the map goes back as Routes' close does.
 - **Privacy.** The panel's words are drawn and never logged. `report()` adds
   `dashboard_voice_presses`, `dashboard_voice_panel_taps`, `dashboard_voice_pin_taps` and

@@ -2,6 +2,8 @@
 // raw-name fallback for categories it does not know, the route summary, and the Setup
 // checklist. StatusText and SetupCheck are pure Kotlin; the Home card and the buttons
 // that act on them need a phone.
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import kotlin.Pair;
@@ -20,8 +22,9 @@ public final class StatusTextTest {
     private static final StatusText TEXT = StatusText.INSTANCE;
     private static final SetupCheck SETUP = SetupCheck.INSTANCE;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         theTable();
+        labels();
         firstUse();
         expiredIdentity();
         unknownCategories();
@@ -48,9 +51,20 @@ public final class StatusTextTest {
         return TEXT.of(Stage.IDLE, category, authStatus, true, null, false, false, false, true, false, null, expired);
     }
 
+    /** The words on the buttons, and the switch named in a sentence as Settings shows it. */
+    private static void labels() throws Exception {
+        check("Import certificate".equals(StatusAction.IMPORT_IDENTITY.getLabel()), "the import action");
+        check("Allow an expired certificate".equals(StatusText.ALLOW_EXPIRED), "the setting as sentences name it");
+        String strings = Files.readString(Path.of("app/src/main/res/values/strings.xml"));
+        check(strings.contains("name=\"allow_expired_identity_label\">" + StatusText.ALLOW_EXPIRED + "</string>"),
+                "and as Settings shows it");
+        check(strings.contains("name=\"settings_identity\">Phone certificate</string>"), "the Settings card's title");
+        check(strings.contains("name=\"import_identity\">Import certificate</string>"), "and its import button");
+    }
+
     private static void expiredIdentity() {
-        String unusable = "The source identity expired on 15 Dec 2026. It can't be used unless you import a new one"
-                + " or turn on Allow an expired identity";
+        String unusable = "This phone's certificate expired on 15 Dec 2026. It can't be used unless you import a new one"
+                + " or turn on Allow an expired certificate";
         for (String category : List.of("-", "CANCELLED", "TLS_CERT_POLICY", "IO_ERROR")) {
             Status status = TEXT.of(Stage.IDLE, category, null, true, null, false, false, false, true, false,
                     "15 Dec 2026", false);
@@ -59,7 +73,7 @@ public final class StatusTextTest {
         }
         check(unusable.equals(TEXT.expiredUnusable("15 Dec 2026")), "the card says the same");
 
-        String warning = "The source identity expired on 15 Dec 2026. The vehicle may refuse it";
+        String warning = "This phone's certificate expired on 15 Dec 2026. The car may refuse it";
         check(warning.equals(TEXT.expiredWarning("15 Dec 2026")), "the card's warning");
         for (Stage stage : Stage.values()) {
             boolean shown = stage != Stage.PROJECTING && stage != Stage.STOPPING;
@@ -68,7 +82,7 @@ public final class StatusTextTest {
             check(TEXT.homeWarning(stage, null) == null, "and not without an expired identity: " + stage);
         }
 
-        String why = ". The identity has expired, which may be why the head unit refused it";
+        String why = ". The certificate has expired, which may be why the car refused it";
         for (String[] ending : new String[][] {{"AUTH_FAILED", "-3"}, {"TLS_ALERT_PEER", null}}) {
             Status plain = refusal(ending[0], ending[1], false);
             is(refusal(ending[0], ending[1], true), plain.getSentence() + why, StatusAction.IMPORT_IDENTITY,
@@ -97,25 +111,25 @@ public final class StatusTextTest {
 
     /** The status table in docs/phone-app.md, one row at a time, in its order and wording. */
     private static void theTable() {
-        is(idle("-", true), "Plug in to start projecting", StatusAction.NONE, "IDLE, auto-start on");
+        is(idle("-", true), "Plug in to connect", StatusAction.NONE, "IDLE, auto-start on");
         is(idle("-", false), "Ready to connect", StatusAction.CONNECT, "IDLE, auto-start off");
         is(TEXT.of(Stage.ARMED, "-", null, true, null, false, false),
-                "Waiting for the head unit \u2014 plug in the USB cable", StatusAction.STOP, "ARMED");
+                "Waiting for the car \u2014 plug in the USB cable", StatusAction.STOP, "ARMED");
         is(TEXT.of(Stage.PERMISSION, "-", null, true, null, false, false),
                 "Allow USB access on the prompt", StatusAction.NONE, "PERMISSION");
         for (Stage stage : List.of(Stage.VERSION, Stage.TLS, Stage.AUTH, Stage.DISCOVERY, Stage.READY, Stage.SETUP)) {
             is(TEXT.of(stage, "-", null, true, null, false, false),
-                    "Connecting to the head unit\u2026", StatusAction.STOP, "handshake stage " + stage);
+                    "Connecting to the car\u2026", StatusAction.STOP, "handshake stage " + stage);
         }
         is(TEXT.of(Stage.PROJECTING, "-", null, true, "Home", false, false),
-                "Projecting \u00b7 routing to Home", StatusAction.STOP, "PROJECTING with a destination");
+                "Connected to the car \u00b7 routing to Home", StatusAction.STOP, "PROJECTING with a destination");
         is(TEXT.of(Stage.PROJECTING, "-", null, true, null, false, false),
-                "Projecting", StatusAction.STOP, "PROJECTING with none");
+                "Connected to the car", StatusAction.STOP, "PROJECTING with none");
         is(TEXT.of(Stage.PROJECTING, "-", null, true, " ", false, false),
-                "Projecting", StatusAction.STOP, "PROJECTING with a blank destination");
+                "Connected to the car", StatusAction.STOP, "PROJECTING with a blank destination");
         is(idle("USB_PERMISSION_DENIED", true), "USB access was refused", StatusAction.TRY_AGAIN, "USB_PERMISSION_DENIED");
         is(TEXT.of(Stage.IDLE, "AUTH_FAILED", "-3", true, null, false, false),
-                "The head unit didn't accept this phone's identity. It may need one you import",
+                "The car didn't accept this phone's certificate. It may need one you import",
                 StatusAction.IMPORT_IDENTITY, "AUTH_FAILED -3");
         is(idle("NO_ACCESSORY", false), "Unplugged", StatusAction.NONE, "NO_ACCESSORY");
         is(idle("TLS_CERT_POLICY", true), "This car is new to HeadLink. Tap Trust and connect to use it",
@@ -123,12 +137,12 @@ public final class StatusTextTest {
         check(StatusText.CERT_POLICY.equals("TLS_CERT_POLICY"), "the native category name for a pin failure");
         // Beyond the table: an armed attempt that found only a non-matching accessory.
         is(TEXT.of(Stage.ARMED, "-", null, true, null, false, true),
-                "A USB device is connected, but it doesn't look like a head unit", StatusAction.USE_LISTED,
+                "A USB device is connected, but it doesn't look like a car", StatusAction.USE_LISTED,
                 "ARMED with a mismatch");
         is(TEXT.of(Stage.STOPPING, "-", null, true, null, false, false), "Stopping\u2026", StatusAction.NONE, "STOPPING");
         // Ordinary endings go back to what happens next.
         for (String ending : List.of("CANCELLED", "PROJECTION_COMPLETE", "PEER_SHUTDOWN", "HOLD_COMPLETE", "STAGE_LIMIT")) {
-            is(idle(ending, true), "Plug in to start projecting", StatusAction.NONE, ending + " with auto-start");
+            is(idle(ending, true), "Plug in to connect", StatusAction.NONE, ending + " with auto-start");
             is(idle(ending, false), "Ready to connect", StatusAction.CONNECT, ending + " without");
             check(idle(ending, true).getTone() == StatusTone.QUIET, ending + " is not a problem");
         }
@@ -168,7 +182,7 @@ public final class StatusTextTest {
                 "pin failure untrusted");
         is(TEXT.of(Stage.IDLE, "-", null, true, null, true, false, false, false), "Unplugged", StatusAction.NONE, "unplug untrusted");
         is(TEXT.of(Stage.ARMED, "-", null, true, null, false, false, false, false),
-                "Waiting for the head unit \u2014 plug in the USB cable", StatusAction.STOP, "ARMED untrusted");
+                "Waiting for the car \u2014 plug in the USB cable", StatusAction.STOP, "ARMED untrusted");
         // An identity still loading says so before anything else: Connect is off meanwhile.
         is(TEXT.of(Stage.IDLE, "-", null, true, null, false, false, true, false),
                 "Getting ready to connect\u2026", StatusAction.NONE, "identity preparing, untrusted");
@@ -185,7 +199,7 @@ public final class StatusTextTest {
         is(TEXT.of(Stage.IDLE, "USB_PERMISSION_DENIED", null, true, null, false, false, false, true, true),
                 "USB access was refused", StatusAction.TRY_AGAIN, "a USB refusal after a pin refusal");
         is(TEXT.of(Stage.VERSION, "-", null, true, null, false, false, false, true, true),
-                "Connecting to the head unit\u2026", StatusAction.STOP, "connecting after a refusal");
+                "Connecting to the car\u2026", StatusAction.STOP, "connecting after a refusal");
     }
 
     /** Nothing gets less visible than it was: an unknown category keeps its raw name. */
@@ -226,10 +240,10 @@ public final class StatusTextTest {
     }
 
     private static void notification() {
-        check("Projecting \u00b7 routing to Home".equals(TEXT.notification(Stage.PROJECTING, "Home")),
+        check("Connected to the car \u00b7 routing to Home".equals(TEXT.notification(Stage.PROJECTING, "Home")),
                 "the notification says what Home says");
-        check("Connecting to the head unit\u2026".equals(TEXT.notification(Stage.TLS, null)), "while connecting too");
-        check("Waiting for the head unit \u2014 plug in the USB cable".equals(TEXT.notification(Stage.ARMED, null)),
+        check("Connecting to the car\u2026".equals(TEXT.notification(Stage.TLS, null)), "while connecting too");
+        check("Waiting for the car \u2014 plug in the USB cable".equals(TEXT.notification(Stage.ARMED, null)),
                 "and while armed");
     }
 
@@ -324,6 +338,11 @@ public final class StatusTextTest {
                 "only optional items left");
         check(SetupItem.WEATHER_PERMISSION.getTitle().equals("Weather permission not granted")
                 && SetupItem.WEATHER_PERMISSION.getFix().equals("Grant"), "the documented words and one Grant button");
+        check(SetupItem.NO_PINS.getTitle().equals("No car trusted yet") && SetupItem.NO_PINS.getDetail()
+                .equals("Plug the phone into the car's USB port, then tap Trust and connect."), "trust is asked for in these words");
+        check(SetupItem.LOCATION.getDetail()
+                .equals("Routes start from the car's position. Allowed, the phone's own position works too."),
+                "and location in these");
         check(SETUP.notificationAccessWanted(true, false, false, false), "media info wants it");
         check(SETUP.notificationAccessWanted(false, true, false, false), "dashboard notifications want it");
         check(SETUP.notificationAccessWanted(false, false, true, false), "call controls without the grant want it");

@@ -1,7 +1,7 @@
 # Navigation
 
 HeadLink draws its own map on the car screen, routes offline on the phone, follows the
-vehicle along the route, re-routes when it leaves it, and sends turn-by-turn to the
+car along the route, re-routes when it leaves it, and sends turn-by-turn to the
 truck's instrument cluster. Everything here works offline except live traffic, which is
 opt-in. The map and routing data are the operator's own OsmAnd `.obf` maps, read in place;
 how to point the app at them is in [data.md](data.md).
@@ -85,7 +85,7 @@ by the emulator lab, never by a build or host test:
   frame, and vertex-attribute enables are saved and restored around compositing.
 - `Map.setTheme` throws on a map with no vector layer. `MapEngine` records whether a tile
   source was installed and skips theming without one, so a first run with no map data
-  projects a "no map data" pane instead of crashing.
+  shows a "no map data" pane instead of crashing.
 - **A failed block read became an empty tile** with Mapsforge files: VTM's
   `MapFile.processBlocks` logged a warning and the tile completed as `SUCCESS`, cached and
   never retried, which `MapReadGuard` turned into a retry until 0.12. `ObfMapSource` fails
@@ -99,7 +99,7 @@ by the emulator lab, never by a build or host test:
   `routing_named_roads=0/N`, back when street names were read from the map file. A
   zero-filled `.obf` is rejected for lacking a version field.
 
-**Verified:** on the truck daily (map follows the vehicle), drawn from Mapsforge; the
+**Verified:** on the truck daily (map follows the car), drawn from Mapsforge; the
 OsmAnd-drawn map is not yet recorded on the truck. Toll-road rendering was
 checked against VTM's own rule matcher; the day theme and `MapLoaderInterrupts` in the lab.
 
@@ -164,7 +164,7 @@ followed:
   continues and the dashboard shows that route's turns, not the coverage text. Off it, the
   line stays on the map but its next turn is no longer the way, so the turn card says "No
   map covers this place" instead, no prompt is spoken and the cluster is idle
-  (`UpcomingTurn.stranded`) until the vehicle is back on the route.
+  (`UpcomingTurn.stranded`) until the car is back on the route.
 
 **A standalone two-point request** (`lat,lon lat,lon`) that misses gets the reason's text
 on Home only; it does not mark the held trip uncovered.
@@ -321,7 +321,7 @@ Learn my pace off. Routes without road classes use the overall bucket only.
 Routing → Forget learned pace deletes the file. The report has counts and the overall
 factor (`guidance_pace_learned_*`), never squares.
 
-A change that can alter the route recomputes the route on show from where the vehicle is
+A change that can alter the route recomputes the route on show from where the car is
 (`Navigation.optionsChanged`). The toll saving alone does not while Avoid toll roads is
 on: it is kept, and counts once avoidance is turned off.
 
@@ -339,23 +339,23 @@ real drives.
 
 Guidance, the map and every route start follow one order:
 
-1. **The vehicle's fix** from the head unit's sensor channel (`EVENT_VEHICLE` →
+1. **The car's fix** from its sensor channel (`EVENT_VEHICLE` →
    `VehicleReading` → `Guide.onFix(…, "vehicle")`). Scales of the raw values are inferred
    by vote over many readings; see [protocol.md](protocol.md).
-2. **The phone's fix** (`PhoneStatus`, GPS and network providers), only while the vehicle
+2. **The phone's fix** (`PhoneStatus`, GPS and network providers), only while the car
    has none. It needs the location grant, which the app asks for only from Setup.
 
-A new route's start (`Navigation.start`) is the vehicle fix while projecting, else a phone
+A new route's start (`Navigation.start`) is the car's fix while connected, else a phone
 fix no older than 120 s, else one `getCurrentLocation` request. With none, the destination
-waits (`routing_destination_waiting=true`) and routes on the next vehicle fix. The sensor
+waits (`routing_destination_waiting=true`) and routes on the next fix from the car. The sensor
 channel answers before the video starts, and the session forwards a fix only when it
-changes, so a parked vehicle sends one fix before any pipeline exists; it is held and
+changes, so a parked car sends one fix before any pipeline exists; it is held and
 replayed when the pipeline starts, and that also wakes a waiting destination.
 
 The direction of travel for a re-route is measured from the fixes over the last 15 m
-(`Guide.HEADING_BASE_M`), not from the head unit's bearing field.
+(`Guide.HEADING_BASE_M`), not from the car's bearing field.
 
-**Verified:** vehicle fixes on the truck. The phone as the guidance fix source has run only
+**Verified:** the car's fixes on the truck. The phone as the guidance fix source has run only
 on the emulator.
 
 ## Destinations
@@ -370,7 +370,7 @@ replaces any route on show and routes; coverage is checked on the routing thread
 | `geo:` link (OsmAnd "Geo", Contacts, Calendar) | `DestinationActivity`, `ACTION_VIEW geo:` | `view` |
 | The search screen's box: a point, a `geo:`, an OsmAnd link, or two points | `SearchActivity` | `typed` |
 | A search result | `SearchActivity`, see [OsmAnd maps](#osmand-maps-search-and-places) | `search` |
-| Long press on the projected map | `MapControl`, 800 ms within the pan slop, read at lift | `map` |
+| Long press on the map on the car's screen | `MapControl`, 800 ms within the pan slop, read at lift | `map` |
 | A row of the favorites tile or of Home's Favorites card, or a favorite in the search screen | dashboard, `ConnectionActivity`, `SearchActivity` | `favorite` |
 | A row of Home's Recent destinations card, or a recent in the search screen | `RecentsCard`, `SearchActivity` | `recent` |
 | Go on a POI marker's card | dashboard | `map-poi` |
@@ -455,7 +455,7 @@ on the truck. The recents list and its card have not been run in the emulator or
 
 `Guide` (main thread) feeds every fix to a `RouteFollower`, publishes the next maneuver to
 the cluster, the dashboard's turn card and trip panel, and the voice prompts, and re-routes.
-It runs with or without a projection.
+It runs connected to the car or not.
 
 **Following** (`RouteFollower`, pure JVM). A fix is snapped to the route by flat
 projection, over a window of 1 km ahead and 50 m behind while on the route, and the whole
@@ -481,7 +481,7 @@ counter-clockwise roundabout (34) with its exit, a 180° U-turn → left, motorw
 slight off-ramps, off-route and beeline commands skipped. The follower adds the
 `DESTINATION` step (39) itself, once. Times come from the route's own time at every
 route point (OsmAnd's segment times), so a time to a maneuver moves with the route's speed
-model, not the vehicle's momentary speed. (Until 0.12 BRouter's voice hints were read the
+model, not the car's momentary speed. (Until 0.12 BRouter's voice hints were read the
 same way, through `btools/router/VoiceHintReader.kt`.)
 
 **The time to the destination** is the route's time ahead, scaled by Learn my pace, plus
@@ -490,10 +490,10 @@ own estimate, never the shown one, so a jam is not counted twice. The cluster, t
 panel and Home all use this one figure.
 
 **Re-routing.** Off the route, `Guide` asks `Navigation.route(reroute = true)` from the
-vehicle with its heading, and the cluster says `REROUTING`. It asks again after 15 s if
+car with its heading, and the cluster says `REROUTING`. It asks again after 15 s if
 still off. A new route is placed at once from the fix in hand, so the cluster goes straight
 from `REROUTING` to the first maneuver. A failed re-route keeps the old route on the map; a
-vehicle back on it is guided along it again. While the trip is held (no map covers it, or
+car back on it is guided along it again. While the trip is held (no map covers it, or
 only a track reaches it), no re-route can replace the route, so off it the turn card says
 so instead of the old route's next turn, and nothing is spoken or counted down
 ([Coverage refusal](#coverage-refusal)).
@@ -501,7 +501,7 @@ so instead of the old route's next turn, and nothing is spoken or counted down
 **No route yet.** A start must lie near a road the car profile can use, so a destination
 set off road (a field, a long private drive, a lot whose aisles are not mapped as roads)
 can come back with no route. The destination is kept, and
-`Navigation.retry` asks again from each fix once 10 s have passed and the vehicle has moved
+`Navigation.retry` asks again from each fix once 10 s have passed and the car has moved
 50 m from where the last request started, or after 60 s wherever it is, until a route
 arrives. A failed first route also drops any route still followed from an earlier
 destination. Meanwhile the dashboard's turn card says `Finding route…` (computing, or
@@ -519,14 +519,14 @@ BRouter in 0.12; how OsmAnd's router handles the same pin has not been checked.
 
 **Why re-routes don't turn round.** The request's heading goes to OsmAnd as its initial
 direction, and the car profile charges 300 s for setting off the other way, which
-discourages a re-route after a missed turn from going back the way the vehicle came; it
+discourages a re-route after a missed turn from going back the way the car came; it
 does not prevent it where turning back is still cheaper. (BRouter
 honoured `startDirection` only as a flat 40 s U-turn, which caused a second re-route
 seconds later; until 0.12 `Router.behind` worked round it with a weighted no-go circle
-behind the vehicle.)
+behind the car.)
 
 **Via points.** A route keeps to `Navigation.via` (a chosen alternative or an added stop),
-re-routes included, until the vehicle reaches it (within 50 m) or is on the route 50 m past
+re-routes included, until the car reaches it (within 50 m) or is on the route 50 m past
 it (`ViaRelease.passed`). A re-route round a closure drops the via point.
 
 **Arrival.** The cluster goes `INACTIVE` at once. "You have arrived" stays on the dashboard
@@ -564,7 +564,7 @@ its name; the enum is marked unverified upstream.
    precondition (spec.md §8.1). **Ford never sends it**: it opens the channel in 5 ms and
    grants focus anyway. A source that waited for it sent nothing to this truck. So
    "Send even if the cluster stays silent" (`navigation_force`) is **on by default** and
-   must stay on for this vehicle. The unforced path still exists for a head unit that
+   must stay on for this car. The unforced path still exists for a car that
    announces.
 4. With a route: `ACTIVE`, then a notification and a distance per update. `REROUTING`
    while re-routing (only from `ACTIVE`). `INACTIVE` on arrival or with no route; focus is
@@ -572,13 +572,13 @@ its name; the enum is marked unverified upstream.
 5. At session end: `INACTIVE`, and the cluster handed back by asking for
    `NAV_FOCUS_NATIVE` (the enum has no release value).
 
-**Timing.** The interval used is the larger of the head unit's floor and the source's own,
+**Timing.** The interval used is the larger of the car's floor and the source's own,
 1000 ms by default (`navigation_interval_ms`), so on Ford the source's 1 s binds, not the
 400 ms floor. One update is a notification and a distance together, and the interval is
 enforced across the pair. The maneuver is restated every 5 s even if unchanged, so a
 cluster that was not listening learns it. When the state returns to `ACTIVE` after a
 re-route, the state goes at once but the new maneuver waits for the interval; clearing the
-deadline there once broke the head unit's floor.
+deadline there once broke the car's floor.
 
 **Focus quirks.** Ford answers one focus request with two `PROJECTED` responses, and the
 message has no `unsolicited` flag, so handling is idempotent. A `NAV_FOCUS_NATIVE` answer
@@ -589,7 +589,7 @@ Prodigy lab receiver echoes the request payload back, including the hand-back).
 **Units** (`Units` in `navigation.rs`): imperial by default (feet under 1000 ft, then
 `DISTANCE_UNIT_MILES_P1` in tenths), or metric. Tenths is a reading of a field documented
 only as "one-decimal precision"; `display_text` carries the same distance as a string.
-Imperial renders on the truck; metric has never been on a vehicle.
+Imperial renders on the truck; metric has never been on a car.
 
 **Road names** go three ways: in the instruction ("Turn right onto Main Street"), in the
 step's `road_info`, and the road being driven as `current_road` in 0x8007. Which of them
@@ -626,12 +626,12 @@ appears on the cluster; which field it comes from is unknown.
 ## Speed limits
 
 **What.** Each stretch of a route carries the signed speed limit of its road; with no route,
-or off it, the limit is that of the road the vehicle is found to be on. The dashboard
+or off it, the limit is that of the road the car is found to be on. The dashboard
 shows the one being driven and tints the speed when it is exceeded
 ([dashboard.md](dashboard.md#map-pane)). Nothing is spoken or sent to the cluster.
 
 **Where it comes from.** `OsmAndSpeedLimit` reads the road's own OSM tags from OsmAnd's
-routing data: along a route while `OsmAndRouter` builds it, off one as the vehicle drives.
+routing data: along a route while `OsmAndRouter` builds it, off one as the car drives.
 
 - **Which tag.** `maxspeed:motorcar` before `maxspeed`, and of either, the `:forward` or
   `:backward` one for the way the route drives the road before the one for both ways.
@@ -650,7 +650,7 @@ route (`UpcomingTurn.onRoute`: no route, joining, off it, re-routing, arrived), 
 shows the lookup's limit instead. On the route it is always the route's, "none" included.
 
 - **Which roads** (`NearbyRoads`). Every road OsmAnd's car profile may drive, except
-  `highway=service`, within 30 m of the fix and within 45° of the way the vehicle travels,
+  `highway=service`, within 30 m of the fix and within 45° of the way the car travels,
   by the profile's own one-way rules.
 - **Being sure** (`SureLimit`). The nearest road's limit is taken only when every nearby road
   with a different limit, "none" counting as one, is at least 10 m farther; a limit already
@@ -661,18 +661,18 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   shows once fixes spanning a second (0.9 s, for fixes that come a little early), at least
   two in a row, agree on it.
 - **A road that crosses** never lends its limit, but one with a different limit that is 10 m
-  nearer than the chosen road (5 m until the limit is sure) makes it uncertain: the vehicle
+  nearer than the chosen road (5 m until the limit is sure) makes it uncertain: the car
   has probably turned onto it.
-- **The way the vehicle travels** (`TravelHeading`) is measured over 8 m driven at 3 m/s or
+- **The way the car travels** (`TravelHeading`) is measured over 8 m driven at 3 m/s or
   more. Over a longer distance a turn is noticed too late.
 - **A turn at 3.5 m/s (just under 8 mph) or more** is noticed by the last 0.9 s of driving
   alone, if that differs by more than 55° from the way before: at these speeds the 8 m can
   reach back before the corner. So after a turn of 75° to 130°, driven steadily or sped up out
   of, the new limit shows within 2 s of the first fix on the new road at one fix a second. This
-  does not count while the vehicle brakes (1 m/s lost in that time) or in its first 12 m from a
+  does not count while the car brakes (1 m/s lost in that time) or in its first 12 m from a
   stop: its speed can lag, and the noise of a stop would pass for a turn.
 - **Standing** (under 0.5 m/s by the speed spoken prompts are timed by) nothing changes, the
-  way it travels or the limit shown: a standing vehicle cannot change road, but its fixes
+  way it travels or the limit shown: a standing car cannot change road, but its fixes
   wander far enough to put it on the crossing street.
 - **Crawling** (8 m at under 3 m/s, stops included) counts the metres driven by that same
   speed. 8 m that contradict the old way end it, and no limit shows. The new one takes 24 m
@@ -683,23 +683,23 @@ shows the lookup's limit instead. On the route it is always the route's, "none" 
   after 3, 6 and 9 s. James accepted this
   for turns slower than about 8 mph (26 December 2026): the 2 s give way to being sure.
 - **Losing the position.** 10 s after the last fix the limit goes. Only a position that
-  differs from the last counts as a fix, because the head unit's events repeat the last
+  differs from the last counts as a fix, because the car's events repeat the last
   position with every change of speed, in a tunnel too.
 - **Stopped, as at a red light**, the limit stays for as long as the car's own speed
-  (`car_speed`) says it stands (James, 26 December 2026), even if the head unit sends nothing
+  (`car_speed`) says it stands (James, 26 December 2026), even if the car sends nothing
   meanwhile. The 10 s count only time the car was not known to stand, so standing pauses them
   and does not start them again: a queue through a tunnel loses the limit after 10 s of
-  moving. The phone's speed and the head unit's GPS speed do not pause them. Those come with a
+  moving. The phone's speed and the car's GPS speed do not pause them. Those come with a
   position, and once that is lost their last one would stay at 0 as the car drives on. A
   speed that stays at 0 while the fixes go 30 m away is not believed.
 - **Threads and memory.** One thread of its own (`aap-speed-limit`), with its own OsmAnd
   readers on the open maps, never the router's. At most one fix waits, and a newer one
-  replaces it. It keeps the nine zoom 16 tiles round the vehicle, about 1.6 km across in
-  Texas. It runs while a dashboard projects with *Show speed limit* on.
+  replaces it. It keeps the nine zoom 16 tiles round the car, about 1.6 km across in
+  Texas. It runs during a session that shows the dashboard, with *Show speed limit* on.
 - **A map that will not read** costs the limit for that fix and nothing else.
 
 The projection's part of the report has `limit_lookup_*`: fixes and the mean time between
-them, those not looked up because the vehicle stood, lookups, how many showed a limit, were
+them, those not looked up because the car stood, lookups, how many showed a limit, were
 unsure, found no road or failed, tiles read, and times with and without reading tiles. Never a place, a road or a limit.
 
 **Measured** with `tools/jni-host-test/SpeedLimitReplay.java` (its header says how to run it),
@@ -739,11 +739,11 @@ old road or another runs on beside the new one.
 - Roads with no `maxspeed` tag, or `none`: no limit is shown, and none is guessed from the
   road's class.
 - Conditional limits (school hours, wet roads), variable limits and truck limits.
-- With no speed from the head unit or the phone, a standing vehicle is told only by its fixes
+- With no speed from the car or the phone, a standing car is told only by its fixes
   covering the 8 m slower than 3 m/s. With 5 m of noise that can fail, and the crossing road's
   limit show. Nor is a turn made at a crawl noticed.
 - A stop within about 8 m after a turn, as between the carriageways of a divided road, comes
-  before the turn is noticed: the old road's limit can stay until the vehicle drives on.
+  before the turn is noticed: the old road's limit can stay until the car drives on.
 - Some turns at 8 mph or more take longer than 2 s to show the new limit. James chose to
   wait until it is sure (26 December 2026): sooner would mean more blinking and wrong limits. With
   exact positions, the longest of the test turns of each kind, up to 13 m/s (29 mph):
@@ -759,7 +759,7 @@ old road or another runs on beside the new one.
 - Turns sharper than 130° made on the spot at 8 mph or more can take longer still, since the two
   roads lie close together at first: 5 s at 135°, 6 s at 140° and 7 s at 150°, at one fix a second.
   No car turns that sharply at that speed without rounding the corner.
-- GPS noise just above 8 mph. Driving straight over a junction at 3.6 m/s, the vehicle's own
+- GPS noise just above 8 mph. Driving straight over a junction at 3.6 m/s, the car's own
   limit showed on 99.8% of fixes or more with 3 m of noise, and on 93% to 95% with 5 m, where
   the crossing road's showed on up to 0.12%. From 5 m/s it is 99% or more, and never.
 - GPS noise at a crawl. Of 960 test turns for each, the old road's limit came back after it had
@@ -770,7 +770,7 @@ old road or another runs on beside the new one.
 - Driving straight over a junction some 10 m or more off the mapped line, as on a wide road
   drawn as one, the badge can blink: there the crossing road is the nearer one. With 3 m of
   GPS noise it can from about 5 m off.
-- Below 0.5 m/s a vehicle counts as standing, so a turn made slower than that is not noticed.
+- Below 0.5 m/s a car counts as standing, so a turn made slower than that is not noticed.
 - Off a route, a road beside others with different limits, or beside one with no tag, such as
   a motorway's slip road: often no limit there, by choice.
 - A sign changed since the map was made: the limit is the map's, as of its date.
@@ -834,7 +834,7 @@ preview show none.
 lanes up: from the number of lanes and the roads that split off where the road has no
 `turn:lanes`, and by carrying on the used lanes of a turn less than 60 m before. So its lanes
 are taken only where their number and directions match the `turn:lanes` tag
-(`turn:lanes:forward` or `:backward` on a two-way road) of the road the vehicle arrives on.
+(`turn:lanes:forward` or `:backward` on a two-way road) of the road the car arrives on.
 A lane tagged `none` or left empty has nothing to compare; OsmAnd gives it the directions the
 junction allows. With no tag, no match, or no lane the route uses, the maneuver has no lanes.
 
@@ -900,7 +900,7 @@ lab's files are app-private paths, which reopen fine, so the lab never showed it
 report's `obf_reader_failures` and `obf_reader_failure_last` (exception class only) count
 readers that could not open a listed file.
 A route search holds the folder's files itself while it runs. In 0.10.0 a destination
-shared from OsmAnd with nothing projecting and the HeadLink screen closed raced the
+shared from OsmAnd with no car connected and the HeadLink screen closed raced the
 listing the share starts: on the Pixel (11 files through the document provider) the
 search ran first, found nothing open and failed "no OsmAnd maps open" (report:
 `obf_files_open=0`, `obf_closes=2`). The lab's one local file opens too fast to lose
@@ -972,10 +972,10 @@ fix gave up after its 300 s limit with no route. Not yet on the Pixel or in the 
 
 ### Re-route guard
 
-**What.** A re-route because the vehicle left the route, while it is moving (it has a
-heading) and with no chosen via point to keep to, also tries the road the vehicle is
+**What.** A re-route because the car left the route, while it is moving (it has a
+heading) and with no chosen via point to keep to, also tries the road the car is
 already on: after OsmAnd's own route, `RoadAhead` asks `OsmAndRouter.roadAhead` for the
-point 5 km ahead along the motorway, trunk or primary road under the vehicle, and when
+point 5 km ahead along the motorway, trunk or primary road under the car, and when
 the route does not already pass within 20 m of it, searches again through that point.
 The better of the two is followed, as a plain route: the point is not kept as a via
 point, so the next re-route asks afresh. Re-routes round a closure are not guarded (the
@@ -1014,8 +1014,8 @@ number, then the same name, then the same class, then the straighter. Which way 
 may be driven is the car profile's own rule (`oneway:motorcar`, `oneway:motor_vehicle`
 and the rest before `oneway`), not the map's generic one-way flag. Slip roads are not
 major roads, so a motorway is followed past its exits. It stops where the road has come
-round more than 90° from the vehicle's heading: the route through the point is searched
-in two legs, and OsmAnd charges a leg that starts against the vehicle's heading as setting
+round more than 90° from the car's heading: the route through the point is searched
+in two legs, and OsmAnd charges a leg that starts against the car's heading as setting
 off backwards (300 s), which would weigh the road ahead down for nothing. It gives up (no
 second search) when the road ends, or comes round, before 2.5 km.
 
@@ -1100,7 +1100,7 @@ is appended or it becomes `capture.old.txt`, an export ends each file it joins, 
 block is read only whole, every line known and none twice, with a route or a failure but
 not both.
 
-**Places.** The capture holds where the vehicle was, so it is its own file and is never
+**Places.** The capture holds where the car was, so it is its own file and is never
 read into a report, the session's events or a saved report. It leaves the phone only
 through Export. That is also why the switch, unlike the per-attempt options, may be
 saved ([phone-app.md](phone-app.md)): it never puts a position into a report.
@@ -1191,11 +1191,11 @@ the car.
 route fitted to the screen with pinch, drag, + / − and "Whole route", the current route
 and up to four alternatives listed with time, extra time, distance and the road each
 drives furthest on ("via I 35"). **Use this route** follows the chosen one. It needs no
-projection: set the route on the couch, then drive.
+car: set the route on the couch, then drive.
 
 **Why its own process (`:preview`).** VTM keeps its settings in statics (dpi, tile size,
-its "main thread", cached GL state) that `MapEngine` sets for the head unit. A phone map in
-the same process would reset them under a running projection. `SourceApplication` does no
+its "main thread", cached GL state) that `MapEngine` sets for the car. A phone map in
+the same process would reset them under a running session. `SourceApplication` does no
 startup work in `:preview`. The processes share files only: the main process writes
 `files/preview/request.bin` (route, ends, options and `Routing.token`); the preview writes
 `files/preview/choice.bin`; `Routing.adopt` takes the choice only if the token still names
@@ -1239,21 +1239,21 @@ again every road the earlier routes used: those kept off I 35 and SH 130 altoget
 never came up.
 
 **Live alternatives on the car screen** (`LiveAlternatives`). While a route is followed on
-the head unit (not re-routing, more than 3 km left, "Show other routes on the map" on), it
-searches from a point about 45 s ahead of the vehicle (at least 400 m), first 30 s after a
+the car (not re-routing, more than 3 km left, "Show other routes on the map" on), it
+searches from a point about 45 s ahead of the car (at least 400 m), first 30 s after a
 route starts, then every 5 minutes. Each is a grey line with a "+N min" bubble 300 m into
 the part it shares with neither the route nor another bubble's alternative, so two that
 leave at one exit and part later have their bubbles apart; tapping the bubble routes
 through its via point. Not shown:
 more than 10 minutes longer, or a quarter of the time left when that is more. An
-alternative disappears once the vehicle passes the last point it shares. Two lab lessons
-behind the numbers: searched from the vehicle, alternatives split at the next junction,
+alternative disappears once the car passes the last point it shares. Two lab lessons
+behind the numbers: searched from the car, alternatives split at the next junction,
 which was passed before the search ended; and the router's snapped ends were never shared
 nodes (BRouter), so sharing allows 50 m at the ends.
 
 **Asked for: the trip panel's Routes** (`LiveAlternatives.ask`, layout and framing in
 [dashboard.md](dashboard.md)). The driver's press shows the bubbles whatever "Show other
-routes on the map" says, until Routes closes (`unask`), the route changes or the projection
+routes on the map" says, until Routes closes (`unask`), the route changes or the session
 ends. Bubbles already on show are the answer at once; with none, a look runs now, by the
 same rules (from 45 s ahead, more than 3 km left, the same "Not shown" limits), and the
 dashboard says "Finding routes…" until it is done. A look already running answers it if it
@@ -1321,7 +1321,7 @@ build honours a base-URL override only for `10.0.2.2`, `127.0.0.1` and `localhos
 lab's stand-in server, which serves both).
 
 **What is sent.** Only while a route is followed (on it or joining, with a fix in the last
-2 minutes, or any fix while projecting, because a vehicle stopped in a queue sends no new
+2 minutes, or any fix while connected, because a car stopped in a queue sends no new
 fixes): the box around the next 30 km of the route (Look ahead: 15, 30 or 50 km), padded
 2 km, cut into cells under HERE's 1° limit (`TrafficArea`), plus the key. Each provider
 sees roughly where the truck is, its IP and when; not the destination or the route. Each
@@ -1372,10 +1372,10 @@ step more than a day (`StepPenalty.MAX_STEP_SECONDS`), so an absurdly long or sl
 stretch cannot add up to a cost OsmAnd's search cannot weigh, and the dearest step is
 still avoided wherever it can be. A request that finds no route with its
 closures closed is tried once more with each closure passable at 300 s a point, so a
-vehicle already in a closure still gets out; such a route never triggers a closure
+car already in a closure still gets out; such a route never triggers a closure
 re-route, or it would loop. A route that starts or ends inside a closure's circle with the
 closures shut is another case: OsmAnd joins the trip's two ends to the road without
-pricing those pieces, so a vehicle or destination in a closure is reached through it all
+pricing those pieces, so a car or destination in a closure is reached through it all
 the same. Such a route opened nothing; it carries the closures it enters there
 (`Route.endClosures`, in memory only), and only those are no reason to re-route: another
 closure farther along it still re-routes. Which closures those are is judged by where each
@@ -1505,7 +1505,7 @@ such grant on every start, keeping the read-only one.) Only
 `*.obf` files directly in the folder are read (not `.srtm`, `.wiki`, `World_basemap`, or
 `.obf.download` partials). Files are opened through `ParcelFileDescriptor` and read with
 positional `FileChannel` reads, never memory-mapped (a mapping caps at 2 GB). They stay
-open while a projection, the phone screen or a route search holds them, keyed by name,
+open while a session, the phone screen or a route search holds them, keyed by name,
 size and modified time.
 
 **The reader** (`ObfWire`, `ObfFile`, `ObfAddressReader`, `ObfPoiReader`; pure JVM). Our
@@ -1579,7 +1579,7 @@ desktop a search with the names in memory took 66 ms at the median and 162 ms at
 percentile. Not timed on a phone.
 
 **Markers** (`PoiMarkers`, `PoiMarkerArt`, `MapEngine.setPois`). Gas, Food and Shop
-buttons along the top of the map pane, off at every projection start. Gas is `fuel` only
+buttons along the top of the map pane, off at every session start. Gas is `fuel` only
 (EV charging excluded); Food is restaurant, fast food, cafe, food court and barbecue; Shop
 is every `shop` subcategory, resolved from each file's own category table. Markers cover
 the visible pane grown by half its size on each side (so a drive does not empty it),
@@ -1599,7 +1599,7 @@ traffic's points. The smallest detour wins, unless a stop at least 1 km nearer i
 2 minutes of it. The result is spoken (see [audio-and-speech.md](audio-and-speech.md)) and
 listed on the card with **Add stop**, which makes the place the route's via point
 (replacing any) and re-routes (`Navigation.addStop`). The via point is let go within 50 m
-of it as well as once past it, because a vehicle leaving a station by another exit never
+of it as well as once past it, because a car leaving a station by another exit never
 passes it on the route.
 
 ![Search ahead: "gas ahead" with three stops and Add stop, at 726x480 (lab)](images/p11/p11-5a-ahead-card-night-726x480.png)

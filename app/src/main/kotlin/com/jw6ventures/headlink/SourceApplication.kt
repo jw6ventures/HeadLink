@@ -204,7 +204,11 @@ object IdentityWork {
                     return@post
                 }
                 SessionController.note(if (failure == null) "supplied source identity installed" else "identity import failed: $failure")
-                android.widget.Toast.makeText(app, failure ?: "Source identity installed", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(
+                    app,
+                    failure?.let(EverydayText::of) ?: "Phone certificate installed",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }

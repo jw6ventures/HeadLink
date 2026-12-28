@@ -32,14 +32,14 @@ The Android Auto `bluetooth` service in discovery carries no audio. Its descript
 adapter address and a list of pairing methods, used to start an ordinary pairing. It
 stays closed (spec.md §8.1).
 
-**Coexistence with projection.** A2DP keeps playing through a live projection session:
+**Coexistence with a session.** A2DP keeps playing through a live session:
 
-- **Wired**: both orders work. A2DP connected first and then projection, or projection
-  first and then A2DP.
-- **Wireless**: on the truck, HFP and A2DP stayed connected through wireless projection
+- **Wired**: both orders work. A2DP connected first and then the session, or the
+  session first and then A2DP.
+- **Wireless**: on the truck, HFP and A2DP stayed connected through wireless
   sessions and music kept playing through the truck (operator: "It worked perfectly").
   They dropped only at the orderly power-down when the engine was turned off. The
-  wireless link's report logs every A2DP and HFP change for the head unit while it is up
+  wireless link's report logs every A2DP and HFP change for the car while it is up
   (see [connecting.md](connecting.md)).
 
 **Limits worth knowing.**
@@ -52,18 +52,18 @@ stays closed (spec.md §8.1).
   prompts, notifications, alarms, UI sounds) were never checked one by one. A2DP routing
   makes them near-certain, but they are assumed rather than measured.
 - Nobody has tested whether a USB audio focus request (with "Audio out over USB" on)
-  takes the head unit's source away from Bluetooth. That doesn't matter while the option
+  takes the car's source away from Bluetooth. That doesn't matter while the option
   is off by default, but it matters again if anyone turns it on for real use.
 
 **Verified:** on the truck, wired (both orders) and wireless, by ear.
 
 ## Media controls
 
-The head unit's transport buttons and the now-playing text control and describe whatever
+The car's transport buttons and the now-playing text control and describe whatever
 player is running on the phone. HeadLink owns no media session and plays nothing for
 this: buttons go out through `AudioManager.dispatchMediaKeyEvent` (no permission), and the
 now-playing text needs the notification listener (`MediaAccessService`). Without that
-grant, the head unit is sent a stopped, empty state. The playback itself is A2DP's. See
+grant, the car is sent a stopped, empty state. The playback itself is A2DP's. See
 `MediaControl.kt` and [dashboard.md](dashboard.md) for the media tile.
 
 ## The projection audio channel (app-owned audio)
@@ -166,8 +166,8 @@ no version), and pacing under real load is unmeasured.
 Older code comments call this P8.
 
 HeadLink speaks through Android's public `TextToSpeech` API, over the Bluetooth route
-that already carries the phone's audio. It speaks only while a dashboard projection is
-running, wired or wireless. It never speaks on the phone's own speaker.
+that already carries the phone's audio. It speaks only during a session that shows the
+dashboard, wired or wireless. It never speaks on the phone's own speaker.
 
 ### The engine
 
@@ -182,7 +182,7 @@ running, wired or wireless. It never speaks on the phone's own speaker.
   `tools/verify-apk.sh` checks that it is there.
 - It needs an English voice: the device locale if that is English, else `Locale.US`.
   "Ready" means the engine answered at least `LANG_AVAILABLE`.
-- **Lifetime.** `Speaker.bind` runs when a dashboard projection starts, and
+- **Lifetime.** `Speaker.bind` runs when a dashboard session starts, and
   `Speaker.release` runs first thing in `stopProjection`. Initialisation is asynchronous.
   A prompt that arrives before the engine is ready is dropped (`no_engine`), not queued,
   because a late turn prompt is wrong.
@@ -222,7 +222,7 @@ running, wired or wireless. It never speaks on the phone's own speaker.
 - **Focus is always given back.** The grant is abandoned `FOCUS_LINGER_MS` (1 s) after
   the last utterance ends, whether it finished, was stopped or failed. An utterance that
   starts within that second shares the grant. So "Rerouting" and the new route's first
-  prompt don't make the music restart and stop again. At projection end, focus is given
+  prompt don't make the music restart and stop again. At session end, focus is given
   back at once. If another app takes focus away (`LOSS` or `LOSS_TRANSIENT`), speech
   stops (`focus_lost`). If Android refuses focus, nothing is said (`no_focus`), and
   nothing already playing is cut off. A dangling grant would leave the phone's music
@@ -281,7 +281,7 @@ from the same `Maneuvers.instruction` that the turn card and cluster show, so th
 and the screen can't disagree about the maneuver. Routing and the step data are described
 in [navigation.md](navigation.md).
 
-**Speed** comes from the head unit's validated `car_speed`, else its validated
+**Speed** comes from the car's validated `car_speed`, else its validated
 `gps_speed`, else the phone's `Location.speed` (`Dashboard.guidanceSpeed`). With none,
 the step's own pace (the route's metres over seconds) is used. Speed is used for timing
 only and never reported.
@@ -324,7 +324,7 @@ Rules that keep it quiet:
   gives every step a new id, which would repeat everything. So each spoken stage is kept
   for 20 s with its position along the distance driven. A new route's step of the same
   maneuver type within 30 m starts as already announced. Distance driven is dead
-  reckoning from speed, because no head unit seen sends `ODOMETER`.
+  reckoning from speed, because no car seen sends `ODOMETER`.
 - **Arrival**: the final approach gets a Prepare (for example "In 300 feet, arrive at
   the destination"), then "You have arrived" once per route (if Announce arrival is on).
 - **Turning the toggle on while driving** (from the trip panel) at once says the current
@@ -373,8 +373,8 @@ toggle:
 | Detail: Brief / Full | same | `voice_detail` | Full | At once |
 | Say street names | same | `voice_street_names` | On | At once |
 | Announce rerouting / Announce arrival | same | `voice_announce_reroute`, `voice_announce_arrival` | On | At once |
-| Read aloud when tapped | Settings → Notifications and calls | `read_aloud` | On | Next projection |
-| While speaking: Pause media / Lower volume | Settings → Speech | `speech_media` | Pause media | Next projection |
+| Read aloud when tapped | Settings → Notifications and calls | `read_aloud` | On | The next time you connect |
+| While speaking: Pause media / Lower volume | Settings → Speech | `speech_media` | Pause media | The next time you connect |
 
 Changes on the Voice guidance card reach a running drive through `Guide.voiceChanged`.
 Choices are stored by label, never by position, and an unknown value reads as the default.
@@ -387,7 +387,7 @@ two things differ from a prompt:
 - The trip-panel toggle doesn't silence it. The phone notes it when the toggle is off.
 - It is counted on its own report line (`voice_samples_*`), never as a prompt.
 
-With no projection running, it binds the engine for the sample alone. It waits up to 10 s
+When not connected to the car, it binds the engine for the sample alone. It waits up to 10 s
 for the engine to start, then releases it. The phone shows the outcome in words
 (`SampleOutcome`): spoken, no engine, no English voice, no Bluetooth, in a call, and so
 on.
@@ -443,23 +443,23 @@ notification dismissed" or "voice prompt (prepare)".
 
 ## Voice input: the car's microphone
 
-`CarMic` captures one push-to-talk utterance from the head unit's own microphone, carried
-as bytes on the projection link's `av_input` channel (spec.md §2.1 and §8.1 as amended
+`CarMic` captures one push-to-talk utterance from the car's own microphone, carried
+as bytes on the session link's `av_input` channel (spec.md §2.1 and §8.1 as amended
 4 December 2026). It replaced capture over the phone's Bluetooth hands-free link
 (HFP/SCO): on real drives Android refused the `microphone` foreground-service type to
 wirelessly started sessions, so capture came back as digital silence (-120 dBFS) or
-`lost`. Bytes on the projection link are not subject to Android's capture rules, so voice
+`lost`. Bytes on the session link are not subject to Android's capture rules, so voice
 input needs no Android permission. Recognition (whisper.cpp) and the assistant around it
 are described below.
 
-- **Opening the channel.** With Voice input on in a projecting session, the app writes
+- **Opening the channel.** With Voice input on in a session that shows the dashboard, the app writes
   `mic=true` into the native config (`ProjectionConfig::mic`). After the sensor channel is
   requested, the session opens the advertised `av_input` channel (Ford SYNC 4.0: channel 3,
   PCM 16000/16/1, from the discovery fixture), sends an AV setup declaring PCM and emits
   `MicReady` (channel, rate, bit depth, channels) at once, without waiting for an answer,
   since on the truck (report a1c004e8) no setup answer ever reached the old
   10 s wait, which also held the picture back. An answer is recorded when it comes
-  (`car_mic_setup_status`), and anything else the head unit sends on the channel is kept as
+  (`car_mic_setup_status`), and anything else the car sends on the channel is kept as
   `car_mic_unhandled_last` (id and 16 body bytes). A refused open, a refused setup or a
   close is recorded and costs only the microphone (`MicGone` if it was ready); the
   session carries on. Discovery's channel line reads e.g.
@@ -467,13 +467,13 @@ are described below.
 - **Listening on the wire** (`core/aap-session/src/mic.rs`, `MicLink`). Start:
   `VOICE_SESSION_REQUEST` (0x0011) `{1: START}` on the control channel, then
   `AV_INPUT_OPEN_REQUEST` (0x8005) `{open: true, max_unacked: 1}` on the mic channel. The
-  head unit answers 0x8006; both its fields are recorded, and field 2 is used as the ack
+  car answers 0x8006; both its fields are recorded, and field 2 is used as the ack
   session id (aasdk calls them session and value). Media arrives
   as 0x0000 (8-byte timestamp, then PCM) or 0x0001, and each unit is acknowledged with
   `AV_MEDIA_ACK` (0x8004) `{session_id, ack_count: 1}`. Stop: the open request with
   `{open: false}`, then `VOICE_SESSION_REQUEST` `{2: END}`. The app drives this through
   `nativeMicOpen` and reads PCM with `nativeMicRead`.
-- **Never the phone's microphone.** With no projection, a head unit that offers no
+- **Never the phone's microphone.** With no car connected, a car that offers no
   microphone, or one that refused it, capture fails with `no_car_mic`. Nothing within 3 s
   of asking fails with `no_audio`; audio that stalls for 1 s, or a session that ends,
   fails with `lost`, and nothing heard is kept.
@@ -486,7 +486,7 @@ are described below.
   noted (`voice mic: focus refused`) and listening goes on; one lost while the test
   records is noted (`voice mic: focus lost`).
 - **Format.** 16 kHz mono 16-bit signed PCM in memory (`VoiceClip`), at most 30 s, the
-  speech engine's own cap. The head unit's 16-bit PCM at any multiple of 16 kHz, mono or
+  speech engine's own cap. The car's 16-bit PCM at any multiple of 16 kHz, mono or
   stereo, is converted to that; Ford sends 16 kHz mono.
 - **End of speech.** `UtteranceDetector` works on 20 ms frame levels in dBFS: the noise
   floor is the quietest of the first 100 ms, then follows the cabin (fast down, slowly up,
@@ -498,7 +498,7 @@ are described below.
   the microphone before its listen's focus and start tone and keeps it until its stop
   tone has played, so a microphone test started meanwhile says "Already listening.", and
   a listen while the test records fails as busy without taking focus or playing a tone.
-  None during a ringing or connected call (`in_call`): the head unit's microphone belongs
+  None during a ringing or connected call (`in_call`): the car's microphone belongs
   to it.
 - **Report.** `[voice_mic]` holds whether Voice input is on (`voice_input_enabled`), the
   capture count, each outcome's count, the last and slowest press-to-first-audio time in
@@ -514,7 +514,7 @@ are described below.
 - **Settings → Voice input.** Off by default; turning it on asks for no permission.
   Beside the model rows and the assistant's part switches (below), **Test car
   microphone** runs one capture, then shows how long it heard, how much was speech, how
-  fast the microphone started, and the levels. It works only while a projection with a
+  fast the microphone started, and the levels. It works only while a session with a
   microphone is running. The audio is dropped once those numbers are taken.
 
 Host-tested: the wire exchange by the `core/aap-session` tests
@@ -522,7 +522,7 @@ Host-tested: the wire exchange by the `core/aap-session` tests
 `the_head_unit_microphone_is_opt_in_and_a_refusal_costs_only_the_microphone`, and by
 `mic.rs`'s unit tests; the app side by `MicCaptureTest` (tools/jni-host-test): format
 conversion, levels, end of speech, no speech, road noise, the failures and the report's
-contents. Not yet tried on a real head unit: whether SYNC answers the open request, what
+contents. Not yet tried on a real car: whether SYNC answers the open request, what
 its 0x8006 fields mean, and which one it expects acknowledged are still to be confirmed by
 a run's `car_mic_*` lines.
 
@@ -643,7 +643,7 @@ total and slowest recognition times. Never a word, a name or a sample.
 
 ## The voice assistant
 
-A press while a dashboard projects starts one spoken conversation (spec §2.1 as amended
+A press while the dashboard is on the car's screen starts one spoken conversation (spec §2.1 as amended
 30 November 2026): navigate somewhere, text or call a contact, reply to a message, or
 control music. It is rule-based and English only. It hears through `CarMic`,
 recognises with the speech model above, speaks through `Speaker`, and shows the
@@ -668,10 +668,10 @@ Any of these calls `VoiceAssistant.press` while Voice input is on:
 - the steering wheel's **search or voice-assist key** (`KEYCODE_SEARCH` 84,
   `KEYCODE_VOICE_ASSIST`): a press on the down edge, and neither edge goes on to the
   dashboard;
-- the head unit's **voice button** sent as `VOICE_SESSION_REQUEST` (start, or a type not
+- the car's **voice button** sent as `VOICE_SESSION_REQUEST` (start, or a type not
   known). It is never answered on the wire; a stop is only noted.
 
-The key and the voice button are taken only while the head unit shows the projection (the
+The key and the voice button are taken only while the car shows HeadLink (the
 last video focus event); when it takes its screen back, a conversation in progress ends
 silently (`cancelled`), since its panel and Cancel are no longer shown.
 
@@ -681,7 +681,7 @@ panel says "Getting ready…"), so a file that is not a usable model is said at 
 the utterance early; while a question is being said it skips to listening, but never a
 read-back or "Calling <name>", which must be heard. A press does nothing when Voice input
 is off. With no speech model chosen, the assistant says so and ends (`model_missing`).
-`VoiceAssistant.start` runs with each projection and loads a chosen model in the
+`VoiceAssistant.start` runs with each session and loads a chosen model in the
 background, so the first press seldom waits for it; `stop` ends any conversation
 (`session_end`) and lets the model go.
 
@@ -808,7 +808,7 @@ the assistant has stopped hearing without looking at the screen (`ListenTones.kt
 - **Start**: two rising notes (660 Hz, then 990 Hz) just before the microphone opens.
   **Stop**: the same notes falling, as soon as it closes, whether the utterance ended,
   a press or Done ended it, nothing was heard, or the microphone failed. A cancel (Cancel
-  on the panel, focus lost, Voice input turned off, the projection ending) is silent.
+  on the panel, focus lost, Voice input turned off, the session ending) is silent.
 - **Ordering.** The microphone opens only after the start tone has played out and a
   further 250 ms (`ListenToneRules.ECHO_MS`) for Bluetooth's delay, so the car's
   microphone does not hear the tone as speech. Played out is the track's own report that
@@ -922,5 +922,5 @@ for them, each only when `applicationInfo.flags` has `FLAG_DEBUGGABLE`:
   cancelled, a text confirmed by the emulator's modem, a call to Mom at home, and a press with no clip
   (`mic_failed`). It checks the outcome counts and that no name, number, message, place or
   transcript reaches the report or event log. Details: [verification.md](verification.md).
-- **Not yet**: a real voice, a real phone, the car's microphone, and the head unit's voice
+- **Not yet**: a real voice, a real phone, the car's microphone, and the car's voice
   button on the truck.

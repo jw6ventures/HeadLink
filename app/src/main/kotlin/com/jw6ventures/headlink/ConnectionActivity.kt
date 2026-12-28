@@ -1124,7 +1124,7 @@ class ConnectionActivity : Activity() {
     }
 
     /**
-     * The Source identity card's switch, which shows the saved setting and never a wish.
+     * The Phone certificate card's switch, which shows the saved setting and never a wish.
      * On asks first; off does not. Only [IdentityWork.setAllowExpired] changes it, because
      * the identity is reloaded with it. A listener on the checked state rather than on
      * clicks: a [Switch] can also be dragged.
@@ -1706,7 +1706,7 @@ class ConnectionActivity : Activity() {
         renderTabs()
     }
 
-    /** The Source identity card: the setting, and the identity in use or why it cannot be. */
+    /** The Phone certificate card: the setting, and the identity in use or why it cannot be. */
     private fun renderIdentity(idle: Boolean) {
         allowExpiredIdentityCheck.isChecked = AppSettings.load(this).allowExpiredIdentity
         allowExpiredIdentityCheck.isEnabled = idle && !SessionController.identityBusy
@@ -1716,7 +1716,7 @@ class ConnectionActivity : Activity() {
         identityStatusText.text = when {
             SessionController.identityBusy -> getString(R.string.identity_status_busy)
             SessionController.identityState() == AutoStart.Identity.EXPIRED -> StatusText.expiredUnusable(identity.expiryDate())
-            identity.error != null -> getString(R.string.identity_status_error, identity.error)
+            identity.error != null -> getString(R.string.identity_status_error, EverydayText.of(identity.error.orEmpty()))
             fingerprint != null -> listOfNotNull(
                 getString(R.string.identity_status_ready, fingerprint.take(16)),
                 expired?.let(StatusText::expiredWarning),

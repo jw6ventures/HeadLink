@@ -92,7 +92,7 @@ adding `metadata/com.jw6ventures.headlink.yml`. Not done yet:
   opt-in with the operator's own keys). Reviewers may also ask about the source identity:
   the app ships no credential, and does nothing until the operator imports one that
   their head unit trusts.
-- **Trademarks.** The listing says "Android Auto head units" descriptively and disclaims
+- **Trademarks.** The listing says "Android Auto car screens" descriptively and disclaims
   any affiliation; the name HeadLink itself contains "Android", which F-Droid has
   accepted for other apps but Google's brand rules discourage.
 

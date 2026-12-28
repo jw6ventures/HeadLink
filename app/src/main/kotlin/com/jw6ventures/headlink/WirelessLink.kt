@@ -1067,7 +1067,7 @@ object WirelessLink {
             thread.quitSafely()
             save()
             if (link === this) link = null
-            status(app.getString(R.string.wireless_link_ended, outcome ?: "ended", why))
+            status(app.getString(R.string.wireless_link_ended, EverydayText.of(outcome ?: "ended"), EverydayText.of(why)))
         }
 
         /**

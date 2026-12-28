@@ -3,9 +3,9 @@
      A file of its own, as Home Assistant's strings are. -->
 <resources>
     <string name="dawarich_title">Dawarich</string>
-    <string name="dawarich_caption">Sends where you drive to your own Dawarich server while HeadLink is projecting to the car. Off, nothing is recorded and nothing connects.</string>
+    <string name="dawarich_caption">Sends where you drive to your own Dawarich server while HeadLink is connected to the car. Off, nothing is recorded and nothing connects.</string>
     <string name="dawarich_switch">Send my drives to Dawarich</string>
-    <string name="dawarich_switch_help">While HeadLink projects to a car, it records one point every interval and sends it to the server below: the car\'s position when the car reports one, otherwise the phone\'s if you have allowed location. Points that cannot be sent wait on the phone, up to 10,000 of them and for up to 7 days, and go with a later point or on a later drive. It can be turned on once the address and a key are saved. Turning it off keeps the waiting points until you clear them.</string>
+    <string name="dawarich_switch_help">While HeadLink is connected to a car, it records one point every interval and sends it to the server below: the car\'s position when the car reports one, otherwise the phone\'s if you have allowed location. Points that cannot be sent wait on the phone, up to 10,000 of them and for up to 7 days, and go with a later point or on a later drive. It can be turned on once the address and a key are saved. Turning it off keeps the waiting points until you clear them.</string>
     <string name="dawarich_url_label">Server address</string>
     <string name="dawarich_url_hint">https://dawarich.example.com</string>
     <string name="dawarich_url_help">The address you open Dawarich at from outside your home, since the phone is usually on mobile data in the car. It must be https, so your position and key are encrypted on the way. Empty it and tap Save to remove it, which also deletes the waiting points.</string>
@@ -46,7 +46,7 @@
     <string name="dawarich_clear">Clear waiting points</string>
     <string name="dawarich_clear_help">Deletes the points waiting on this phone. Points already sent stay on your server.</string>
     <string name="dawarich_disclosure_title">Send your drives to Dawarich?</string>
-    <string name="dawarich_disclosure">While HeadLink projects to a car, it will send your position, with its time and, where known, the speed, bearing, accuracy and altitude, to:\n\n%1$s\n\nOne point every %2$s, with your API key and the device id “%3$s”. The server also sees your IP address.\n\nPoints that cannot be sent wait on this phone for up to 7 days. Any waiting now go to this server too.</string>
+    <string name="dawarich_disclosure">While HeadLink is connected to a car, it will send your position, with its time and, where known, the speed, bearing, accuracy and altitude, to:\n\n%1$s\n\nOne point every %2$s, with your API key and the device id “%3$s”. The server also sees your IP address.\n\nPoints that cannot be sent wait on this phone for up to 7 days. Any waiting now go to this server too.</string>
     <plurals name="dawarich_seconds">
         <item quantity="one">%1$d second</item>
         <item quantity="other">%1$d seconds</item>
