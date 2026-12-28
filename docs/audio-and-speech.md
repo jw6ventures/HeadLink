@@ -166,8 +166,8 @@ no version), and pacing under real load is unmeasured.
 Older code comments call this P8.
 
 HeadLink speaks through Android's public `TextToSpeech` API, over the Bluetooth route
-that already carries the phone's audio. It speaks only while the dashboard is on the car's
-screen, wired or wireless. It never speaks on the phone's own speaker.
+that already carries the phone's audio. It speaks only during a session that shows the
+dashboard, wired or wireless. It never speaks on the phone's own speaker.
 
 ### The engine
 

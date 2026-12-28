@@ -58,6 +58,8 @@ public final class StatusTextTest {
         String strings = Files.readString(Path.of("app/src/main/res/values/strings.xml"));
         check(strings.contains("name=\"allow_expired_identity_label\">" + StatusText.ALLOW_EXPIRED + "</string>"),
                 "and as Settings shows it");
+        check(strings.contains("name=\"settings_identity\">Phone certificate</string>"), "the Settings card's title");
+        check(strings.contains("name=\"import_identity\">Import certificate</string>"), "and its import button");
     }
 
     private static void expiredIdentity() {
