@@ -66,10 +66,10 @@ public final class SourceIdentityTest {
         check(untested.state(BEFORE) == AutoStart.Identity.FAILED && untested.state(AFTER) == AutoStart.Identity.FAILED,
                 "a failed self-test is a failure, expired or not");
         String why = IdentityImport.INSTANCE.refusal(untested, AFTER);
-        check(why.equals("identity validation failed: tls_self_test=fail version=TLSv1.2"),
+        check(why.equals("certificate validation failed: tls_self_test=fail version=TLSv1.2"),
                 "an import refused for that says so, not that it expired: " + why);
         check(IdentityImport.INSTANCE.refusal(new SourceIdentity(REFUSED, false), AFTER)
-                .contains("turn on Allow an expired identity"), "one refused as expired points to the setting");
+                .contains("turn on Allow an expired certificate"), "one refused as expired points to the setting");
     }
 
     private static void reportLines() {

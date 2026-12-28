@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="source_auth_rejected">The head unit rejected source authentication after TLS completed. It may require an identity from an issuer it trusts. Trusting the head unit or regenerating a self-signed identity does not establish that trust.</string>
-    <string name="import_identity">Import source identity</string>
-    <string name="settings_identity">Source identity</string>
+    <string name="import_identity">Import certificate</string>
+    <string name="settings_identity">Phone certificate</string>
     <string name="settings_identity_caption">The certificate this phone shows the car. Many cars accept the one HeadLink makes. Some, such as the 2024 Ford SYNC 4.0, need one you supply yourself; HeadLink does not provide one.</string>
     <string name="identity_status_ready">In use: %1$s…</string>
-    <string name="identity_status_busy">Preparing the identity…</string>
+    <string name="identity_status_busy">Preparing the certificate…</string>
     <string name="identity_status_error">Not ready: %1$s</string>
-    <string name="import_identity_description">Select a PEM file containing your source certificate, any intermediate certificates in issuer order, and matching unencrypted RSA-2048 private key. Use an identity you are authorized to use. A valid import replaces the current source identity; head-unit pins stay in place. Importing does not guarantee that the vehicle will accept it.</string>
+    <string name="import_identity_description">Select a PEM file containing your source certificate, any intermediate certificates in issuer order, and matching unencrypted RSA-2048 private key. Use a certificate you are authorized to use. A valid import replaces the current phone certificate; cars you have trusted stay trusted. Importing does not guarantee that the car will accept it.</string>
     <string name="app_name">HeadLink</string>
     <string name="connect">Connect</string>
     <string name="stop">Stop</string>
@@ -38,31 +38,31 @@ Incomplete from a previous run: %3$s</string>
     <string name="scene_area_help">Scene area (content letterboxes into the advertised content rectangle; frame draws across the whole frame, treating the margins as a safe area the head unit overlays)</string>
     <string name="sensors_help">Vehicle sensors to subscribe to during projection (all by default, which reads every type the head unit advertises to record which of them carry real values; restriction is driving status and night data; none subscribes to nothing)</string>
     <string name="sensor_location_help">Also record the vehicle\'s latitude and longitude in the report. Position identifies the vehicle, so it stays out of reports unless you turn this on; without it the report still says whether the head unit sent a position, never where.</string>
-    <string name="navigation_cluster_help">Turn-by-turn on the vehicle\'s own cluster: send the next maneuver of the route being followed to the instrument display behind the wheel. Needs no permission; the cluster shows nothing until a destination is set, and the head unit may show nothing at all, which affects nothing else.</string>
+    <string name="navigation_cluster_help">Turn-by-turn on the car\'s own cluster: send the next maneuver of the route being followed to the instrument display behind the wheel. Needs no permission; the cluster shows nothing until a destination is set, and the car may show nothing at all, which affects nothing else.</string>
     <string name="navigation_script_help">Play the fixed demonstration sequence on the cluster instead of the route — for checking the cluster without a destination or a drive.</string>
-    <string name="navigation_force_help">Send the maneuvers even if the vehicle never offers its cluster: some head units advertise the service and then stay silent, and this turns one drive into two answers — whether it offers the cluster, and what it shows when told regardless. The report records that nothing was waited for.</string>
-    <string name="navigation_lanes_help">An experiment: also send the vehicle\'s cluster the lanes before each maneuver and which ones the route uses. It is not known whether any head unit shows them, or what else it does with them; turn this off if the cluster misbehaves. The dashboard\'s own lanes do not depend on it.</string>
-    <string name="audio_out_help">Audio out over USB: send this app\'s own audio (a test tone) to the vehicle speakers. Needs no permission — the audio is generated here, not captured from another app — and the head unit may refuse it, which affects nothing else.</string>
+    <string name="navigation_force_help">Send the maneuvers even if the car never offers its cluster: some cars advertise the service and then stay silent, and this turns one drive into two answers — whether it offers the cluster, and what it shows when told regardless. The report records that nothing was waited for.</string>
+    <string name="navigation_lanes_help">An experiment: also send the car\'s cluster the lanes before each maneuver and which ones the route uses. It is not known whether any car shows them, or what else it does with them; turn this off if the cluster misbehaves. The dashboard\'s own lanes do not depend on it.</string>
+    <string name="audio_out_help">Audio out over USB: send this app\'s own audio (a test tone) to the car\'s speakers. Needs no permission — the audio is generated here, not captured from another app — and the car may refuse it, which affects nothing else.</string>
     <string name="media_access_label">Now-playing access</string>
-    <string name="media_info_help">Media controls: let the head unit\'s transport buttons control whatever is playing on this phone, and tell it what is playing</string>
-    <string name="media_access_prompt">Transport buttons (play/pause, next, previous) work now and need no permission. To also show the track on the head unit, and to make rewind and forward move exactly %1$s, Android requires notification access — there is no narrower permission for reading another app\'s media session. Granting it lets this app see every notification on the phone. It reads them only for features you turn on: with Notifications on the dashboard on, it reads alerting notifications to show them in the car, and with Call controls on it may read call notifications to answer or end a call. It keeps them in memory for the drive only and never saves or reports them. With those off, it reads none. You can withdraw access in Settings at any time, and media controls keep working.</string>
+    <string name="media_info_help">Media controls: let the car\'s transport buttons control whatever is playing on this phone, and tell it what is playing</string>
+    <string name="media_access_prompt">Transport buttons (play/pause, next, previous) work now and need no permission. To also show the track on the car\'s screen, and to make rewind and forward move exactly %1$s, Android requires notification access — there is no narrower permission for reading another app\'s media session. Granting it lets this app see every notification on the phone. It reads them only for features you turn on: with Notifications on the dashboard on, it reads alerting notifications to show them in the car, and with Call controls on it may read call notifications to answer or end a call. It keeps them in memory for the drive only and never saves or reports them. With those off, it reads none. You can withdraw access in Settings at any time, and media controls keep working.</string>
     <plurals name="media_access_seconds">
         <item quantity="one">%1$d second</item>
         <item quantity="other">%1$d seconds</item>
     </plurals>
     <string name="media_access_grant">Grant notification access</string>
-    <string name="media_access_granted">Notification access granted: the head unit is told what is playing.</string>
-    <string name="media_access_none">Notification access not granted: transport buttons work; the head unit is told nothing is playing.</string>
+    <string name="media_access_granted">Notification access granted: the car is told what is playing.</string>
+    <string name="media_access_none">Notification access not granted: transport buttons work; the car is told nothing is playing.</string>
     <string name="no_projection">No projection in this attempt.</string>
     <string name="keepalive_help">Keepalive (mirror follows the head unit\'s ping encryption, initially encrypted after TLS; plaintext or encrypted overrides it)</string>
-    <string name="expired_identity_warning">Some vehicles might not accept an expired identity, and it is possible that none will. HeadLink will present it and the vehicle decides.</string>
-    <string name="allow_expired_identity_label">Allow an expired identity</string>
-    <string name="allow_expired_identity_help">Uses a source identity whose certificate, or one in its chain, is past its end date. Off, HeadLink refuses it. Nothing else about the identity or the head unit is checked less strictly. It can be changed only while no session is running.</string>
+    <string name="expired_identity_warning">Some cars might not accept an expired certificate, and it is possible that none will. HeadLink will present it and the car decides.</string>
+    <string name="allow_expired_identity_label">Allow an expired certificate</string>
+    <string name="allow_expired_identity_help">Uses a phone certificate that is past its end date, or has one in its chain that is. Off, HeadLink refuses it. Nothing else about the certificate or the car is checked less strictly. It can be changed only while no session is running.</string>
     <string name="allow_expired_identity_confirm">Allow</string>
-    <string name="import_expired_title">This identity expired on %1$s</string>
+    <string name="import_expired_title">This certificate expired on %1$s</string>
     <string name="import_expired_confirm">Import anyway</string>
-    <string name="identity_change_busy">Stop the session and wait for the identity to finish loading first</string>
-    <string name="identity_not_ready">The source identity is not ready. Wait for the TLS self-test, or choose stop after version.</string>
+    <string name="identity_change_busy">Stop the session and wait for the certificate to finish loading first</string>
+    <string name="identity_not_ready">The phone certificate is not ready. Wait for the TLS self-test, or choose stop after version.</string>
     <string name="identity_busy">preparing…</string>
     <string name="no_pins">none (arm first use for a new head unit)</string>
     <string name="trust_line">Source identity SHA-256:\n%1$s\nTLS self-test: %2$s\nPinned head units:\n%3$s</string>
@@ -79,24 +79,24 @@ Incomplete from a previous run: %3$s</string>
     <string name="export_failed">Report export failed: %1$s</string>
     <string name="capture_export_done">Route capture exported</string>
     <string name="capture_export_failed">Route capture export failed: %1$s</string>
-    <string name="notification_channel">Head-unit session</string>
-    <string name="notification_title">Head-unit session active</string>
+    <string name="notification_channel">HeadLink session</string>
+    <string name="notification_title">HeadLink session active</string>
     <string name="scene_label">Projected scene</string>
     <string name="map_side_label">Map side</string>
     <string name="map_share_label">Map share</string>
-    <string name="map_share_help">How much of the screen\'s width the map takes. The media pane and the tiles have the rest; beside a map of two thirds they are stacked. Takes effect when projection next starts.</string>
+    <string name="map_share_help">How much of the screen\'s width the map takes. The media pane and the tiles have the rest; beside a map of two thirds they are stacked. Takes effect the next time you connect.</string>
     <string name="panes_title">Dashboard panes</string>
     <string name="left_tile_label">Left tile</string>
     <string name="right_tile_label">Right tile</string>
-    <string name="tile_help">What each of the two tiles beside the map holds. Choosing Nothing for one, or the same for both, gives the other the whole row. During a route the trip panel is always shown, in the Favorites tile or else the left one. A call, a place tapped on the map and a weather alert take a tile over until dealt with, whatever is chosen. Weather needs Show weather on. Takes effect when projection next starts.</string>
+    <string name="tile_help">What each of the two tiles beside the map holds. Choosing Nothing for one, or the same for both, gives the other the whole row. During a route the trip panel is always shown, in the Favorites tile or else the left one. A call, a place tapped on the map and a weather alert take a tile over until dealt with, whatever is chosen. Weather needs Show weather on. Takes effect the next time you connect.</string>
     <string name="shrink_idle_media_label">Shrink the media pane when idle</string>
-    <string name="shrink_idle_media_help">After five seconds with nothing playing or paused, the media pane becomes a strip with Resume and the tiles get its height. Playback brings it back. Takes effect when projection next starts.</string>
+    <string name="shrink_idle_media_help">After five seconds with nothing playing or paused, the media pane becomes a strip with Resume and the tiles get its height. Playback brings it back. Takes effect the next time you connect.</string>
     <string name="hide_empty_tiles_label">Hide empty tiles</string>
-    <string name="hide_empty_tiles_help">A tile with no notifications, paused notifications or no favorites is hidden and the other takes its width. It comes back as soon as it has something to show. Takes effect when projection next starts.</string>
+    <string name="hide_empty_tiles_help">A tile with no notifications, paused notifications or no favorites is hidden and the other takes its width. It comes back as soon as it has something to show. Takes effect the next time you connect.</string>
     <string name="grow_map_on_route_label">Larger map on a route</string>
-    <string name="grow_map_on_route_help">While a route exists the map takes one step more than Map share: a third becomes half, half becomes two thirds. Takes effect when projection next starts.</string>
+    <string name="grow_map_on_route_help">While a route exists the map takes one step more than Map share: a third becomes half, half becomes two thirds. Takes effect the next time you connect.</string>
     <string name="call_popup_label">Call pop-up</string>
-    <string name="call_popup_help">A call opens over everything beside the map, with its buttons as large as they fit. Minimise makes it a card on a tile; tapping the card opens it again. Off, a call is only ever a card on a tile. Needs Call controls. Takes effect when projection next starts.</string>
+    <string name="call_popup_help">A call opens over everything beside the map, with its buttons as large as they fit. Minimise makes it a card on a tile; tapping the card opens it again. Off, a call is only ever a card on a tile. Needs Call controls. Takes effect the next time you connect.</string>
     <string name="speed_unit_help">Speed unit (the dashboard header; every source reports metres per second)</string>
     <string name="route_input_invalid">Enter a destination as lat,lon, or two points as lat,lon lat,lon</string>
     <string name="clear_route">Clear route</string>
@@ -105,7 +105,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="destination_line_waiting">Destination: %1$s (from %2$s) — waiting for a position to route from</string>
     <string name="destination_none">No destination set</string>
     <string name="destination_routing">Routing to %1$s</string>
-    <string name="destination_waiting">Destination set: %1$s. No position to route from yet: it will route once the vehicle reports one, or allow this app location access for the phone\'s own.</string>
+    <string name="destination_waiting">Destination set: %1$s. No position to route from yet: it will route once the car reports one, or allow this app location access for the phone\'s own.</string>
     <string name="destination_address_only">That is an address with no coordinates. Search for it on Home and pick a match (this needs OsmAnd\'s maps: Maps, OsmAnd maps), or search for it in OsmAnd and share the point.</string>
     <string name="destination_no_location">No coordinates found in what was shared.</string>
     <string name="destination_no_osmand_map">No OsmAnd map with roads in your maps folder covers %1$s. Download the map for that area in OsmAnd, or choose the folder it is in under Maps, OsmAnd maps.</string>
@@ -119,7 +119,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="favorites_none">None saved yet. Save the current destination, or add a place by its coordinates.</string>
     <string name="add_favorite">Add favorite</string>
     <string name="add_favorite_description">A named place the dashboard lists for one-tap routing. Keep the name short: it is drawn large enough to read from the driver\'s seat. The location takes the same forms as the destination box — lat,lon, a geo: URI, or an OsmAnd link. Names and coordinates stay on this phone and out of every report.</string>
-    <string name="favorite_name_hint">Name, as shown on the head unit</string>
+    <string name="favorite_name_hint">Name, as shown on the car\'s screen</string>
     <string name="favorite_location_hint">lat,lon, geo: URI or OsmAnd link</string>
     <string name="favorite_name_missing">Give the place a name.</string>
     <string name="favorite_added">Added favorite %1$s</string>
@@ -129,16 +129,16 @@ Incomplete from a previous run: %3$s</string>
     <string name="remove_favorite_remove">Remove</string>
     <string name="favorite_removed">Removed favorite %1$s</string>
     <!-- P7.1: saved settings and auto-start. Short labels; P7.7 moves the long text to help. -->
-    <string name="auto_start_help">Start projecting when plugged in (only a head unit already trusted)</string>
-    <string name="marker_colour_label">Vehicle marker colour</string>
+    <string name="auto_start_help">Connect when plugged in (only a car already trusted)</string>
+    <string name="marker_colour_label">Car marker colour</string>
     <string name="clock_format_label">Clock</string>
-    <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here. Takes effect when projection next starts.</string>
+    <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here. Takes effect the next time you connect.</string>
     <string name="speed_limit_label">Show speed limit</string>
-    <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts. Takes effect when projection next starts.</string>
+    <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts. Takes effect the next time you connect.</string>
     <string name="over_limit_margin_label">Over-limit margin</string>
-    <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone. Takes effect when projection next starts.</string>
+    <string name="over_limit_margin_help">How far over the limit you must be before the speed changes colour: a fixed amount, or a share of the limit. At 10%, that is above 33 in a 30 zone and above 71 in a 65 zone. Takes effect the next time you connect.</string>
     <string name="lane_guidance_label">Show lane guidance</string>
-    <string name="lane_guidance_help">Near a turn or an exit, the turn card shows the lanes of the road you are on and which of them your route uses, where the map has them: within a mile on motorways and trunk roads, a quarter of a mile on other roads. The lanes are the map\'s and can be out of date: the road\'s own markings are the ones that count. Takes effect when projection next starts.</string>
+    <string name="lane_guidance_help">Near a turn or an exit, the turn card shows the lanes of the road you are on and which of them your route uses, where the map has them: within a mile on motorways and trunk roads, a quarter of a mile on other roads. The lanes are the map\'s and can be out of date: the road\'s own markings are the ones that count. Takes effect the next time you connect.</string>
     <string name="day_night_label">Day/night</string>
     <string name="notifications_on_dashboard">Notifications on the dashboard</string>
     <string name="call_controls">Call controls</string>
@@ -195,7 +195,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="settings_cluster">Instrument cluster</string>
     <string name="settings_notifications">Notifications and calls</string>
     <string name="speed_unit_label">Speed unit</string>
-    <string name="day_night_help">Automatic follows the head unit\'s day and night signal. Day or Night keeps the dashboard in that palette. The ☀/☾ button on the dashboard changes the same choice.</string>
+    <string name="day_night_help">Automatic follows the car\'s day and night signal. Day or Night keeps the dashboard in that palette. The ☀/☾ button on the dashboard changes the same choice.</string>
     <!-- Settings → Map zoom (docs/dashboard.md, "Adaptive zoom"). -->
     <string name="adaptive_zoom_title">Map zoom</string>
     <string name="adaptive_zoom_label">Zoom with speed</string>
@@ -317,7 +317,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="voice_announce_arrival_label">Announce arrival</string>
     <string name="voice_announce_arrival_help">Says \"You have arrived\" once at the destination.</string>
     <string name="voice_sample">Play a sample</string>
-    <string name="voice_sample_help">Says \"In 500 feet, turn right onto Main Street\" the way a turn prompt is said: over Bluetooth audio only, with media paused or lowered as While speaking is set, and not during a call. It is played even with turn prompts switched off, so you can check the car hears the phone before a drive. With no projection running, the speech engine is started for the sample and stopped after it.</string>
+    <string name="voice_sample_help">Says \"In 500 feet, turn right onto Main Street\" the way a turn prompt is said: over Bluetooth audio only, with media paused or lowered as While speaking is set, and not during a call. It is played even with turn prompts switched off, so you can check the car hears the phone before a drive. When not connected to the car, the speech engine is started for the sample and stopped after it.</string>
     <string name="voice_sample_playing">Playing the sample…</string>
     <string name="voice_sample_busy">A sample is still playing.</string>
     <string name="voice_sample_spoken">Spoken over Bluetooth audio. If the car was silent, check that Bluetooth audio is its selected source.</string>
@@ -339,7 +339,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="voice_sample_guidance_off">Turn prompts are switched off, so a drive stays silent until they are switched on.</string>
     <string name="call_controls_full">Answer, decline, hang up, mute and keypad work.</string>
     <string name="call_controls_partial">Answer, decline and hang up work. For mute and keypad, run once from a computer:\n%1$s</string>
-    <string name="diagnostics_help">Shows the Diagnostics tab, with every protocol option, the source identity and pins, and the reports, and adds the debug line to the dashboard\'s header.</string>
+    <string name="diagnostics_help">Shows the Diagnostics tab, with every protocol option, the phone certificate and pins, and the reports, and adds the debug line to the dashboard\'s header.</string>
     <string name="diagnostics_session">Session</string>
     <string name="diagnostics_projection">Projection</string>
     <string name="diagnostics_reports">Reports</string>
@@ -370,7 +370,7 @@ Incomplete from a previous run: %3$s</string>
     <string name="trust_confirm">HeadLink only connects to cars you have trusted, and it hasn\'t connected to this one before.\n\nTrust and connect remembers the next car this phone is plugged into: HeadLink connects to it now, and starts by itself when you plug in on later drives.\n\nOnly do this for a car you use. If the cable is already in and nothing happens after a few seconds, unplug it and plug it back in.</string>
     <string name="trust_and_connect">Trust and connect</string>
     <string name="location_title">Allow location?</string>
-    <string name="location_prompt">The map and routes follow the vehicle\'s own position when the head unit sends one, and need nothing from the phone for it. With location allowed, the phone\'s position is used when the vehicle has none, and a destination can be routed before you plug in. The position stays on this phone unless you turn on Dawarich in Settings, which sends it to your own server while you drive. It is never put in a report.</string>
+    <string name="location_prompt">The map and routes follow the car\'s own position when it sends one, and need nothing from the phone for it. With location allowed, the phone\'s position is used when the car has none, and a destination can be routed before you plug in. The position stays on this phone unless you turn on Dawarich in Settings, which sends it to your own server while you drive. It is never put in a report.</string>
     <string name="location_allow">Allow location</string>
     <!-- P10.1: Settings → Weather (docs/dashboard.md, "Weather"). The status line and the notifier
          help are WeatherText's, in code, so the dashboard and host tests share them. -->

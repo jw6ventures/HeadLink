@@ -414,8 +414,8 @@ public final class JniContractTest {
             importInto(active, pem, IdentityImport.IfExpired.REFUSE);
             throw new AssertionError("expired identity imported with the setting off");
         } catch (IOException refused) {
-            check(refused.getMessage().startsWith("The identity expired on ")
-                    && refused.getMessage().contains("Allow an expired identity"), "says why: " + refused.getMessage());
+            check(refused.getMessage().startsWith("The certificate expired on ")
+                    && refused.getMessage().contains("Allow an expired certificate"), "says why: " + refused.getMessage());
         }
         activeIs(active, before, "refused expired import");
         IdentityImport.Outcome asked = importInto(active, pem, IdentityImport.IfExpired.ASK);
@@ -426,7 +426,7 @@ public final class JniContractTest {
             importInto(active, identityPem(dir, "+30d", 30), IdentityImport.IfExpired.INSTALL);
             throw new AssertionError("not-yet-valid identity imported");
         } catch (IOException refused) {
-            check(refused.getMessage().startsWith("identity validation failed: identity certificate is not yet valid; it starts on "),
+            check(refused.getMessage().startsWith("certificate validation failed: identity certificate is not yet valid; it starts on "),
                     "not yet valid is refused whatever the setting: " + refused.getMessage());
         }
         activeIs(active, before, "refused future import");

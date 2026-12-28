@@ -111,7 +111,7 @@ data class SavedSettings(
     /** Settings → Cluster: Send lanes to the cluster, an experiment (docs/navigation.md, "Lane guidance"). */
     val navigationLanes: Boolean = false,
     /**
-     * Settings → Source identity: use an identity that has expired, and let the head unit
+     * Settings → Phone certificate: use an identity that has expired, and let the head unit
      * decide. Written only by [IdentityWork.setAllowExpired], which reloads the identity.
      */
     val allowExpiredIdentity: Boolean = false,

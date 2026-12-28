@@ -26,7 +26,7 @@ object IdentityImport {
         val bytes = input.readNBytes(PEM_LIMIT + 1)
         if (bytes.isEmpty() || bytes.size > PEM_LIMIT) {
             bytes.fill(0)
-            throw IOException("identity must contain 1–65536 bytes")
+            throw IOException("certificate must contain 1–65536 bytes")
         }
         return bytes
     }
@@ -35,13 +35,13 @@ object IdentityImport {
     @Throws(IOException::class)
     fun install(directory: File, pem: ByteArray, ifExpired: IfExpired): Outcome {
         val candidate = File(directory, "import-candidate")
-        if (!candidate.isDirectory && !candidate.mkdirs()) throw IOException("cannot create identity staging directory")
+        if (!candidate.isDirectory && !candidate.mkdirs()) throw IOException("cannot create certificate staging directory")
         val staged = File(candidate, FILE_NAME)
         try {
             FileOutputStream(staged).use { stream ->
                 if (!staged.setReadable(false, false) || !staged.setWritable(false, false) ||
                     !staged.setReadable(true, true) || !staged.setWritable(true, true)
-                ) throw IOException("cannot restrict identity file permissions")
+                ) throw IOException("cannot restrict certificate file permissions")
                 stream.write(pem)
                 stream.fd.sync()
             }
@@ -51,7 +51,7 @@ object IdentityImport {
             val now = System.currentTimeMillis()
             if (identity.state(now) != AutoStart.Identity.READY) throw IOException(refusal(identity, now))
             if (ifExpired == IfExpired.ASK && identity.expired(now)) return Outcome.Expired(identity)
-            if (!staged.renameTo(File(directory, FILE_NAME))) throw IOException("cannot install identity")
+            if (!staged.renameTo(File(directory, FILE_NAME))) throw IOException("cannot install certificate")
             return Outcome.Installed(report)
         } finally {
             staged.delete()
@@ -62,9 +62,9 @@ object IdentityImport {
     /** Why a candidate that is not ready was refused, for the operator. */
     fun refusal(identity: SourceIdentity, nowMillis: Long): String = when {
         identity.state(nowMillis) == AutoStart.Identity.EXPIRED ->
-            "The identity expired on ${identity.expiryDate()}. To import it anyway, turn on ${StatusText.ALLOW_EXPIRED}"
+            "The certificate expired on ${identity.expiryDate()}. To import it anyway, turn on ${StatusText.ALLOW_EXPIRED}"
         // Native names the staged file, which means nothing to whoever picked the original.
-        else -> "identity validation failed: " +
+        else -> "certificate validation failed: " +
             (identity.error?.substringAfter("$FILE_NAME: ") ?: "tls_self_test=${identity.selfTest}")
     }
 }
