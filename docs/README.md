@@ -4,6 +4,10 @@ These pages describe HeadLink as it is today: what is built, where it lives in t
 and why it works the way it does. The [project README](../README.md) is the place to start
 if you just want to install and use the app.
 
+**Terms.** The app and the user pages use everyday words; Diagnostics, reports and the
+engineering pages use the technical ones: the car = head unit (or vehicle); connected =
+projecting; phone certificate = source identity.
+
 ## How it works
 
 | Page | Covers |
@@ -21,7 +25,7 @@ if you just want to install and use the app.
 
 | Page | Covers |
 | --- | --- |
-| [Maps and data](data.md) | Getting map, routing and OsmAnd files onto the phone; weather, live traffic and a source identity |
+| [Maps and data](data.md) | Getting map, routing and OsmAnd files onto the phone; weather, live traffic and a phone certificate |
 | [Development](development.md) | Building, testing, and the lab tools for working without a car |
 | [Releases](release.md) | CI, signed releases, and the F-Droid and Play situation |
 | [Licenses](licenses.md) | Third-party components, pins and licenses |

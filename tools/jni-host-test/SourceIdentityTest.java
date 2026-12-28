@@ -5,9 +5,11 @@
 import java.time.Instant;
 import java.time.ZoneOffset;
 import com.jw6ventures.headlink.AutoStart;
+import com.jw6ventures.headlink.EverydayText;
 import com.jw6ventures.headlink.IdentityImport;
 import com.jw6ventures.headlink.SourceIdentity;
 import com.jw6ventures.headlink.Stage;
+import com.jw6ventures.headlink.StatusText;
 import com.jw6ventures.headlink.WirelessAutoStart;
 
 public final class SourceIdentityTest {
@@ -69,7 +71,10 @@ public final class SourceIdentityTest {
         check(why.equals("identity validation failed: tls_self_test=fail version=TLSv1.2"),
                 "an import refused for that says so, not that it expired: " + why);
         check(IdentityImport.INSTANCE.refusal(new SourceIdentity(REFUSED, false), AFTER)
-                .contains("turn on Allow an expired identity"), "one refused as expired points to the setting");
+                .contains("turn on Allow an expired identity"), "one refused as expired is logged as before");
+        String shown = EverydayText.INSTANCE.of(IdentityImport.INSTANCE.refusal(new SourceIdentity(REFUSED, false), AFTER));
+        check(shown.startsWith("The certificate expired on ") && shown.endsWith("turn on " + StatusText.ALLOW_EXPIRED),
+                "and shown pointing to the setting by its name: " + shown);
     }
 
     private static void reportLines() {

@@ -16,7 +16,7 @@ enum class StatusAction(val label: String) {
     /** Claims an accessory that did not match the filter: still the operator's choice. */
     USE_LISTED("Use it anyway"),
     /** Opens the source identity import, for a head unit that refused the generated one. */
-    IMPORT_IDENTITY("Import identity"),
+    IMPORT_IDENTITY("Import certificate"),
 }
 
 /** How the card is coloured: the sentence says what, the colour says whether to worry. */
@@ -77,15 +77,15 @@ object StatusText {
     const val PEER_ALERT = "TLS_ALERT_PEER"
 
     /** The Settings switch's label, for the sentences that send the operator to it. */
-    const val ALLOW_EXPIRED = "Allow an expired identity"
+    const val ALLOW_EXPIRED = "Allow an expired certificate"
 
-    /** Home and the Source identity card, while the identity has expired and may not be used. */
+    /** Home and the Phone certificate card, while the identity has expired and may not be used. */
     fun expiredUnusable(date: String): String =
-        "The source identity expired on $date. It can't be used unless you import a new one or turn on $ALLOW_EXPIRED"
+        "This phone's certificate expired on $date. It can't be used unless you import a new one or turn on $ALLOW_EXPIRED"
 
-    /** The Source identity card's standing warning, while an expired identity may be used. */
+    /** The Phone certificate card's standing warning, while an expired identity may be used. */
     fun expiredWarning(date: String): String =
-        "The source identity expired on $date. The vehicle may refuse it"
+        "This phone's certificate expired on $date. The car may refuse it"
 
     /**
      * Home's line under the status: [expiredWarning] while idle and while connecting, or null.
@@ -146,13 +146,13 @@ object StatusText {
         }
         Stage.ARMED ->
             if (mismatch) {
-                Status("A USB device is connected, but it doesn't look like a head unit", StatusAction.USE_LISTED, StatusTone.PROBLEM)
+                Status("A USB device is connected, but it doesn't look like a car", StatusAction.USE_LISTED, StatusTone.PROBLEM)
             } else {
-                Status("Waiting for the head unit — plug in the USB cable", StatusAction.STOP, StatusTone.BUSY)
+                Status("Waiting for the car — plug in the USB cable", StatusAction.STOP, StatusTone.BUSY)
             }
         Stage.PERMISSION -> Status("Allow USB access on the prompt", StatusAction.NONE, StatusTone.BUSY)
         Stage.VERSION, Stage.TLS, Stage.AUTH, Stage.DISCOVERY, Stage.READY, Stage.SETUP ->
-            Status("Connecting to the head unit…", StatusAction.STOP, StatusTone.BUSY)
+            Status("Connecting to the car…", StatusAction.STOP, StatusTone.BUSY)
         Stage.PROJECTING -> Status(projecting(destination), StatusAction.STOP, StatusTone.GOOD)
         Stage.STOPPING -> Status("Stopping…", StatusAction.NONE, StatusTone.BUSY)
     }
@@ -165,14 +165,14 @@ object StatusText {
     fun notification(stage: Stage, destination: String?): String =
         of(stage, "-", null, autoStart = false, destination = destination).sentence
 
-    private const val EXPIRY_MAY_BE_WHY = "The identity has expired, which may be why the head unit refused it"
+    private const val EXPIRY_MAY_BE_WHY = "The certificate has expired, which may be why the car refused it"
 
     /** The attempt ended because the head unit refused it: after TLS, or by an alert during it. */
     private fun identityRefused(category: String, authStatus: String?): Boolean =
         category == PEER_ALERT || (category == "AUTH_FAILED" && authStatus == AUTH_REJECTED)
 
     private fun projecting(destination: String?): String =
-        if (destination.isNullOrBlank()) "Projecting" else "Projecting · routing to $destination"
+        if (destination.isNullOrBlank()) "Connected to the car" else "Connected to the car · routing to $destination"
 
     private fun idle(
         category: String,
@@ -190,7 +190,7 @@ object StatusText {
         category in ORDINARY_ENDINGS && identityPreparing -> Status("Getting ready to connect…", StatusAction.NONE, StatusTone.BUSY)
         category == "USB_PERMISSION_DENIED" -> Status("USB access was refused", StatusAction.TRY_AGAIN, StatusTone.PROBLEM)
         category == "AUTH_FAILED" && authStatus == AUTH_REJECTED ->
-            Status("The head unit didn't accept this phone's identity. It may need one you import", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
+            Status("The car didn't accept this phone's certificate. It may need one you import", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
         // Before the endings below: the car keeps re-attaching after a refusal, and those
         // attempts end as timeouts and I/O errors that say nothing about what to do.
         refused || category == CERT_POLICY ->
@@ -199,7 +199,7 @@ object StatusText {
             if (!trusted) {
                 Status("First time with this car? Tap Trust and connect, then plug in the USB cable", StatusAction.TRUST_AND_CONNECT, StatusTone.QUIET)
             } else if (autoStart) {
-                Status("Plug in to start projecting", StatusAction.NONE, StatusTone.QUIET)
+                Status("Plug in to connect", StatusAction.NONE, StatusTone.QUIET)
             } else {
                 Status("Ready to connect", StatusAction.CONNECT, StatusTone.QUIET)
             }
@@ -278,8 +278,8 @@ object StatusText {
  */
 enum class SetupItem(val title: String, val detail: String, val fix: String, val optional: Boolean = false) {
     NO_PINS(
-        "No head unit trusted yet",
-        "Plug the phone into the head unit's USB port, then tap Trust and connect.",
+        "No car trusted yet",
+        "Plug the phone into the car's USB port, then tap Trust and connect.",
         "Trust and connect",
     ),
     /** The map and routes read only OsmAnd's maps, and no maps folder is chosen. */
@@ -304,7 +304,7 @@ enum class SetupItem(val title: String, val detail: String, val fix: String, val
     ),
     LOCATION(
         "Location is off",
-        "Routes start from the vehicle's position. Allowed, the phone's own position works too.",
+        "Routes start from the car's position. Allowed, the phone's own position works too.",
         "Allow location",
         optional = true,
     ),

@@ -3,7 +3,7 @@
 [← Back to the README](../README.md)
 
 The APK contains no map or routing data. The app never downloads any either: it reads the
-maps you download in OsmAnd, in place and read-only. Projection and the test scene work
+maps you download in OsmAnd, in place and read-only. Connecting to the car and the test scene work
 without them, but the dashboard's map pane, routes, address search and favorites do not.
 The **Setup** tab lists anything missing.
 
@@ -12,7 +12,7 @@ The **Setup** tab lists anything missing.
 | [OsmAnd maps](#osmand-maps-obf) | OsmAnd `.obf`, read where they are | The map pane, routes and guidance, address search, map places, search ahead | For the map and navigation |
 | [Breezy Weather](#weather-breezy-weather) | An app | Weather in the dashboard header | Optional |
 | [HERE or TomTom API key](#live-traffic-here-or-tomtom-api-key) | A key | Live traffic | Optional |
-| [Source identity](#source-identity-pem) | A PEM file | Head units that reject the generated identity | Only if needed |
+| [Phone certificate](#phone-certificate-pem) | A PEM file | Cars that reject the generated certificate | Only if needed |
 
 ## OsmAnd maps: `.obf`
 
@@ -110,7 +110,7 @@ not supported: Android blocks it in release builds.
 ## Dawarich
 
 [Dawarich](https://dawarich.app) is a location history server you can run yourself.
-HeadLink can send it the position it already has while it projects to the car. It is off by
+HeadLink can send it the position it already has while it is connected to the car. It is off by
 default, tracks nothing between drives, and needs no permission of its own.
 
 1. In Dawarich, open your account page and copy the API key.
@@ -145,21 +145,21 @@ held in the Android Keystore and is left out of backups and diagnostic reports. 
 and self-signed certificates are not supported. If another app on the phone already reports
 to the same server, each drive will be there twice, under the two device ids.
 
-## Source identity: PEM
+## Phone certificate: PEM
 
-The app generates its own source identity, and most testing needs nothing more. Some
-head units reject it: the 2024 Ford SYNC 4.0 answered with `AUTH_COMPLETE -3` (see the
-[protocol notes](protocol.md)). For a head unit like
-that, use **Import source identity** in the **Source identity** card on the **Settings** tab. Pick one PEM file that contains the source
+The app generates its own phone certificate, and most testing needs nothing more. Some
+cars reject it: the 2024 Ford SYNC 4.0 answered with `AUTH_COMPLETE -3` (see the
+[protocol notes](protocol.md)). For a car like
+that, use **Import certificate** in the **Phone certificate** card on the **Settings** tab. Pick one PEM file that contains the source
 certificate, then any intermediate certificates in issuer order, then the matching
-unencrypted RSA-2048 private key. A valid import replaces the current identity and keeps
-the head-unit pins. Use only an identity you are authorized to use. This repository
-does not provide one, and importing one does not guarantee that a vehicle will accept
+unencrypted RSA-2048 private key. A valid import replaces the current certificate and the cars
+you have trusted stay trusted. Use only a certificate you are authorized to use. This repository
+does not provide one, and importing one does not guarantee that a car will accept
 it.
 
-An identity has expired once any certificate in the file is past its end date. HeadLink refuses
-to import one, and says when it expired, unless **Allow an expired identity** is on in the same
-card. With that on, it asks you to confirm before replacing the current identity: some vehicles
+The phone certificate has expired once any certificate in its file is past its end date. HeadLink refuses
+to import one, and says when it expired, unless **Allow an expired certificate** is on in the same
+card. With that on, it asks you to confirm before replacing the current certificate: some cars
 might not accept an expired one, and possibly none will. A certificate that is not valid yet is
 always refused.
 

@@ -59,10 +59,10 @@ object IdentityImport {
         }
     }
 
-    /** Why a candidate that is not ready was refused, for the operator. */
+    /** Why a candidate that is not ready was refused, as the event log has it; shown through [EverydayText]. */
     fun refusal(identity: SourceIdentity, nowMillis: Long): String = when {
         identity.state(nowMillis) == AutoStart.Identity.EXPIRED ->
-            "The identity expired on ${identity.expiryDate()}. To import it anyway, turn on ${StatusText.ALLOW_EXPIRED}"
+            "The identity expired on ${identity.expiryDate()}. To import it anyway, turn on Allow an expired identity"
         // Native names the staged file, which means nothing to whoever picked the original.
         else -> "identity validation failed: " +
             (identity.error?.substringAfter("$FILE_NAME: ") ?: "tls_self_test=${identity.selfTest}")

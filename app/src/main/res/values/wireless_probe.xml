@@ -26,7 +26,7 @@
     <string name="wireless_link_retry">The car didn\'t finish its wireless setup. Trying again in %1$d s (%2$d of %3$d)…</string>
     <string name="wireless_link_wifi">Joining the car\'s Wi-Fi… Approve Android\'s prompt if it appears.</string>
     <string name="wireless_link_tcp">Connecting to the car over its Wi-Fi…</string>
-    <string name="wireless_link_projecting">Projecting wirelessly. Check the car\'s screen. Stop it from the notification or the main screen as usual.</string>
+    <string name="wireless_link_projecting">Connected wirelessly. Check the car\'s screen. Stop it from the notification or the main screen as usual.</string>
     <string name="wireless_link_ended">Wireless ended (%1$s): %2$s. The report is saved; export saved reports under Diagnostics.</string>
     <string name="home_wireless_connect">Connect wirelessly</string>
     <string name="home_wireless_cancel">Cancel wireless</string>
@@ -35,12 +35,12 @@
     <string name="home_wireless_pick">Connect wirelessly to</string>
     <string name="wireless_link_channel">Wireless connection</string>
     <string name="wireless_link_notification_title">Connecting wirelessly</string>
-    <string name="wireless_link_waiting">Waiting for the car. Press Android Auto on the car\'s screen to project wirelessly.</string>
+    <string name="wireless_link_waiting">Waiting for the car. Press Android Auto on the car\'s screen to connect wirelessly.</string>
     <string name="wireless_link_button">The car\'s Android Auto button was pressed. Setting up over Bluetooth…</string>
     <string name="wireless_link_label">Link the car for wireless</string>
-    <string name="wireless_link_help">Links the app to the car through Android\'s own dialog, once; turning this on asks for Nearby devices first. From then on, whenever the car connects to this phone over Bluetooth, Android wakes the app and the app waits for the car. Pressing Android Auto on the car\'s screen then projects over the car\'s Wi-Fi, with the phone in a pocket and the app closed, as with Android Auto. After a wireless session ends, the app waits again until the car disconnects.\n\nWi-Fi must be on and the cable unplugged; with the cable in, the cable is used. It works only for a head unit already trusted over USB. Turning this off removes the link, and Android stops waking the app.</string>
+    <string name="wireless_link_help">Links the app to the car through Android\'s own dialog, once; turning this on asks for Nearby devices first. From then on, whenever the car connects to this phone over Bluetooth, Android wakes the app and the app waits for the car. Pressing Android Auto on the car\'s screen then connects over the car\'s Wi-Fi, with the phone in a pocket and the app closed, as with Android Auto. After a wireless session ends, the app waits again until the car disconnects.\n\nWi-Fi must be on and the cable unplugged; with the cable in, the cable is used. It works only for a car already trusted over USB. Turning this off removes the link, and Android stops waking the app.</string>
     <string name="wireless_auto_label">Start wirelessly when the car connects</string>
-    <string name="wireless_auto_help">Needs the car link above. On, the app also takes the car\'s own offer to start when it connects, or to restart after a drop, so projection starts without pressing anything. Off, only the Android Auto button on the car\'s screen, or Connect wirelessly here, starts it.\n\nAfter you stop or cancel a wireless session from the phone, only the button starts it again until the car next connects. The same happens after three automatic starts in a row that each end within two minutes.</string>
+    <string name="wireless_auto_help">Needs the car link above. On, the app also takes the car\'s own offer to start when it connects, or to restart after a drop, so it connects without pressing anything. Off, only the Android Auto button on the car\'s screen, or Connect wirelessly here, starts it.\n\nAfter you stop or cancel a wireless session from the phone, only the button starts it again until the car next connects. The same happens after three automatic starts in a row that each end within two minutes.</string>
     <string name="wireless_auto_failed">Android did not link the app to the car: %1$s</string>
     <string name="home_wireless_no_permission">Connect wirelessly needs Nearby devices. Allow it in Settings, Apps.</string>
 </resources>

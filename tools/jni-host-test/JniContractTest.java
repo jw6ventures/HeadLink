@@ -27,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import com.jw6ventures.headlink.AutoStart;
+import com.jw6ventures.headlink.EverydayText;
 import com.jw6ventures.headlink.IdentityImport;
 import com.jw6ventures.headlink.NativeBridge;
 import com.jw6ventures.headlink.NativeBridgeKt;
@@ -428,6 +429,9 @@ public final class JniContractTest {
         } catch (IOException refused) {
             check(refused.getMessage().startsWith("identity validation failed: identity certificate is not yet valid; it starts on "),
                     "not yet valid is refused whatever the setting: " + refused.getMessage());
+            check(EverydayText.INSTANCE.of(refused.getMessage())
+                    .startsWith("certificate validation failed: certificate is not yet valid; it starts on "),
+                    "and says certificate on the phone");
         }
         activeIs(active, before, "refused future import");
 

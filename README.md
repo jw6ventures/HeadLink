@@ -2,8 +2,8 @@
 
 **Drive your car's Android Auto screen from your phone, without Google's Android Auto app.**
 
-HeadLink is an independent, open-source Android app that talks to an Android Auto head
-unit directly, wired or wireless, and puts its own dashboard on the car's screen: an
+HeadLink is an independent, open-source Android app that talks directly to a car with
+Android Auto, wired or wireless, and puts its own dashboard on the car's screen: an
 offline map with turn-by-turn directions, your media, notifications and calls. It needs no
 Google Play services and no account, and it works on de-Googled phones. The only internet
 connections it ever makes are for optional live traffic (HERE, TomTom or both), an optional Home
@@ -13,12 +13,12 @@ default.
 ![The HeadLink dashboard on a car screen: a map with a highlighted route and a turn card, media controls, the arrival time, and notifications](docs/images/p9/p9-traffic-route-800-day.png)
 
 > HeadLink is not made by or affiliated with Google, Ford, or any car maker. "Android
-> Auto" is used only to describe the head units it connects to. Do not operate the phone
+> Auto" is used only to describe the cars it connects to. Do not operate the phone
 > while driving.
 
 ## What it does
 
-- **Projects to the car's screen** over USB, or wirelessly over the head unit's own Wi-Fi.
+- **Connects to the car's screen** over USB, or wirelessly over the car's own Wi-Fi.
   A wireless session can start from the phone or automatically when the car connects.
   Starting from the car's own Android Auto button is built but not yet proven.
 - **Offline maps and navigation.** The maps you download in OsmAnd, read in place for the
@@ -53,22 +53,22 @@ Honestly: maybe. HeadLink has been built and tested against one car.
 
 | | Tested | Requirement |
 | --- | --- | --- |
-| Head unit | 2024 Ford SYNC 4.0 (800x480 and 1080p) | An Android Auto head unit |
+| Car | 2024 Ford SYNC 4.0 (800x480 and 1080p) | A car with Android Auto |
 | Phone | Pixel 9 running GrapheneOS | Android 13 or newer, arm64 |
-| Connection | USB and wireless | Wireless needs a head unit that offers wireless Android Auto |
+| Connection | USB and wireless | Wireless needs a car that offers wireless Android Auto |
 
-Other head units may behave differently, and some may not connect at all. If you try it
+Other cars may behave differently, and some may not connect at all. If you try it
 on another car, a report (see [When something goes wrong](#when-something-goes-wrong)) is
 very welcome, whether it works or not.
 
-### The source identity
+### The phone certificate
 
-Before a head unit will talk to a phone, the phone has to present a certificate the head
-unit trusts. HeadLink makes its own, but many head units (including Ford's) reject it.
-For those, you import a **source identity** you have obtained yourself, as a PEM file.
-**HeadLink provides no identity other than the one it generates.** Use only an
-identity you are authorized to use. Without an identity your head unit accepts, HeadLink
-cannot connect to it. See [Source identity](docs/data.md#source-identity-pem) for the file
+Before a car will talk to a phone, the phone has to present a certificate the
+car trusts. HeadLink makes its own, but many cars (including Ford's) reject it.
+For those, you import a **phone certificate** you have obtained yourself, as a PEM file.
+**HeadLink provides no certificate other than the one it generates.** Use only a
+certificate you are authorized to use. Without a certificate your car accepts, HeadLink
+cannot connect to it. See [Phone certificate](docs/data.md#phone-certificate-pem) for the file
 format.
 
 ## Getting started
@@ -100,24 +100,24 @@ To add or update a map, do it in OsmAnd. [Setting up maps and the optional
 extras](docs/data.md) has the details, including how to turn on weather, traffic, the
 Home Assistant button and Dawarich.
 
-### 3. Import your source identity (if your head unit needs one)
+### 3. Import your phone certificate (if your car needs one)
 
-In **Settings**, under **Source identity**, use **Import source identity** and pick your
-PEM file. If the car rejects the phone, Home also offers **Import identity**.
+In **Settings**, under **Phone certificate**, use **Import certificate** and pick your
+PEM file. If the car rejects the phone, Home also offers **Import certificate**.
 
 ### 4. Pair the phone with the car over Bluetooth
 
 Do this the usual way in the car's and the phone's Bluetooth settings. Bluetooth carries
-the audio, and it is how wireless projection finds the car.
+the audio, and it is how a wireless connection finds the car.
 
 ### 5. Connect
 
 **Wired:** the first time, tap **Trust and connect** on **Home** (Setup offers it too), then
-plug the phone into the car's USB port. **Trust and connect**, which trusts this head unit and remembers it, so later drives start
+plug the phone into the car's USB port. **Trust and connect**, which trusts this car and remembers it, so later drives start
 on their own when you plug in (**Start when plugged in** in Settings).
 
 **Wireless:** in **Settings**, turn on **Link the car for wireless** and pick the car.
-With **Start wirelessly when the car connects** on, projection starts when the phone
+With **Start wirelessly when the car connects** on, HeadLink connects when the phone
 and car connect over Bluetooth. You can also use **Connect wirelessly** on **Home**, which appears once the car has been
 trusted over USB.
 HeadLink also listens for the Android Auto button on the car's screen, but that hasn't
@@ -128,7 +128,7 @@ To set a destination, share a place to HeadLink from OsmAnd or a maps app, searc
 
 ## Known issues
 
-- **Wireless start is not always reliable.** The head unit sometimes ignores or drops the
+- **Wireless start is not always reliable.** The car sometimes ignores or drops the
   first attempt. HeadLink retries on its own, though the retry is new and not yet proven in
   the car; **Connect wirelessly** on Home works if it doesn't. If a VPN is running on the phone, exclude HeadLink from it, or Android blocks
   the connection to the car's Wi-Fi.
@@ -146,7 +146,7 @@ To set a destination, share a place to HeadLink from OsmAnd or a maps app, searc
   button or Dawarich. Traffic talks only to HERE or TomTom (the one you choose, or both), only while a route is being followed, using your own
   key. The Home Assistant button talks only to the server you saved, only when you tap it
   or use Check. Dawarich sends your position, only to the server you saved and only while
-  projecting to the car.
+  connected to the car.
 - Weather is read from the Breezy Weather app on the same phone; HeadLink itself makes no
   connection for it.
 - Favorites and destinations stay on the phone, and so does your location unless you turn
@@ -161,7 +161,7 @@ HeadLink saves a diagnostic report for every connection attempt, even if the app
 To share one, turn on **Diagnostics** in **Settings**, then use **Export saved reports**
 on the Diagnostics tab. Attach it to an
 [issue](https://github.com/jw6ventures/headlink/issues) with your phone, Android version,
-and car (make, model, year and head unit). Read it first if you like: it is plain text.
+and car (make, model, year and infotainment system). Read it first if you like: it is plain text.
 
 ## Building from source
 
@@ -188,4 +188,4 @@ HeadLink is licensed under GPL-3.0-only; see [LICENSE](LICENSE). Third-party com
 and their licenses are listed in [docs/licenses.md](docs/licenses.md). Map data is ©
 OpenStreetMap contributors under ODbL 1.0.
 
-No certification or vehicle compatibility is claimed. Use HeadLink at your own risk.
+No certification or car compatibility is claimed. Use HeadLink at your own risk.

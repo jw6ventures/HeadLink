@@ -1,11 +1,11 @@
-# Connecting to the head unit
+# Connecting to the car
 
-A session needs one bidirectional byte stream to the head unit. HeadLink gets it one of two
+A session needs one bidirectional byte stream to the car. HeadLink gets it one of two
 ways:
 
-- **USB:** the head unit is the USB host and the phone is an Android Open Accessory. Android
+- **USB:** the car is the USB host and the phone is an Android Open Accessory. Android
   hands the app a file descriptor for the accessory.
-- **Wireless:** the phone sets things up over Bluetooth, joins the head unit's own Wi-Fi,
+- **Wireless:** the phone sets things up over Bluetooth, joins the car's own Wi-Fi,
   and opens a TCP connection to it.
 
 Everything after that is the same: the same Android Auto session, the same pins and the
@@ -42,7 +42,7 @@ which is also how it is tested off the phone, over FIFOs and sockets.
 
 ### Accessory mode and enumeration
 
-The head unit switches the phone into accessory mode itself. The app sends no AOA control
+The car switches the phone into accessory mode itself. The app sends no AOA control
 transfers and doesn't touch the phone's USB identity (spec.md §5.2).
 
 - `AndroidManifest.xml` routes `USB_ACCESSORY_ATTACHED` to `ConnectionActivity`, filtered by
@@ -82,35 +82,35 @@ every input combination. In order, it refuses when:
 | An attempt is already running | It takes the attach its own way |
 | The setting is off | |
 | No accessory, or a filter mismatch | A mismatch is never claimed automatically |
-| No head unit is pinned | First use stays manual: an unknown USB host must never be trusted or pinned on its own. First use is **Trust and connect** on Setup |
+| No car is pinned | First use stays manual: an unknown USB host must never be trusted or pinned on its own. First use is **Trust and connect** on Setup |
 | The saved stop-after isn't projection | Plugging in must never run a diagnostic hold that leaves the car's screen dark |
-| The source identity failed its self-test | Waiting won't fix it |
-| The source identity has expired and **Allow an expired identity** is off | Nor this. It is judged against the clock at the attach, so it may have loaded while still valid |
+| The phone certificate failed its self-test | Waiting won't fix it |
+| The phone certificate has expired and **Allow an expired certificate** is off | Nor this. It is judged against the clock at the attach, so it may have loaded while still valid |
 
-Only when everything above allows a start but the identity is still loading does it return
+Only when everything above allows a start but the certificate is still loading does it return
 `WAIT`; `IDENTITY_FAILED` and `IDENTITY_EXPIRED` are checked after that.
 
-**The identity wait.** Between drives the process has usually been killed. The attach then
-starts a fresh process, and the attach is handled before `IdentityWork` has loaded the source
-identity. So `AutoStart.WAIT` holds the start, and `ConnectionActivity.retryAutoStart`
-decides again once the identity settles. It gives up after 30 s (`AutoStart.WAIT_MS`).
+**The certificate wait.** Between drives the process has usually been killed. The attach then
+starts a fresh process, and the attach is handled before `IdentityWork` has loaded the phone
+certificate. So `AutoStart.WAIT` holds the start, and `ConnectionActivity.retryAutoStart`
+decides again once the certificate settles. It gives up after 30 s (`AutoStart.WAIT_MS`).
 
 An automatic start never arms first-use trust or any other one-shot option (`PerAttempt.NONE`),
 and never asks for the notification permission: nobody would see a prompt behind the lock
 screen. Only once the attempt is past `TLS` (the service promoted itself well before) does the activity
 move itself to the back (`leaveAfterAutoStart`), so a failure before then stays on screen. That
-includes a head unit refused as unknown, which is asked about there and then (see
+includes a car refused as unknown, which is asked about there and then (see
 [phone-app.md](phone-app.md)).
 
 ### Teardown
 
 Stop (Home or the notification), or a detach, goes through `ProjectionService.requestStop`.
-In `READY`, `SETUP` or `PROJECTING` it first asks the head unit to shut down and forces the
+In `READY`, `SETUP` or `PROJECTING` it first asks the car to shut down and forces the
 stop after 3 s. Then `NativeBridge.stop` joins the session worker and the original descriptor
 is closed. Pulling the cable usually ends a wired session as `IO_ERROR` (`os error 5`). Every
 connection is a new native session with a new TLS session.
 
-**Verified:** wired projection on the truck, in daily use. Start when plugged in has started
+**Verified:** wired sessions on the truck, in daily use. Start when plugged in has started
 sessions on the truck on its own. Whether it starts with the phone **locked** isn't recorded.
 
 ## Wireless
@@ -146,7 +146,7 @@ RFCOMM stays open through the session, answering pings; if the head unit closes 
 Wi-Fi details, the session carries on. The link ends with the session, or when the network or
 TCP is lost, and releases the network request, so the phone leaves the head unit's Wi-Fi.
 
-Wireless never arms first-use trust. **A head unit has to be pinned over USB first.**
+Wireless never arms first-use trust. **A car has to be pinned over USB first.**
 
 ### The Bluetooth bootstrap
 
@@ -201,13 +201,13 @@ hashes salted with a random per-install value (`files/wireless-salt`). They can 
 between runs on this phone and nowhere else. Every inbound field is recorded by number, since
 the field names come from other projects' readings.
 
-### Joining the head unit's Wi-Fi
+### Joining the car's Wi-Fi
 
 `Link.joinWifi` builds a `WifiNetworkSpecifier` from the SSID and BSSID. Open networks (mode 1)
 and WPA/WPA2-Personal (modes 4, 8, 12) are supported. Anything else ends the link with
 `unsupported_security`. The `NetworkRequest` drops the internet capability, so the network is
 **local-only**: the phone's default network (mobile data) carries live traffic and everything
-else, and nothing but this link uses the head unit's network. The request times out after 60 s,
+else, and nothing but this link uses the car's network. The request times out after 60 s,
 which leaves room for the operator to read Android's prompt.
 
 - **Android's approval prompt** appears the first time. Android remembers the approval for
@@ -228,12 +228,12 @@ which leaves room for the operator to read Android's prompt.
 
 ### TCP and a VPN (the EPERM trap)
 
-`Link.connectTcp` creates the socket from `Network.socketFactory`, which binds it to the head
-unit's network.
+`Link.connectTcp` creates the socket from `Network.socketFactory`, which binds it to the
+car's network.
 
 **A VPN on the phone blocks this.** If a non-bypassable VPN covers the app, netd refuses to
 bind any of the app's sockets to another network. The connection fails with
-`Binding socket to network … failed: EPERM`, before a single packet reaches the head unit,
+`Binding socket to network … failed: EPERM`, before a single packet reaches the car,
 even though Android has already reported the network as available. There's no exception for
 local-only networks, and the app can't work around it. The fix is to exclude HeadLink from the
 VPN (split tunnelling). The app's only internet use is opt-in live traffic, the opt-in Home Assistant
@@ -245,7 +245,7 @@ excluded app's local-only bind is untested. When this fails, logcat shows netd's
 
 | Start | Where | What it does |
 | --- | --- | --- |
-| **Connect wirelessly** | Home, under Connect | Starts a link to the paired device used last (`wireless_device` in the settings prefs, kept outside `SavedSettings`). The first time, or on a long press, it asks which device, unless only one paired device is a vehicle. Vehicles are car-audio or hands-free devices: SYNC reports itself as hands-free (0x0408). The button reads **Cancel wireless** while a link sets up, and hides during a session |
+| **Connect wirelessly** | Home, under Connect | Starts a link to the paired device used last (`wireless_device` in the settings prefs, kept outside `SavedSettings`). The first time, or on a long press, it asks which device, unless only one paired device is a car. Car-audio and hands-free devices count as cars: SYNC reports itself as hands-free (0x0408). The button reads **Cancel wireless** while a link sets up, and hides during a session |
 | The truck connects | **Settings → Link the car for wireless** plus **Start wirelessly when the car connects** | See below |
 | The truck's Android Auto button | **Settings → Link the car for wireless** | See [Standby](#standby-the-trucks-android-auto-button) |
 
@@ -256,8 +256,8 @@ only runtime permission wireless needs. The rest are install-time: `CHANGE_NETWO
 
 ### The companion-device link and auto-start
 
-**Settings → Link the car for wireless** (`WirelessAuto.link`, off by default) picks the head
-unit the way Home's button does. It then shows Android's own companion-device dialog for that
+**Settings → Link the car for wireless** (`WirelessAuto.link`, off by default) picks the
+car the way Home's button does. It then shows Android's own companion-device dialog for that
 Bluetooth address (`AssociationRequest`, single device; an already-paired truck can be linked
 directly). Once that's accepted, it calls `startObservingDevicePresence`. The app keeps one
 truck link at a time. The switch shows whether the link exists. Turning it off disassociates,
@@ -270,8 +270,8 @@ Android holds the event until the first unlock. `WirelessAuto.appeared` then:
 1. Marks the truck present and clears the last drive's stop and loop counters.
 2. Decides with `WirelessAutoStart.decide` (pure, host-tested). In order, it refuses when a
    session or link is already running, a USB accessory is attached (the cable wins), Nearby
-   devices isn't granted, no head unit is pinned, the saved stop-after isn't projection, or
-   the identity failed, or has expired and **Allow an expired identity** is off. An identity that is still loading doesn't block: the link waits for it,
+   devices isn't granted, no car is pinned, the saved stop-after isn't projection, or
+   the certificate failed, or has expired and **Allow an expired certificate** is off. A certificate that is still loading doesn't block: the link waits for it,
    for 30 s at most.
 3. Saves a `[wireless_auto]` report for every wake. The report records the rule's decision
    only. A failure after the rule shows up in the session's events.
@@ -280,7 +280,7 @@ Android holds the event until the first unlock. `WirelessAuto.appeared` then:
 
 **Start wirelessly when the car connects** (`SavedSettings.wirelessAutoStart`, key
 `wireless_auto_start`, on by default) decides whether the truck's own start requests (reasons 1
-and 2) are taken. When it's off, only the button starts projection.
+and 2) are taken. When it's off, only the button starts a session.
 
 Two traps live here:
 
@@ -294,7 +294,7 @@ Two traps live here:
 
 ### Standby: the truck's Android Auto button
 
-Android Auto never listens for the head unit: its dex has `createRfcommSocketToServiceRecord`
+Android Auto never listens for the car: its dex has `createRfcommSocketToServiceRecord`
 and no `listenUsing*Rfcomm*`. So the button on SYNC's screen can only reach a phone that
 already holds the RFCOMM link, and it arrives as a `WifiStartRequest` over that link. Android
 Auto keeps the link up the whole time the car is connected. HeadLink does the same for the
@@ -304,8 +304,8 @@ When the linked truck is present, with Nearby devices granted and Bluetooth on
 (`WirelessAuto.standbyFor`), a link **stands by** (`WirelessStandby.kt`, `WirelessLink.Link.waiting`):
 
 - It answers the version request and pings, and sends nothing on its own. It has no deadline,
-  no foreground service and no notification. Home reads "Waiting for the truck. Press Android
-  Auto on the truck's screen to project wirelessly."
+  no foreground service and no notification. Home reads "Waiting for the car. Press Android
+  Auto on the car's screen to connect wirelessly."
 - A start request with reason 0, or no reason, always starts. Reasons 1 and 2 start only if
   all of these hold (`WirelessStandby.acceptAuto`):
   - Start wirelessly when the car connects is on.
@@ -318,10 +318,10 @@ When the linked truck is present, with Nearby devices granted and Bluetooth on
 - An accepted start takes the normal path. The foreground service starts at that point, and a
   partial wake lock is held for up to 90 s until the session starts. While standing by, each
   frame from the truck takes a 5 s wake lock so a dozing phone can answer it.
-- When the projection ends, Wi-Fi and TCP are released, and the link goes back to waiting
+- When the session ends, Wi-Fi and TCP are released, and the link goes back to waiting
   (`Link.rearm`). It reuses the same RFCOMM connection if SYNC kept it, and otherwise makes a
-  new one after the usual gap below. A new connection is never opened while a projection is
-  being set up or running. Stale work for the old projection is cut off by `epoch`.
+  new one after the usual gap below. A new connection is never opened while a session is
+  being set up or running. Stale work for the old session is cut off by `epoch`.
 - If SYNC closes the idle link, it reconnects 15 s later, or 60 s later after 3 short
   connections (under 30 s each) in a row. It gives up after 10 failed connects in a row.
 - Standing by ends when the truck's Bluetooth disconnects (the companion disappear event or
@@ -341,14 +341,14 @@ always worked. So when a conversation ends without the details and nobody cancel
 closes RFCOMM, waits 15 s, and starts over on a new connection, at most twice
 (`BOOTSTRAP_RETRIES`, `BOOTSTRAP_RETRY_GAP_MS`). Each retry gets the four connect tries.
 `WirelessBootstrap.Session.restart` resets the conversation but keeps its events. Home shows
-"The truck didn't finish its wireless setup. Trying again in 15 s (1 of 2)…". One theory is
+"The car didn't finish its wireless setup. Trying again in 15 s (1 of 2)…". One theory is
 that the silent case is SYNC waiting for a button press, which standby now covers. That's
 unproven.
 
 ### Keep-awake
 
 While the wireless TCP connection is up, `WirelessKeepAwake` sends a 16-byte ICMP echo to the
-head unit's address over its network every 50 ms. It uses an unprivileged ICMP datagram socket
+car's address over its network every 50 ms. It uses an unprivileged ICMP datagram socket
 bound to that network, sends only to an IPv4 literal, and never resolves a name.
 
 **Why.** With the screen off, Android puts the Wi-Fi driver into suspend mode. The Pixel 9's
@@ -389,7 +389,7 @@ run, so the doze as the cause of the original failure is still unproven.
   session, not the start.
 - **Power-off is cleaner than wired.** Turning the truck off ends a wireless session with
   SYNC's own shutdown request (`USER_SELECTION`). Wired shows an I/O error instead.
-- **Phone audio stays on Bluetooth A2DP** during wireless projection, and works (see
+- **Phone audio stays on Bluetooth A2DP** during wireless sessions, and works (see
   [audio-and-speech.md](audio-and-speech.md)). A2DP and HFP changes are logged in
   `[wireless_connect]`.
 
@@ -422,7 +422,7 @@ associate` and `simulate-device-event <id> 2`, exercises the companion wake.
 
 | Feature | Status |
 | --- | --- |
-| SYNC advertises the bootstrap; RFCOMM bootstrap; Wi-Fi join; TCP; projection | Truck (drives up to 58 min) |
+| SYNC advertises the bootstrap; RFCOMM bootstrap; Wi-Fi join; TCP; session | Truck (drives up to 58 min) |
 | Android's Wi-Fi prompt remembered | Truck: later starts, including automatic ones, needed no tap |
 | VPN exclusion fixes EPERM | Truck. Lockdown mode untested |
 | Connect wirelessly on Home | Truck |
