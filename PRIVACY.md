@@ -18,8 +18,8 @@ These are stored in the app's private storage. Android backup and device transfe
 turned off for all of it, so none of it is copied to a cloud backup or a new phone.
 
 - **Settings** you choose in the app.
-- **The phone's source identity** (a certificate and private key) and **the certificates
-  of head units you have trusted**. These are how the car and the phone recognise each
+- **The phone certificate** (a certificate and its private key) and **the certificates
+  of cars you have trusted**. These are how the car and the phone recognise each
   other.
 - **Map, routing and address files** you import. HeadLink never downloads them.
 - **Saved places**, until you remove them.
@@ -33,7 +33,7 @@ turned off for all of it, so none of it is copied to a cloud backup or a new pho
   records which areas you have driven in, but no routes, times of day or positions within
   an area. **Forget learned pace** on the Routing screen deletes it.
 - **Diagnostic reports** of each connection attempt. A report records how the connection
-  went (timings, counters, what the head unit offered, errors). It does not contain your
+  went (timings, counters, what the car offered, errors). It does not contain your
   location, destinations, routes, callers, phone numbers, contacts, notification content,
   or anything you said. Device
   serial numbers are redacted and Wi-Fi network names are replaced by a salted hash.
@@ -71,7 +71,7 @@ permission at that point, and you can withdraw it at any time in Android's setti
 - **Location.** Used only when the car does not report its own position, and to route a
   destination before you plug in. The position stays on the phone, unless you turn on
   [Dawarich](#dawarich), and is never put in a report.
-- **Notification access.** Used to show what is playing on the head unit, to show
+- **Notification access.** Used to show what is playing on the car's screen, to show
   notifications on the dashboard if you turn that on, and for call buttons when the call
   controls grant is not set up. Notifications are held in memory for the drive only and
   are never saved or reported. Android does not offer a narrower permission, so while
@@ -81,7 +81,7 @@ permission at that point, and you can withdraw it at any time in Android's setti
   decline or hang up from the dashboard. Callers, numbers and keypad digits are never
   saved or reported.
 - **Phone state.** Used only for the signal-strength bars on the dashboard.
-- **Nearby devices (Bluetooth).** Used to find and link your car for wireless projection.
+- **Nearby devices (Bluetooth).** Used to find and link your car for a wireless connection.
   Device names and addresses are not put in reports.
 - **Weather.** Read from the Breezy Weather app on your phone, if installed and allowed.
   No network is used for it.
@@ -158,7 +158,7 @@ Dawarich is a location history server you run yourself, or have an account on. S
 it is off by default. You set it up with the server's address and an API key from your
 account there, and HeadLink shows what will be sent and where before it is turned on.
 
-While it is on, and only while HeadLink is projecting to a car, HeadLink records one point
+While it is on, and only while HeadLink is connected to a car, HeadLink records one point
 every 30 seconds (or the interval you set, from 5 seconds to 10 minutes) and sends it to
 that server, over https only. A point holds:
 
@@ -182,7 +182,7 @@ internet connection, unless you tap **Check** or **Test** on one of their cards.
 - **Text-to-speech.** Spoken turn prompts and alerts are produced by whichever speech
   engine is the system default on your phone. HeadLink may send upcoming turn prompts
   to that engine in advance. The resulting audio is cached temporarily and is not
-  kept after projection. If the engine uses the network, its publisher's policy applies.
+  kept after the session ends. If the engine uses the network, its publisher's policy applies.
 - **Sharing.** If you export a diagnostic report or a route capture, or share a
   destination into HeadLink, the app you share with or from handles that data under its
   own policy.

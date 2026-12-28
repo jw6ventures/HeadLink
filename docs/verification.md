@@ -275,7 +275,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Feature | Verified | Note |
 | --- | --- | --- |
 | Wired USB session, TLS, discovery | Truck | Ford rejects a self-generated identity (auth status −3); an imported one works |
-| Allow an expired identity | Host | loading, import, gates, texts and reports; what needs a phone or a car is under Open items |
+| Allow an expired certificate | Host | loading, import, gates, texts and reports; what needs a phone or a car is under Open items |
 | First-use trust and pinning | Truck | pin survives lab runs |
 | Start when plugged in | Truck | wired auto-launch seen on the October wireless builds |
 | Video at 800x480 and 1080p | Truck | 1080p needed the correct `UPDATE_UI_CONFIG` reply |
@@ -391,13 +391,13 @@ Built but not proven on the truck:
   height.
 - Calls and dashboard notifications. Speech has been heard on the truck, but there is no
   recorded check of prompt timing or wording on a drive.
-- Allow an expired identity, by hand on a phone; none of it has been done yet:
+- Allow an expired certificate, by hand on a phone; none of it has been done yet:
   - Turning the switch on asks first. Cancel, Back and a tap outside each leave it off, and a
     dragged switch asks too. Turning it off doesn't ask, and the card says why at once.
   - With it on, importing an expired PEM asks before installing. Cancel, Back and a tap outside
     each leave the current identity; a rotation asks again; confirming installs it and keeps
     the pins.
-  - The warning shows on the Source identity card and on Home, idle and while connecting.
+  - The warning shows on the Phone certificate card and on Home, idle and while connecting.
   - The lab intent with an expired identity is refused without `lab_allow_expired_identity`,
     even with the setting on, and starts with it, even with the setting off.
 - Live traffic on a drive, weather from the real Breezy, OsmAnd search and search ahead.
@@ -420,6 +420,6 @@ Known unknowns:
 - No minified APK has ever run. Minification is off; `app/proguard-rules.pro` is checked
   for name survival only.
 - Whether the truck accepts an expired source identity. The one it accepted has a fixed expiry
-  (December 2026). Not yet checked: with **Allow an expired identity** on, connect with the
+  (December 2026). Not yet checked: with **Allow an expired certificate** on, connect with the
   expired identity and record whether it is accepted, ends in a TLS alert (`TLS_ALERT_PEER`), or
   completes TLS and gets `AUTH_COMPLETE` −3. This is a manual check after the release.

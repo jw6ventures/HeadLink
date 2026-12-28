@@ -179,7 +179,7 @@ project`, valid 2024-01-01 to 2049-01-01. The fixed start date is so a head unit
 lagging clock never sees a not-yet-valid certificate. **Replace source identity** generates
 a new one and keeps the pins.
 
-**Imported.** **Import source identity** on the Settings tab takes one PEM of up to
+**Imported.** **Import certificate** on the Settings tab takes one PEM of up to
 64 KiB: the leaf, optional intermediates in issuer order, and the matching unencrypted
 RSA-2048 key. `Identity::from_pem` checks that the chain links and verifies, that the key
 matches, that every certificate has started, and, last, that none has expired. Because expiry
@@ -187,7 +187,7 @@ is judged last, an error of kind `expired` means nothing else is wrong with the 
 `IdentityImport.install` stages the file, runs the self-test, and only then renames it into
 place. A failed import leaves the active identity alone and nothing staged. An expired file
 that has to be confirmed first waits in memory, never on disk. The chain is sent during the handshake. How to obtain and load
-the file is in [data.md](data.md#source-identity-pem).
+the file is in [data.md](data.md#phone-certificate-pem).
 
 **Why SYNC 4.0 needs an imported one.** With the generated identity, TLS completes, and
 then Ford sends a plaintext AUTH_COMPLETE with **status −3** and ends the session. Its
@@ -196,14 +196,14 @@ Finished message. It says nothing about whether Ford's Android Auto layer trusts
 certificate. A currently valid, root-issued CarService identity is accepted on the same unit
 with nothing else changed, and the encrypted discovery response that follows decrypts, which
 proves the acceptance independently. Another self-signed certificate, a renamed issuer, or
-ignoring −3 cannot fix this. The app explains a −3 as "The head unit didn't accept this
-phone's identity" (`StatusText.kt`).
+ignoring −3 cannot fix this. The app explains a −3 as "The car didn't accept this
+phone's certificate. It may need one you import" (`StatusText.kt`).
 
 **Expiry is refused unless the operator allows it.** An identity is expired when the phone's
 clock is past the `notAfter` of any certificate in the file, leaf or chain. By default that
 fails every load, at app start, at import and at each attempt's start, and no session can
 start until another identity is imported, a new one is generated, or **Allow an expired
-identity** is turned on in Settings. With it on, the identity loads, passes the self-test and
+certificate** is turned on in Settings. With it on, the identity loads, passes the self-test and
 is presented with its chain like any other, and the head unit decides. Only `notAfter` is
 relaxed: a certificate that has not started yet, a broken chain or a wrong key is still
 refused, and how the head unit is judged does not change. Whether any head unit accepts an
