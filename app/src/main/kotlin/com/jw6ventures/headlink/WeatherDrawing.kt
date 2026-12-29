@@ -87,14 +87,11 @@ object WeatherDrawing {
         val placeSize = WeatherSpace.sizedBy(layout, box, view.hours.isNotEmpty()) * 0.08f
         var place = view.place?.let { placeLayout(paint, layout.text, it, w, placeSize, twoLines = true) }
         // Under a strip the condition text goes: the glyph says it, and the row keeps its room.
-        val lines = listOfNotNull(
-            view.text?.takeIf { view.strip == null }?.let { it to main },
-            view.detail?.let { it to palette.dim },
-        )
+        val condition = view.text?.takeIf { view.strip == null }
         val space = WeatherSpace.of(
             layout, box,
             WeatherParts(
-                strip = view.strip != null, lines = lines.size, hours = view.hours.isNotEmpty(),
+                strip = view.strip != null, condition = condition != null, detail = view.detail != null, hours = view.hours.isNotEmpty(),
                 rain = view.hours.any { it.rain != null }, placeLines = place?.first?.size ?: 0, placeSize = place?.second?.px ?: 0f,
                 placeDesigned = view.place?.let { placeDesigned(paint, layout.text, it, w, placeSize) } ?: 0f,
             ),
@@ -121,16 +118,16 @@ object WeatherDrawing {
             y += nowH
         }
         paint.use(space.lineSize)
-        for ((text, colour) in if (space.lines == 1) oneLine(lines) else lines.take(space.lines)) {
+        val lines = listOfNotNull(
+            condition?.takeIf { space.condition }?.let { it to main },
+            view.detail?.takeIf { space.detail }?.let { it to palette.dim },
+        )
+        for ((text, colour) in lines) {
             y += space.lineStep
             paint.color = colour
             canvas.drawText(fit(paint, text, w), x, y - space.lineSize.px * 0.2f, paint)
         }
     }
-
-    /** [lines] on one, to be cut where it is too long: it has the first one's colour. */
-    private fun oneLine(lines: List<Pair<String, Int>>): List<Pair<String, Int>> =
-        listOf(lines.joinToString(WeatherText.PLACE_SEPARATOR) { it.first } to lines.first().second)
 
     /**
      * The next hours in equal cells across [w], between [top] and [bottom]: the hour over

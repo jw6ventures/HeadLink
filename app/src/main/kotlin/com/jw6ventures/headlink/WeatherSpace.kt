@@ -4,8 +4,9 @@ package com.jw6ventures.headlink
 data class WeatherParts(
     /** An alert's strip along the top. */
     val strip: Boolean,
-    /** The condition and the feels-like line, those there are. */
-    val lines: Int,
+    /** The condition's line, and the one with the feels-like temperature and the day's high and low. */
+    val condition: Boolean,
+    val detail: Boolean,
     val hours: Boolean,
     /** Any hour has a rain line under its temperature. */
     val rain: Boolean,
@@ -14,14 +15,19 @@ data class WeatherParts(
     val placeSize: Float,
     /** The height the place and age were designed to take, before the floor raised them. */
     val placeDesigned: Float,
-)
+) {
+    val lines: Int get() = (if (condition) 1 else 0) + (if (detail) 1 else 0)
+
+    /** The reading alone. */
+    fun bare(): WeatherParts = copy(condition = false, detail = false, hours = false, placeLines = 0)
+}
 
 /**
  * How the weather view divides [height] pixels, with every line at the floor or above it.
  *
  * The temperature is far above any floor, so it keeps the size it was designed at, and the lines
- * the floor raised find their room elsewhere: first between them, then by showing less
- * ([lesser]). It is made smaller only before the hours would go.
+ * the floor raised find their room elsewhere: first between them, then by showing less, the
+ * feels-like line first ([of]). It is made smaller only before the hours would go.
  *
  * Pure Kotlin with no Android API, so it is host-tested.
  */
@@ -39,7 +45,8 @@ class WeatherSpace private constructor(
     val hours: Boolean get() = parts.hours
     val rain: Boolean get() = parts.rain
     val placeLines: Int get() = parts.placeLines
-    val lines: Int get() = parts.lines
+    val condition: Boolean get() = parts.condition
+    val detail: Boolean get() = parts.detail
 
     /** From one of the view's lines to the next, in ems. */
     val pitch: Float = 1f + 0.2f * air
@@ -109,6 +116,9 @@ class WeatherSpace private constructor(
         private const val HOURS_GAP = 0.03f
         private const val PLACE_GAP = 0.02f
 
+        /** The view is full with less air than this: its lines are close and an hour's glyph too small to make out. */
+        private const val FULL = 0.25f
+
         /** Lines of [DashboardLayout.tileLineHeight] a view needs before it has room for its hours. */
         private const val HOURS_LINES = 3.6f
 
@@ -126,20 +136,33 @@ class WeatherSpace private constructor(
             val least = layout.text.least / NOW_TEXT
             val designed = maxOf(designedNow(box, h, parts, hoursFit(layout, box)), least)
             fun space(shown: WeatherParts, air: Float) = WeatherSpace(layout.text, box.height, h, shown, designed, air)
-            /** [shown] with the "Now" block as designed and as much air as that leaves, or null where it leaves none. */
-            fun whole(shown: WeatherParts): WeatherSpace? {
+            /** [shown] with the "Now" block as designed and as much air as that leaves, or null where that is under [leastAir]. */
+            fun whole(shown: WeatherParts, leastAir: Float = 0f): WeatherSpace? {
                 val airy = space(shown, 1f)
                 if (airy.nowRoom >= designed) return airy
                 val close = space(shown, 0f)
                 if (close.nowRoom < designed) return null
                 // The room falls evenly with the air.
-                return space(shown, (close.nowRoom - designed) / (close.nowRoom - airy.nowRoom))
+                val air = (close.nowRoom - designed) / (close.nowRoom - airy.nowRoom)
+                return if (air < leastAir) null else space(shown, air)
             }
-            /** The least of [choices], with the "Now" block as tall as is left. */
-            fun squeezed(choices: List<WeatherParts>): WeatherSpace? = choices.lastOrNull()?.let { space(it, 0f) }?.takeIf { it.nowRoom >= least }
-            val (withHours, without) = lesser(parts.copy(hours = parts.hours && hoursFit(layout, box))).partition { it.hours }
-            return withHours.firstNotNullOfOrNull(::whole) ?: squeezed(withHours)
-                ?: without.firstNotNullOfOrNull(::whole) ?: space(without.last(), 0f)
+            val short = parts.copy(hours = parts.hours && hoursFit(layout, box), placeLines = minOf(parts.placeLines, 1))
+            val still = short.copy(hours = false)
+            if (!short.hours) return withoutHours(still.copy(placeLines = parts.placeLines), still).firstNotNullOfOrNull(::whole) ?: space(still.bare(), 0f)
+
+            // At the default step the view shows all that it did before there was a floor.
+            val leastAir = if (layout.textFloor == TextFloor.STANDARD) 0f else FULL
+            val plain = short.copy(detail = false)
+            val dry = plain.copy(rain = false)
+            return whole(short.copy(placeLines = parts.placeLines), leastAir) ?: whole(short, leastAir) ?: whole(plain) ?: whole(dry)
+                ?: space(dry, 0f).takeIf { it.nowRoom >= least }
+                ?: withoutHours(still).firstNotNullOfOrNull(::whole) ?: space(still.bare(), 0f)
+        }
+
+        /** [first], each showing less than the one before, and then with the feels-like line and the condition gone. */
+        private fun withoutHours(vararg first: WeatherParts): List<WeatherParts> {
+            val plain = first.last().copy(detail = false)
+            return first.toList() + plain + plain.copy(condition = false)
         }
 
         /** The "Now" block's height before the floor: what every other part left it, up to a third of the view. */
@@ -149,16 +172,6 @@ class WeatherSpace private constructor(
             val strip = if (parts.strip) STRIP + STRIP_GAP else 0f
             val others = row + strip + PLACE_GAP + HOURS_GAP + parts.lines * LINE * 1.2f
             return (box.height - parts.placeDesigned - h * others).coerceIn(0f, h * NOW)
-        }
-
-        /** [parts], then with less and less, those with the hours first. */
-        private fun lesser(parts: WeatherParts): List<WeatherParts> {
-            val short = parts.copy(placeLines = minOf(parts.placeLines, 1))
-            val joined = short.copy(lines = minOf(parts.lines, 1))
-            val still = short.copy(hours = false)
-            val dry = if (parts.hours && parts.rain) listOf(joined.copy(rain = false)) else emptyList()
-            return listOf(parts, short, joined) + dry +
-                listOf(still, joined.copy(hours = false), still.copy(lines = 0), still.copy(lines = 0, placeLines = 0))
         }
     }
 }

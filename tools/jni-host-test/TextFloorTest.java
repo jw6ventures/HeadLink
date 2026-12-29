@@ -112,14 +112,14 @@ public final class TextFloorTest {
     }
 
     private static void theWeatherGivesThingsUpInOrder() {
-        WeatherParts all = new WeatherParts(false, 2, true, true, 2, 16, 33);
+        WeatherParts all = new WeatherParts(false, true, true, true, true, 2, 16, 33);
         DashboardLayout layout = new DashboardLayout(0, 0, 800, 480, true, com.jw6ventures.headlink.OfferLayout.values()[0],
             new com.jw6ventures.headlink.Arrangement(), false, TextFloor.LARGE);
         int before = 4;
         boolean lost = false;
         for (int height = 480; height > 40; height -= 4) {
             WeatherSpace space = WeatherSpace.Companion.of(layout, new Box(0, 0, 300, height), all);
-            int shown = (space.getHours() ? 1 : 0) + (space.getLines() > 0 ? 1 : 0) + (space.getPlaceLines() > 0 ? 1 : 0) + 1;
+            int shown = (space.getHours() ? 1 : 0) + (space.getCondition() ? 1 : 0) + (space.getPlaceLines() > 0 ? 1 : 0) + 1;
             check(shown <= before, "a shorter tile shows no more: " + height);
             check(space.getLineSize().getPx() >= 16 && space.getHourSize().getPx() >= 16 && space.getRainSize().getPx() >= 16, "every line at the floor at " + height);
             if (space.getHours()) check(space.getHoursTop() >= space.getNowTop() + space.getNowHeight(), "the hours under the reading at " + height);
@@ -128,7 +128,7 @@ public final class TextFloorTest {
         }
         check(lost, "and the shortest shows less");
         WeatherSpace tall = WeatherSpace.Companion.of(layout, new Box(0, 0, 300, 480), all);
-        check(tall.getHours() && tall.getLines() == 2 && tall.getPlaceLines() == 2, "a tall one shows it all");
+        check(tall.getHours() && tall.getCondition() && tall.getDetail() && tall.getPlaceLines() == 2, "a tall one shows it all");
         check(tall.hoursShown(4, 300, 200) == 4, "and every hour where none was raised");
     }
 

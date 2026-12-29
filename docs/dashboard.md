@@ -235,12 +235,12 @@ on the phone:
 - **Too tall at the floor:** a list shows fewer, taller rows. A card of three places shows two at
   every step at 480 lines, and at 1080 in a tile of the usual height
   (`DashboardLayout.poiPlacesShown`).
-- **The weather view** (`WeatherSpace`) keeps its temperature at the designed size. The lines raised
-  under it first close up. Then the place goes on one line, and the condition and the feels-like
-  line share one, cut where it is too long. After those the rain line goes, the temperature
-  shrinks, and last the hours go. Only the short tile beside a strip of media gets that far, at Large
-  and Larger, and the rain line alone at 1080 lines and Larger, with an alert over an old reading's
-  long place. Fewer hours are shown where a raised one is too wide.
+- **The weather view** (`WeatherSpace`) keeps its temperature at the designed size and its hours at
+  every step. The lines raised around them first close up. At Large and Larger, when that leaves them
+  too close and an hour's glyph too small to make out, a place on two lines goes on one, and then the
+  feels-like line goes. At Larger that is the usual tile; at Large mostly the short one beside a
+  strip of media, which may also lose its rain line. Fewer hours are shown where a raised one is too
+  wide.
 - **Exempt, and nothing else** (`ExemptText`): the map's credit, the traffic provider's credit, and
   SPEED and LIMIT on the US sign, whose number is not exempt. Labels on the map itself are the map
   engine's and are not covered, nor are the phone's own screens.

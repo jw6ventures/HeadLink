@@ -65,17 +65,21 @@ public final class WeatherTextTest {
         Box box = l.getWeatherContent();
         List<String> texts = canvas.texts.stream().filter(t -> t.top() >= box.getY() && t.left() >= box.getX() - 1 && t.right() <= box.getRight() + 1).map(Canvas.Text::text).toList();
         check(canvas.texts.stream().anyMatch(t -> t.text().equals("100%") && t.top() < l.getHeader()), at + "the battery's 100% is whole");
-        // The short and narrow tiles beside a strip of media have not the room for it all at the larger steps.
-        boolean usual = l.getArrangement().getMedia() != MediaForm.STRIP;
         float wanted = designedTemperature(l, sky, place);
-        if ((usual || floor == TextFloor.STANDARD) && wanted >= (float) height / floor.getShare()) {
+        if (wanted >= (float) height / floor.getShare()) {
             check(canvas.texts.stream().anyMatch(t -> t.text().equals("104°F") && Math.abs(t.size() - wanted) < 0.02f), at + "the temperature is not at " + wanted + ": " + canvas.texts);
         }
-        boolean listed = usual && sky.hours && !tooShortForHours(l, sky);
-        if (listed) check(texts.contains("104°"), at + "no hours in " + texts);
-        // The fullest view there is, at 1080 lines, is a few pixels short of its rain line.
-        boolean fullest = sky == Sky.ALERT_AND_RAIN && place.equals(LONG) && floor == TextFloor.LARGER && height == 1080;
-        if (listed && sky.rain && !fullest) check(texts.contains("100%"), at + "no rain in " + texts);
+        if (!sky.hours || tooShortForHours(l, sky)) return;
+        // A column too narrow for an hour has always cut it to "1…".
+        check(texts.stream().anyMatch(t -> t.startsWith("1") && !t.equals("104°F")), at + "no hours in " + texts);
+        boolean detail = texts.stream().anyMatch(t -> t.startsWith("Feels"));
+        if (floor == TextFloor.STANDARD) check(detail, at + "the feels-like line went in " + texts);
+        // Beside a strip of media the tile is shorter, and may have no room for the rain either.
+        if (l.getArrangement().getMedia() == MediaForm.STRIP) return;
+        if (floor == TextFloor.LARGE && place.equals(SHORT)) check(detail, at + "the feels-like line went in " + texts);
+        if (floor == TextFloor.LARGER && place.equals(SHORT)) check(!detail, at + "the feels-like line gives way in " + texts);
+        if (!sky.strip) check(texts.contains("Partly cloudy"), at + "no condition in " + texts);
+        if (sky.rain) check(texts.contains("100%"), at + "no rain in " + texts);
     }
 
     private static boolean tooShortForHours(DashboardLayout l, Sky sky) { return sky.hours && l.getWeatherContent().getHeight() < l.getTileLineHeight() * 3.6f; }

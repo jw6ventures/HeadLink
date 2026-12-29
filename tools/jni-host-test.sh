@@ -50,8 +50,8 @@
 #   the step; two of three places on the POI card at 480 lines; and no text size in the app's
 #   sources that did not come from the model.
 # * WeatherTextTest: the weather view on the same stand-ins, dry, with rain, under an alert and with
-#   no hours known: its temperature at the size it had before there was a minimum, its hours kept
-#   where the tile is of the usual height, and the header's "100%" drawn whole.
+#   no hours known: its temperature at the size it had before there was a minimum, its hours
+#   kept, the feels-like line what gives way for them, and the header's "100%" drawn whole.
 # * DriveDetailsTest: the drive details tile's figures and where each is a dash.
 # * DashboardWordsTest: the dashboard's words - every key in res/values and nothing there
 #   unused, a table refused when it is built with an entry or a placeholder missing, and what
