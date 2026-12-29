@@ -407,8 +407,8 @@ barely audible while turn prompts were fine, which is why both now use
 Each change saves at once. What it does to a projection already running differs:
 
 - **At once, on the car's screen within a second:** Speed unit, Clock, Show speed limit,
-  Over-limit margin, Show lane guidance, Map side, Car marker colour, Day/night and the whole
-  Map zoom card (`LiveDisplay`; how each looks: [dashboard.md](dashboard.md#settings-changed-while-projecting)).
+  Over-limit margin, Show lane guidance, Map side, Minimum text size, Car marker colour, Day/night
+  and the whole Map zoom card (`LiveDisplay`; how each looks: [dashboard.md](dashboard.md#settings-changed-while-projecting)).
   So do Hidden apps, the Weather card (`Weather.settings`), the Home Assistant button's switch,
   everything on the Dawarich card, and the Maps tab's Route preferences and Voice guidance.
 - **At the next connection:** Map share, the Dashboard panes card, Read aloud and While
@@ -429,6 +429,7 @@ Each change saves at once. What it does to a projection already running differs:
 | Show lane guidance | on | Near a maneuver, the lanes of the road being driven and the ones the route uses on the turn card, where the map has them. Off removes the row; the cluster has its own switch. |
 | Map side | map left | Map right is the other choice. Hidden with the demo scene, unless a dashboard is projecting. |
 | Map share | half | A third or two thirds are the other choices: how much of the width the map takes. The media pane and tiles have the rest, with no button smaller than at half. Hidden with the demo scene. Takes effect the next time you connect. |
+| Minimum text size | Standard | Large and Larger are the other choices: the smallest text on the dashboard, 1/36, 1/30 or 1/26 of the height it is drawn in. Smaller text is raised to it and larger text is left alone ([dashboard.md](dashboard.md#minimum-text-size)). Each choice shows its percent of Standard and, once the app has projected, its pixels on that screen: "Large · 120% · 16 px on 800×480". |
 | Car marker colour | blue | White, yellow, orange, green, red or magenta |
 | Day/night | automatic | Day and night are the other choices. Automatic follows the car's night signal. The dashboard's ☀/☾ button writes the same setting: this row follows it while the screen is open, and is re-read whenever the screen returns. |
 
@@ -683,6 +684,8 @@ Further cards:
   the default. `tools/jni-host-test/AppSettingsTest.java` pins the stored form.
 - **Not settings fields**, so no screen write resets them:
   - `last_resolved_night`: the palette the last session ended in.
+  - `last_projected_screen`: the size of the screen last projected to, which *Minimum text size*
+    gives its pixels for.
   - `wireless_device`: the car's Bluetooth address.
 - **Separate files:** `traffic` (holds the key), `home_assistant` (holds the sealed
   token), `dawarich` (holds the sealed key), `poi`, `favorites`, `map` (map

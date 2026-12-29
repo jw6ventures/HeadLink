@@ -27,6 +27,7 @@ import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DashNotification;
 import com.jw6ventures.headlink.DashboardPalette;
 import com.jw6ventures.headlink.DashboardWord;
+import com.jw6ventures.headlink.DisplayChange;
 import com.jw6ventures.headlink.FlexRules;
 import com.jw6ventures.headlink.FlexSource;
 import com.jw6ventures.headlink.GeoBox;
@@ -52,6 +53,7 @@ import com.jw6ventures.headlink.PoiPrimary;
 import com.jw6ventures.headlink.PoiRules;
 import com.jw6ventures.headlink.PoiSearch;
 import com.jw6ventures.headlink.PoiView;
+import com.jw6ventures.headlink.TextFloor;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class DashboardPoiTest {
@@ -82,7 +84,9 @@ public final class DashboardPoiTest {
         aDragOrALongPressOnAMarkerIsTheMaps();
         goRoutesToTheChosenPlaceAndCloseCloses();
         anUnnamedPlaceIsCalledWhatItIs();
-        theListTakesThreeAndItsOwnButton();
+        theListTakesAsManyAsAreLegibleAndItsOwnButton();
+        fewerPlacesAreShownWhereTheTextIsLarger();
+        aLargerTextKeepsAPlaceOnShowChosen();
         aNoticeHasItsLineAndCloseAlone();
         aCallWinsAndTheWeatherViewTakesTurns();
         anUntouchedCardCloses();
@@ -101,14 +105,15 @@ public final class DashboardPoiTest {
 
     // --- layout ---------------------------------------------------------------------
 
-    /** 1080p, Ford's 726x480 content rectangle and the 800x480 minimum, map on both sides, both offer layouts. */
+    /** 1080p, Ford's 726x480 content rectangle and the 800x480 minimum, map on both sides, both offer layouts, every text size. */
     private static List<DashboardLayout> everyDisplay() {
         List<DashboardLayout> all = new ArrayList<>();
         for (OfferLayout offer : OfferLayout.values()) {
             for (boolean left : new boolean[] {true, false}) {
-                all.add(new DashboardLayout(0, 0, 1920, 1080, left, offer));
-                all.add(new DashboardLayout(74, 0, 726, 480, left, offer));
-                all.add(new DashboardLayout(0, 0, 800, 480, left, offer));
+                all.addAll(EveryTextStep.of(
+                    new DashboardLayout(0, 0, 1920, 1080, left, offer),
+                    new DashboardLayout(74, 0, 726, 480, left, offer),
+                    new DashboardLayout(0, 0, 800, 480, left, offer)));
             }
         }
         return all;
@@ -307,7 +312,7 @@ public final class DashboardPoiTest {
         d.touch("up", map.getCenterX(), map.getCenterY(), NOON + 3100);
         s = d.nextFrame(NOON + 3200);
         card = s.getPoiCard();
-        check(card.getRows().size() == 3, "a tap on a pile lists three of it: " + card.getRows().size());
+        check(card.getRows().size() == 2, "a tap on a pile lists the two of it there is room for: " + card.getRows().size());
         check(card.getRows().get(0).getName().equals(NAME) && card.getRows().get(1).getName().equals("Shopmarker"),
             "nearest first: " + card.getRows().get(0).getName() + ", " + card.getRows().get(1).getName());
         check(s.getFlexLabel().equals("places"), "labelled places when the kinds differ: " + s.getFlexLabel());
@@ -367,7 +372,7 @@ public final class DashboardPoiTest {
             && "place".equals(Wording.WORDS.get(PoiRules.INSTANCE.cardLabel(null))), "tile labels");
     }
 
-    private static void theListTakesThreeAndItsOwnButton() {
+    private static void theListTakesAsManyAsAreLegibleAndItsOwnButton() {
         DashboardLayout l = new DashboardLayout(0, 0, 800, 480, true);
         Dashboard d = placed(l, List.of());
         List<PoiEntry> entries = new ArrayList<>();
@@ -380,20 +385,48 @@ public final class DashboardPoiTest {
         Dashboard.Snapshot s = d.nextFrame(NOON);
         PoiCardView card = s.getPoiCard();
         check(s.getFlex() == FlexSource.POI && s.getFlexLabel().equals("gas ahead"), "a search-ahead card takes the tile with its label");
-        check(card.getRows().size() == 3, "three places at most");
+        check(card.getRows().size() == 2, "of the three it keeps, the two there is room for at 480 lines");
         check(card.getRows().get(1).getDetail().equals("3 mi ahead · 4 min detour"), "each with the detail it was given");
         check(card.getRows().get(0).getOpen() == null, "and no open line when asked for none");
         check(card.getSelected() == 0 && card.getPrimary().equals("Add stop"), "the first chosen, under Add stop");
-        Box third = l.poiCardRow(2, 3);
-        tap(d, third, NOON + 100);
-        check(d.nextFrame(NOON + 100).getPoiCard().getSelected() == 2, "a row tap chooses another");
+        Box second = l.poiCardRow(1, 2);
+        tap(d, second, NOON + 100);
+        check(d.nextFrame(NOON + 100).getPoiCard().getSelected() == 1, "a row tap chooses another");
         check(d.takePoiAction() == null, "and starts nothing");
         tap(d, l.poiCardButton(0), NOON + 200);
         PoiAction action = d.takePoiAction();
-        check(action != null && action.getEntry().getPoi().getId() == 12, "the primary button acts on the chosen place");
+        check(action != null && action.getEntry().getPoi().getId() == 11, "the primary button acts on the chosen place");
         check(action.getPrimary() == PoiPrimary.ADD_STOP && action.getTag().equals("ahead"), "with its own word and tag");
         d.showPoiCard(new PoiCardContent("gas ahead", List.of(), PoiPrimary.ADD_STOP, "ahead"), NOON);
         check(d.poiCard() == null, "an empty list shows no card");
+    }
+
+    /** Every row holds its two lines at the floor, is no shorter than one of three, and is hit where it is drawn. */
+    private static void fewerPlacesAreShownWhereTheTextIsLarger() {
+        for (DashboardLayout l : everyDisplay()) {
+            String at = size(l) + l.getTextFloor() + " ";
+            int shown = l.poiPlacesShown(PoiCardContent.MAX_ENTRIES);
+            check(shown >= 1 && shown <= PoiCardContent.MAX_ENTRIES && l.poiPlacesShown(1) == 1, at + "at least one place: " + shown);
+            if (l.getHeight() == 480) check(shown == 2, at + "two of three at 480 lines: " + shown);
+            Box row = l.poiCardRow(0, shown);
+            check(row.getHeight() >= 2 * l.getText().getLeast(), at + "room for both lines: " + row.getHeight());
+            check(row.getHeight() >= l.poiCardRow(0, PoiCardContent.MAX_ENTRIES).getHeight(), at + "and no smaller to press");
+        }
+    }
+
+    /** A place that is no longer shown is not left chosen. */
+    private static void aLargerTextKeepsAPlaceOnShowChosen() {
+        DashboardLayout l = new DashboardLayout(74, 0, 726, 480, true);
+        Dashboard d = placed(l, List.of());
+        List<PoiEntry> entries = new ArrayList<>();
+        for (int i = 0; i < 3; i++) entries.add(new PoiEntry(poi(10 + i, LAT + i * 0.01, LON, "Stopmarker " + i, PoiKind.GAS, "fuel", null), unit -> "a mile", false));
+        d.showPoiCard(new PoiCardContent("gas ahead", entries, PoiPrimary.ADD_STOP, "ahead"), NOON);
+        int last = d.nextFrame(NOON).getPoiCard().getRows().size() - 1;
+        tap(d, l.poiCardRow(last, last + 1), NOON + 100);
+        check(d.nextFrame(NOON + 100).getPoiCard().getSelected() == last, "the last place chosen");
+        d.displayChanged(new DisplayChange(null, null, null, null, null, null, null, null, TextFloor.LARGER));
+        PoiCardView card = d.nextFrame(NOON + 200).getPoiCard();
+        check(card.getSelected() < card.getRows().size(), "a place on show is the one chosen");
     }
 
     /** P11.5a: nothing ahead is shown too, as a notice: its one line and Close alone. */

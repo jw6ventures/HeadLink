@@ -35,6 +35,7 @@ import com.jw6ventures.headlink.SpeedLimitMargin;
 import com.jw6ventures.headlink.SpeedLimitSettings;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.Stage;
+import com.jw6ventures.headlink.TextFloor;
 import com.jw6ventures.headlink.TileContent;
 import com.jw6ventures.headlink.VoiceSettings;
 import com.jw6ventures.headlink.WeatherSettings;
@@ -54,6 +55,7 @@ public final class AppSettingsTest {
         weatherIsStoredWhole();
         adaptiveZoomIsStoredWhole();
         thePanesAreStoredWhole();
+        theTextSizeIsStoredByName();
         markerColoursHaveStableKeysAndARim();
         clockFormatWritesTimes();
         dayNightCyclesAndResolves();
@@ -201,6 +203,20 @@ public final class AppSettingsTest {
         }
         SavedSettings odd = stored("tile_left", "kitchen", "tile_right", 3, "map_share", "nine tenths", "panes_call_popup", "yes");
         check(odd.getPanes().equals(new PaneSettings()), "an unknown name or wrong type reads as the default");
+    }
+
+    /** The key and its three values never change once shipped (docs/dashboard.md, "Minimum text size"). */
+    private static void theTextSizeIsStoredByName() {
+        check(new SavedSettings().getTextFloor() == TextFloor.STANDARD, "text size: standard, also for a build that never stored it");
+        check("standard".equals(new SavedSettings().toStored().get("minimum_text_size")), "and stored so on a first launch");
+        for (String name : List.of("standard", "large", "larger")) {
+            SavedSettings saved = stored("minimum_text_size", name);
+            check(name.equals(saved.getTextFloor().getKey()) && name.equals(saved.toStored().get("minimum_text_size")), "the key round-trips: " + name);
+            check(SavedSettings.Companion.fromStored(saved.toStored()).equals(saved), "and reads back whole: " + name);
+        }
+        for (Object odd : List.of("huge", "Large", "", 30)) {
+            check(stored("minimum_text_size", odd).getTextFloor() == TextFloor.STANDARD, "anything else reads as standard: " + odd);
+        }
     }
 
     private static void weatherIsStoredWhole() {
@@ -359,7 +375,7 @@ public final class AppSettingsTest {
                 "read_aloud", false, "speech_media", "duck", "wireless_keep_awake", false,
                 "wireless_auto_start", false, "route_capture", true,
                 "speed_limit_shown", false, "over_limit_margin", "5", "lane_guidance", false, "navigation_lanes", true,
-                "allow_expired_identity", true);
+                "minimum_text_size", "larger", "allow_expired_identity", true);
         SavedSettings d = new SavedSettings();
         // Every field moved off its default, so a key that failed to read would show.
         check(!changed.getProfile().equals(d.getProfile()) && changed.getKeyframeSeconds() == 60
@@ -371,10 +387,10 @@ public final class AppSettingsTest {
                 && !changed.getCongestionRestart() && !changed.getWirelessKeepAwake() && !changed.getWirelessAutoStart()
                 && changed.getRouteCapture()
                 && changed.getSpeedLimit().equals(new SpeedLimitSettings(false, SpeedLimitMargin.FIXED_5))
-                && !changed.getLaneGuidance() && changed.getNavigationLanes() && changed.getAllowExpiredIdentity(),
+                && changed.getTextFloor() == TextFloor.LARGER && !changed.getLaneGuidance() && changed.getNavigationLanes() && changed.getAllowExpiredIdentity(),
                 "every key read: " + changed);
         Map<String, Object> form = changed.toStored();
-        check(form.size() == 80, "80 fields stored, one key each: " + form.size());
+        check(form.size() == 81, "81 fields stored, one key each: " + form.size());
         for (String legacy : List.of("route_engine", "map_source", "route_osmand", "map_osmand")) {
             check(!form.containsKey(legacy) && !d.toStored().containsKey(legacy), "no engine or map source key is stored: " + legacy);
         }

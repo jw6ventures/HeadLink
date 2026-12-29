@@ -211,6 +211,46 @@ The header is 53, 53 and 120 tall, a map bubble 44, 48 and 115 across, and the t
   is never a pan. Lists (favourites, notifications) use `TouchList` (`FlexTile.kt`): moving
   more than a fifth of a row turns the gesture into a scroll for good.
 
+### Minimum text size
+
+**Where:** `TextFloor.kt` (the steps), `TextSize.kt` (the sizes), `TextDrawing.kt` (the one place a
+paint is given one), `WeatherSpace.kt`.
+
+No text is smaller than a share of the content rectangle's height. The driver picks the share
+on the phone:
+
+| Step | Share | At 480 lines | At 1080 |
+| --- | --- | --- | --- |
+| Standard (default) | 1/36 | 13.3 px | 30 px |
+| Large | 1/30 | 16 px | 36 px |
+| Larger | 1/26 | 18.5 px | 41.5 px |
+
+- **A floor, not a scale.** Only text designed smaller than the step is raised to it. Everything
+  else is as it was.
+- **Nothing moves.** Panes, tiles, rows and buttons are the same boxes at every step. What changes
+  is inside them: raised lines are spaced apart where they would meet (`TextSize.Scale.stack`).
+- **Too wide at the floor:** text that shrinks to fit stops at the floor. Then a short form is used
+  where there is one (the trip panel's time drops "arrive ·" and, if it must, AM/PM; End route,
+  Hang up and Couldn't resume go on two lines), else the text ends in "…".
+- **Too tall at the floor:** a list shows fewer, taller rows. A card of three places shows two at
+  every step at 480 lines, and at 1080 in a tile of the usual height
+  (`DashboardLayout.poiPlacesShown`). The weather view gives up, in this order, the place's second
+  line, the condition (its glyph says it), then the hours.
+- **Exempt, and nothing else** (`ExemptText`): the map's credit, the traffic provider's credit, and
+  SPEED and LIMIT on the US sign, whose number is not exempt. Labels on the map itself are the map
+  engine's and are not covered, nor are the phone's own screens.
+
+A drawing asks `layout.text` for a size and gives it to the paint with `Paint.use` or
+`Paint.shrink`. A `TextSize` can be made no other way, and the build fails on a drawing that sets
+`textSize` itself.
+
+Verified: host tests. `DashboardTextTest` runs this drawing code on stand-ins for
+`android.graphics` in every arrangement, at three displays, on both sides and at every step: every
+text is at the floor, inside its tile and clear of the others. `TextFloorTest` covers the model.
+The stand-ins measure in Roboto's widths; a phone with another system font is not covered. The
+`settings` lab run picks each step while projecting ([verification.md](verification.md)). Not yet
+seen on the truck.
+
 ### Settings changed while projecting
 
 **Where:** `LiveDisplay.kt`, `ProjectionService.displayChanged`, `Dashboard.displayChanged`.
@@ -224,8 +264,8 @@ changed on the screen. The demo scene takes none of it.
   the over-limit margin, whose number stays when the unit changes. Every distance on
   show changes with the unit, a place card's too. A question the voice assistant has
   already asked stays as it was said.
-- **Not under a finger:** the map's side and the lane row, which move the layout, wait for
-  the lift, and what has just moved takes no press at first ([Panes](#panes)). The arrangement,
+- **Not under a finger:** the map's side, the lane row and the minimum text size, which move the
+  layout or change how many rows a card has, wait for the lift, and what has just moved takes no press at first ([Panes](#panes)). The arrangement,
   the map's position, zoom and orientation stay. A later relayout keeps the new side.
 - **Map zoom:** under [Map pane](#map-pane), "Adaptive zoom".
 - **Day/night:** the same as pressing ☀/☾, but not counted as a press. The phone's row
@@ -924,7 +964,8 @@ traffic colours and alternatives: [navigation.md](navigation.md).
   - **Number:** as signed when the sign is in the driver's unit, else converted and rounded
     to the nearest whole one.
   - **Size:** one and a half map bubbles tall, 55x66 px in mph at 726x480. The words are about
-    10 px tall there: they give the sign its look, and the number is what is read.
+    10 px tall there, and exempt from the [minimum text size](#minimum-text-size): they give the
+    sign its look, and the number is what is read.
   - **During a faster-route offer** there is no badge, in either unit and either offer layout.
     Bubbles, pins and touches are then as if it had never been there, and it is back on the
     frame after the offer goes. The header's tint goes on meanwhile.
@@ -959,7 +1000,8 @@ traffic colours and alternatives: [navigation.md](navigation.md).
   - **Colours:** violet `#D500F9`, orange `#FF6D00` and green `#00B050`, chosen away from
     both themes, the route cyan and the accents.
   - **Tapping a marker** opens its card in the flex tile with Go and Close. A pile under
-    the finger lists up to three places.
+    the finger lists up to three places, as many as have room for both their lines
+    ([Minimum text size](#minimum-text-size)): two at 480 lines.
   - **During a route,** a button press searches ahead along the route, and the card
     offers **Add stop**.
 

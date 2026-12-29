@@ -33,7 +33,7 @@ now_reads() { # a file's name, then the fields the report must have
 
 wait_for "route computed in" 120 || fail "no route to show distances of"
 tap_text Settings last || fail "no Settings tab"
-now_reads before map_on_left=true dashboard_speed_unit=mph dashboard_clock=24 dashboard_marker=blue dashboard_adaptive_zoom=true \
+now_reads before map_on_left=true dashboard_speed_unit=mph dashboard_clock=24 dashboard_text=standard dashboard_marker=blue dashboard_adaptive_zoom=true \
     dashboard_day_night=auto dashboard_day_night_presses=0
 pick "Speed unit" mph km/h
 now_reads unit dashboard_speed_unit=km/h
@@ -49,6 +49,13 @@ sleep 3
 press "Show lane guidance" true
 pick "Map side" "map left" "map right"
 now_reads side map_on_left=false
+# The size in pixels is of the screen this run projects to, noted when it started.
+pick "Minimum text size" "Standard · 100% · " "Large · 120% · "
+now_reads text-large dashboard_text=large
+sleep 3
+pick "Minimum text size" "Large · 120% · " "Larger · 138% · "
+now_reads text-larger dashboard_text=larger
+sleep 3
 pick "Car marker colour" blue red
 now_reads marker dashboard_marker=red
 pick Day/night automatic day

@@ -75,7 +75,7 @@ public final class DashboardTripTest {
 
     /** 1080p both ways round, Ford's 726x480 content rectangle, and the 800x480 minimum. */
     private static List<DashboardLayout> layouts() {
-        return List.of(
+        return EveryTextStep.of(
             new DashboardLayout(0, 0, 1920, 1080, true),
             new DashboardLayout(0, 0, 1920, 1080, false),
             new DashboardLayout(74, 0, 726, 480, true),
@@ -88,7 +88,7 @@ public final class DashboardTripTest {
      * the right.
      */
     private static List<DashboardLayout> everyDisplay() {
-        return List.of(
+        return EveryTextStep.of(
             new DashboardLayout(0, 0, 1920, 1080, true),
             new DashboardLayout(0, 0, 1920, 1080, false),
             new DashboardLayout(74, 0, 726, 480, true),

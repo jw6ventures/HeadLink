@@ -32,14 +32,23 @@
 #   both palettes, and that no report, note or printed snapshot carries a caller, a
 #   notification or a keypad digit.
 # * PaneLayoutTest: every arrangement of the panes at 726x480, 800x480 and 1920x1080 on both
-#   sides — nothing overlaps or is cut off, no part of the screen is empty and no target is
-#   smaller than at half share.
+#   sides, at every minimum text size — nothing overlaps or is cut off, no part of the screen is
+#   empty and no target is smaller than at half share.
 # * DashboardPanesTest: what the tiles hold, the cards over them, the panes that move by
 #   themselves, the call pop-up, the expanded panes, and that nothing moves under a finger or
 #   takes a press meant for what was there before.
 # * LiveDisplayTest: each display setting changed on the phone mid-session, on the next frame:
 #   only what changed is taken, the map's side and the lane row never under a finger and kept
 #   through a relayout, a zoom the driver holds left alone, and day/night as by its button.
+# * TextFloorTest: the minimum text size - its steps and what the settings screen says of each,
+#   the screen last projected to, a text raised to it and shrunk no further, lines moved apart
+#   when raised ones collide, and what the weather view leaves out when they do not fit.
+# * DashboardTextTest: what the dashboard's own drawing writes, on stand-ins for android.graphics
+#   (tools/jni-host-test/graphics) that measure in Roboto's widths: at every step, arrangement
+#   and size PaneLayoutTest covers and on both sides, no text under the minimum but the credits
+#   and the speed limit sign's words, none over another or outside its tile, and no box moved by
+#   the step; two of three places on the POI card at 480 lines; and no text size in the app's
+#   sources that did not come from the model.
 # * DriveDetailsTest: the drive details tile's figures and where each is a dash.
 # * DashboardWordsTest: the dashboard's words - every key in res/values and nothing there
 #   unused, a table refused when it is built with an entry or a placeholder missing, and what
@@ -423,6 +432,14 @@ java -cp "$out:$classes:$stdlib" DashboardFlexTest
 java -cp "$out:$classes:$stdlib" PaneLayoutTest
 java -cp "$out:$classes:$stdlib" DashboardPanesTest
 java -cp "$out:$classes:$stdlib" LiveDisplayTest
+java -cp "$out:$classes:$stdlib" TextFloorTest
+# The app's drawing against stand-ins for android.graphics, kept out of the other tests' classpath.
+graphics=target/jni-host-test-graphics
+rm -rf "$graphics"
+mkdir -p "$graphics"
+javac -encoding UTF-8 -Xlint:all -Werror -d "$graphics" -cp "$out:$classes:$stdlib" \
+    tools/jni-host-test/graphics/*.java tools/jni-host-test/graphics/android/graphics/*.java
+java -cp "$graphics:$out:$classes:$stdlib" DashboardTextTest
 java -cp "$out:$classes:$stdlib" DriveDetailsTest
 java -cp "$out:$classes:$stdlib" FavoritesTest
 java -cp "$out:$classes:$stdlib" RecentsTest

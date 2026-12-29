@@ -462,6 +462,7 @@ class ProjectionService : Service() {
                     SessionController.note("video geometry event before the encoder started; ignored")
                 } else {
                     pipeline.relayout(updated)
+                    noteProjectedScreen(pipeline, updated)
                     SessionController.note(
                         "content rectangle moved to ${updated.contentX},${updated.contentY}" +
                             "+${updated.contentWidth}x${updated.contentHeight}",
@@ -745,6 +746,7 @@ class ProjectionService : Service() {
                 panes = saved.panes,
                 pressGuardMillis = PaneRules.PRESS_GUARD_MS,
                 laneGuidance = saved.laneGuidance,
+                textFloor = saved.textFloor,
             ),
             dashboardSaves(),
             java.time.ZoneId.systemDefault(),
@@ -973,10 +975,17 @@ class ProjectionService : Service() {
             NativeBridge.videoFailed(session.handle, failure)
             return
         }
+        noteProjectedScreen(pipeline, params)
         SessionController.note(
             "projecting ${params.width}x${params.height}@${pipeline.fps} token=${pipeline.scene?.token ?: pipeline.dashboard?.token} " +
                 "content=${params.contentX},${params.contentY}+${params.contentWidth}x${params.contentHeight}",
         )
+    }
+
+    /** Keeps the size of the screen the dashboard is on, for the settings screen's text sizes in pixels. */
+    private fun noteProjectedScreen(pipeline: ProjectionPipeline, params: VideoStartParams) {
+        val layout = pipeline.dashboard?.layout ?: return
+        AppSettings.saveProjectedScreen(this, ProjectedScreen(params.width, params.height, layout.height))
     }
 
     /** The settings screen changed how the running dashboard looks. The speed unit reaches what is spoken too. */

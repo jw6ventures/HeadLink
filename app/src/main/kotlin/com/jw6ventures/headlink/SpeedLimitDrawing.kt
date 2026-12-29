@@ -13,7 +13,7 @@ import android.graphics.Typeface
 object SpeedLimitDrawing {
     private const val RING_RED = 0xFFC8102E.toInt()
 
-    fun draw(canvas: Canvas, paint: Paint, sign: SpeedLimitSign) {
+    fun draw(canvas: Canvas, paint: Paint, text: TextSize.Scale, sign: SpeedLimitSign) {
         paint.style = Paint.Style.FILL
         when (sign.unit) {
             SpeedUnit.MPH -> drawPlate(canvas, paint, sign)
@@ -24,7 +24,7 @@ object SpeedLimitDrawing {
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.BLACK
         for (line in sign.lines) {
-            paint.textSize = line.textSize
+            paint.use(if (line.word) text.exempt(ExemptText.SIGN_WORDS, line.textSize) else text.of(line.textSize))
             canvas.drawText(line.text, sign.box.x + sign.box.width / 2f, line.baseline, paint)
         }
         paint.textAlign = Paint.Align.LEFT

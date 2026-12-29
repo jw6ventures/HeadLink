@@ -1,7 +1,7 @@
 // Where the dashboard's panes go, on a desktop JVM: every arrangement PaneRules can decide on, at
 // every display the project renders, on both sides. Nothing overlaps, nothing is cut off, no pane
 // is left empty and no target is smaller than it is at half share (docs/dashboard.md, "Panes").
-// Text widths are not measured here: the frames in the lab are the check of the drawing.
+// Text is not measured here: DashboardTextTest does that, on what is drawn.
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,6 +23,7 @@ import com.jw6ventures.headlink.PaneState;
 import com.jw6ventures.headlink.PoiRules;
 import com.jw6ventures.headlink.SpeedLimitSign;
 import com.jw6ventures.headlink.SpeedUnit;
+import com.jw6ventures.headlink.TextFloor;
 import com.jw6ventures.headlink.TileContent;
 import com.jw6ventures.headlink.TileView;
 
@@ -30,7 +31,7 @@ public final class PaneLayoutTest {
     private static int passed;
 
     /** Ford's 726x480 inside its 800x480 frame, and the two others the project renders. */
-    private static final int[][] SIZES = {{74, 0, 726, 480}, {0, 0, 800, 480}, {0, 0, 1920, 1080}};
+    static final int[][] SIZES = {{74, 0, 726, 480}, {0, 0, 800, 480}, {0, 0, 1920, 1080}};
 
     private static final TileView[] CARDS = {
         null, TileView.CALL_CARD, TileView.POI_CARD, TileView.WEATHER_CARD, TileView.ALERT_CARD,
@@ -43,12 +44,14 @@ public final class PaneLayoutTest {
             for (boolean left : new boolean[] {true, false}) {
                 DashboardLayout today = new DashboardLayout(size[0], size[1], size[2], size[3], left);
                 for (Arrangement arrangement : all) {
-                    DashboardLayout l = today.arranged(arrangement);
-                    String at = size[2] + "x" + size[3] + (left ? "L " : "R ") + arrangement + ": ";
-                    thePanesFillTheScreen(l, at);
-                    everyTargetIsInItsPaneAndApart(l, at);
-                    noTargetIsSmallerThanAtHalf(l, today, at);
-                    theMapsOwnControlsAreApart(l, at);
+                    for (TextFloor floor : TextFloor.values()) {
+                        DashboardLayout l = today.arranged(arrangement).withTextFloor(floor);
+                        String at = size[2] + "x" + size[3] + (left ? "L " : "R ") + floor + " " + arrangement + ": ";
+                        thePanesFillTheScreen(l, at);
+                        everyTargetIsInItsPaneAndApart(l, at);
+                        noTargetIsSmallerThanAtHalf(l, today, at);
+                        theMapsOwnControlsAreApart(l, at);
+                    }
                 }
             }
         }
@@ -58,7 +61,7 @@ public final class PaneLayoutTest {
     }
 
     /** Every arrangement the rules give for any settings and any state. */
-    private static Set<Arrangement> arrangements() {
+    static Set<Arrangement> arrangements() {
         Set<Arrangement> all = new LinkedHashSet<>();
         Pane[] expansions = {null, Pane.MAP, Pane.MEDIA, Pane.TRIP};
         for (TileContent left : TileContent.values()) {

@@ -157,6 +157,8 @@ class ConnectionActivity : Activity() {
     private lateinit var adaptiveZoomInSpinner: Spinner
     private lateinit var adaptiveZoomGlideSpinner: Spinner
     private lateinit var clockFormatSpinner: Spinner
+    private lateinit var textFloorSpinner: Spinner
+    private lateinit var textFloorChoices: ArrayAdapter<String>
     private lateinit var speedLimitCheck: CompoundButton
     private lateinit var laneGuidanceCheck: CompoundButton
     private lateinit var overLimitMarginSpinner: Spinner
@@ -1561,6 +1563,17 @@ class ConnectionActivity : Activity() {
         overLimitMarginLabels.notifyDataSetChanged()
     }
 
+    /** The minimum text size's steps in pixels of the screen last projected to, which may have just become known. */
+    private fun renderTextFloorChoices() {
+        val choices = TextFloor.choices(AppSettings.projectedScreen(this))
+        if (choices == List(textFloorChoices.count) { textFloorChoices.getItem(it) }) return
+        // One change for the spinner, of as many rows as before, so it keeps its selection.
+        textFloorChoices.setNotifyOnChange(false)
+        textFloorChoices.clear()
+        textFloorChoices.addAll(choices)
+        textFloorChoices.notifyDataSetChanged()
+    }
+
     private fun renderState() {
         val stage = SessionController.stage
         val attempt = SessionController.attempt
@@ -1583,6 +1596,7 @@ class ConnectionActivity : Activity() {
             saved.firstOrNull() ?: "-",
             ReportPersistence.previousIncomplete ?: "-",
         )
+        renderTextFloorChoices()
         val idle = stage == Stage.IDLE
         connectButton.isEnabled = idle && !SessionController.identityBusy
         profileSpinner.isEnabled = idle
@@ -2890,6 +2904,8 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner = spinner(AdaptiveZoomSettings.IN_SECONDS.map(AdaptiveZoomSettings::secondsLabel))
         adaptiveZoomGlideSpinner = spinner(AdaptiveZoomSettings.GLIDE_MILLIS.map(AdaptiveZoomSettings::glideLabel))
         clockFormatSpinner = spinner(ClockFormat.LABELS)
+        textFloorChoices = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, TextFloor.choices(AppSettings.projectedScreen(this)).toMutableList())
+        textFloorSpinner = Spinner(this).apply { adapter = textFloorChoices }
         speedLimitCheck = switch(R.string.speed_limit_label)
         laneGuidanceCheck = switch(R.string.lane_guidance_label)
         overLimitMarginLabels = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ArrayList<String>())
@@ -3242,6 +3258,7 @@ class ConnectionActivity : Activity() {
                 ui.labelled(R.string.clock_format_label, R.string.clock_format_help, clockFormatSpinner),
                 mapSideRow,
                 mapShareRow,
+                ui.labelled(R.string.minimum_text_label, R.string.minimum_text_help, textFloorSpinner),
                 ui.labelled(R.string.marker_colour_label, null, markerColourSpinner),
                 ui.labelled(R.string.day_night_label, R.string.day_night_help, dayNightSpinner),
             ),
@@ -3477,6 +3494,7 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner.setSelection(AdaptiveZoomSettings.IN_SECONDS.indexOf(saved.adaptiveZoom.zoomInSeconds))
         adaptiveZoomGlideSpinner.setSelection(AdaptiveZoomSettings.GLIDE_MILLIS.indexOf(saved.adaptiveZoom.glideMillis))
         clockFormatSpinner.setSelection(saved.clockFormat.ordinal)
+        textFloorSpinner.setSelection(saved.textFloor.ordinal)
         speedLimitCheck.isChecked = saved.speedLimit.shown
         laneGuidanceCheck.isChecked = saved.laneGuidance
         overLimitMarginSpinner.setSelection(saved.speedLimit.margin.ordinal)
@@ -3579,6 +3597,7 @@ class ConnectionActivity : Activity() {
         adaptiveZoomInSpinner.saves { s, i -> s.copy(adaptiveZoom = s.adaptiveZoom.copy(zoomInSeconds = AdaptiveZoomSettings.IN_SECONDS[i])) }
         adaptiveZoomGlideSpinner.saves { s, i -> s.copy(adaptiveZoom = s.adaptiveZoom.copy(glideMillis = AdaptiveZoomSettings.GLIDE_MILLIS[i])) }
         clockFormatSpinner.saves { s, i -> s.copy(clockFormat = ClockFormat.entries[i]) }
+        textFloorSpinner.saves { s, i -> s.copy(textFloor = TextFloor.entries[i]) }
         speedLimitCheck.saves { s, on -> s.copy(speedLimit = s.speedLimit.copy(shown = on)) }
         laneGuidanceCheck.saves { s, on -> s.copy(laneGuidance = on) }
         overLimitMarginSpinner.saves { s, i -> s.copy(speedLimit = s.speedLimit.copy(margin = SpeedLimitMargin.entries[i])) }

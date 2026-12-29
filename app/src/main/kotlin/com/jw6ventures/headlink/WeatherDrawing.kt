@@ -16,16 +16,6 @@ import android.graphics.Typeface
 object WeatherDrawing {
     private const val CORNER = 10f
 
-    /**
-     * The weather view's hour row, as a share of the view's height, and the
-     * larger share it takes when any hour has a rain line under its temperature.
-     */
-    private const val ROW_SHARE = 0.3f
-    private const val ROW_SHARE_RAIN = 0.36f
-
-    /** Lines of [DashboardLayout.tileLineHeight] a view needs before it has room for its hours. */
-    private const val HOURS_LINES = 3.6f
-
     /** Sun colours: a darker amber on the day tiles, where a bright yellow washes out. */
     private const val SUN_DAY = 0xFFD98200.toInt()
     private const val SUN_NIGHT = 0xFFFFC94D.toInt()
@@ -60,7 +50,7 @@ object WeatherDrawing {
         item.alertColour?.let { warningMark(canvas, paint, cx + side * 0.34f, cy - side * 0.5f, side * 0.42f, it, ground) }
         paint.style = Paint.Style.FILL
         paint.color = if (item.dim) palette.dim else palette.text
-        paint.textSize = layout.headerWeatherTextSize
+        paint.use(layout.text.of(layout.headerWeatherTextSize))
         val x = box.x + layout.margin / 2f + side + layout.margin / 2f
         canvas.drawText(fit(paint, item.temperature, box.right - x), x, baseline, paint)
     }
@@ -72,10 +62,8 @@ object WeatherDrawing {
      * of the next four hours, and the place and age along the bottom. With no reading, the
      * status line alone.
      *
-     * The bottom is laid out first and the "Now" block takes what is left: the hour row
-     * has a fixed share of the height ([ROW_SHARE], or [ROW_SHARE_RAIN] with a rain line),
-     * so its text stays legible (about 10-12 px at 800x480) however much else is shown, and
-     * the place line gets a second line rather than losing "old" or the distance.
+     * [WeatherSpace] divides the height, and says what is left out where the smallest text
+     * size leaves no room for all of it.
      */
     fun drawView(canvas: Canvas, paint: Paint, layout: DashboardLayout, box: Box, view: WeatherPanel, palette: DashboardPalette) {
         if (box.width <= 0 || box.height <= 0) return
@@ -87,71 +75,56 @@ object WeatherDrawing {
         }
         val status = view.status
         if (status != null) {
-            centredLines(canvas, paint, box, status, layout.emptyFavoritesTextSize, palette.dim)
+            centredLines(canvas, paint, layout.text, box, status, layout.emptyFavoritesTextSize, palette.dim)
             return
         }
-        // A tile too short for the hours in type anyone could read leaves them out, and what
-        // is left is sized as in a taller one.
-        val hours = if (box.height >= layout.tileLineHeight * HOURS_LINES) view.hours else emptyList()
-        val h = if (hours.isEmpty() && view.hours.isNotEmpty()) box.height * 1.6f else box.height.toFloat()
         val w = box.width.toFloat()
         val x = box.x.toFloat()
         val main = if (view.dim) palette.dim else palette.text
         paint.style = Paint.Style.FILL
         paint.typeface = Typeface.DEFAULT
 
-        // The place and age along the bottom, on two lines if one would cut it.
-        val place = view.place?.let { placeLayout(paint, it, w, h * 0.08f, twoLines = true) }
-        val placeTop = if (place == null) box.bottom.toFloat() else box.bottom - place.second * (place.first.size * 1.2f + 0.1f)
-        place?.let { (lines, size) -> drawPlace(canvas, paint, lines, size, x, box.bottom.toFloat(), palette.dim) }
-
-        // The hours: a fixed share of the height, just above the place line.
-        val rowBottom = placeTop - h * 0.02f
-        val hoursShare = when {
-            hours.isEmpty() && view.hours.isNotEmpty() -> 0f
-            hours.any { it.rain != null } -> ROW_SHARE_RAIN
-            else -> ROW_SHARE
-        }
-        val rowTop = rowBottom - h * hoursShare
-        if (hours.isNotEmpty()) drawHours(canvas, paint, view, x, w, rowTop, rowBottom, ground, main, palette)
-
-        // The strip along the top.
-        var y = box.y.toFloat()
-        val strip = view.strip
-        if (strip != null) {
-            val sh = h * 0.12f
-            drawStrip(canvas, paint, x, y, w, sh, strip)
-            y += sh + h * 0.025f
-        }
-
-        // The lines under the "Now" block. Under a strip the condition text goes: the glyph
-        // says it, and the row keeps its room.
+        val placeSize = WeatherSpace.sizedBy(layout, box, view.hours.isNotEmpty()) * 0.08f
+        var place = view.place?.let { placeLayout(paint, layout.text, it, w, placeSize, twoLines = true) }
+        // Under a strip the condition text goes: the glyph says it, and the row keeps its room.
         val lines = listOfNotNull(
-            view.text?.takeIf { strip == null }?.let { it to main },
+            view.text?.takeIf { view.strip == null }?.let { it to main },
             view.detail?.let { it to palette.dim },
         )
-        val lineSize = h * 0.085f
-        val lineStep = lineSize * 1.2f
-        // The "Now" block takes what is left, up to a third of the view: glyph and temperature.
-        val nowH = (rowTop - h * 0.03f - lines.size * lineStep - y).coerceIn(0f, h * 0.34f)
+        val space = WeatherSpace.of(
+            layout, box,
+            WeatherParts(
+                strip = view.strip != null, lines = lines.size, hours = view.hours.isNotEmpty(),
+                rain = view.hours.any { it.rain != null }, placeLines = place?.first?.size ?: 0, placeSize = place?.second?.px ?: 0f,
+            ),
+        )
+        if (view.place != null && place != null && place.first.size > space.placeLines) {
+            place = placeLayout(paint, layout.text, view.place, w, placeSize, twoLines = false).takeIf { space.placeLines > 0 }
+        }
+        place?.let { (text, size) -> drawPlace(canvas, paint, text, size, x, box.bottom.toFloat(), palette.dim) }
+        if (space.hours) drawHours(canvas, paint, layout.text, view, x, w, box.y.toFloat(), space, ground, main, palette)
+        view.strip?.let { drawStrip(canvas, paint, x, box.y.toFloat(), w, space, it) }
+
+        var y = box.y + space.nowTop
+        val nowH = space.nowHeight
         if (nowH > 4f) {
             glyph(canvas, paint, view.code, view.night, x + nowH / 2f, y + nowH / 2f, nowH, ground, palette, view.dim)
             paint.style = Paint.Style.FILL
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = main
             val tx = x + nowH + layout.margin
-            paint.textSize = nowH * 0.78f
-            val width = paint.measureText(view.temperature)
-            if (width > x + w - tx) paint.textSize = paint.textSize * (x + w - tx) / width * 0.97f
-            canvas.drawText(view.temperature, tx, y + nowH * 0.5f + paint.textSize * 0.36f, paint)
+            paint.use(layout.text.of(nowH * WeatherSpace.NOW_TEXT))
+            paint.shrink(layout.text, view.temperature, x + w - tx, slack = 0.97f)
+            canvas.drawText(fit(paint, view.temperature, x + w - tx), tx, y + nowH * 0.5f + paint.textSize * 0.36f, paint)
             paint.typeface = Typeface.DEFAULT
             y += nowH
         }
-        paint.textSize = lineSize
-        for ((text, colour) in lines) {
-            y += lineStep
+        paint.use(space.lineSize)
+        // The last of them are kept: the glyph says what the condition does.
+        for ((text, colour) in lines.takeLast(space.lines)) {
+            y += space.lineStep
             paint.color = colour
-            canvas.drawText(fit(paint, text, w), x, y - lineSize * 0.2f, paint)
+            canvas.drawText(fit(paint, text, w), x, y - space.lineSize.px * 0.2f, paint)
         }
     }
 
@@ -164,64 +137,84 @@ object WeatherDrawing {
     private fun drawHours(
         canvas: Canvas,
         paint: Paint,
+        text: TextSize.Scale,
         view: WeatherPanel,
         x: Float,
         w: Float,
-        top: Float,
-        bottom: Float,
+        /** The view's top, which [space]'s places are from. */
+        origin: Float,
+        space: WeatherSpace,
         ground: Int,
         main: Int,
         palette: DashboardPalette,
     ) {
-        val rowH = bottom - top
-        if (rowH <= 8f) return
-        val rainLine = view.hours.any { it.rain != null }
-        val cellW = w / WeatherRules.VIEW_HOURS
-        val hourSize = rowH * (if (rainLine) 0.2f else 0.24f)
-        val tempSize = rowH * (if (rainLine) 0.23f else 0.27f)
-        val rainSize = rowH * 0.18f
-        val rainH = if (rainLine) rainSize * 1.1f else 0f
+        val bottom = origin + space.hoursBottom
+        val top = origin + space.hoursTop
+        val hourSize = space.hourSize.px
+        val tempSize = space.hourTemperatureSize.px
+        val rainSize = space.rainSize.px
+        val rainH = if (view.hours.any { it.rain != null }) rainSize * 1.1f else 0f
+        val cells = hourCells(paint, text, view.hours, w, space)
+        val cellW = w / cells
         val tempBaseline = bottom - rainH - tempSize * 0.22f
         val glyphTop = top + hourSize * 1.2f
         val glyphBottom = tempBaseline - tempSize * 0.98f
         val glyphSide = minOf(cellW * 0.7f, glyphBottom - glyphTop)
         paint.textAlign = Paint.Align.CENTER
-        view.hours.forEachIndexed { index, cell ->
+        view.hours.take(cells).forEachIndexed { index, cell ->
             val cx = x + cellW * (index + 0.5f)
             paint.style = Paint.Style.FILL
             paint.color = palette.dim
-            paint.textSize = hourSize
+            paint.use(space.hourSize)
             canvas.drawText(fit(paint, cell.hour, cellW), cx, top + hourSize * 0.95f, paint)
             if (glyphSide > 2f) {
                 glyph(canvas, paint, cell.code, cell.night, cx, (glyphTop + glyphBottom) / 2f, glyphSide, ground, palette, view.dim)
             }
             paint.style = Paint.Style.FILL
             paint.color = main
-            paint.textSize = tempSize
+            paint.use(space.hourTemperatureSize)
             canvas.drawText(fit(paint, cell.temperature, cellW), cx, tempBaseline, paint)
             cell.rain?.let {
                 paint.color = palette.accent
-                paint.textSize = rainSize
+                paint.use(space.rainSize)
                 canvas.drawText(fit(paint, it, cellW), cx, bottom - rainSize * 0.2f, paint)
             }
         }
         paint.textAlign = Paint.Align.LEFT
     }
 
+    /** How many cells across [w] have the texts of [hours] whole and apart at the sizes [space] gives them. */
+    private fun hourCells(paint: Paint, text: TextSize.Scale, hours: List<WeatherHourCell>, w: Float, space: WeatherSpace): Int {
+        paint.use(space.hourSize)
+        val gap = text.least * 0.15f
+        var widest = hours.maxOf { paint.measureText(it.hour) }
+        paint.use(space.hourTemperatureSize)
+        widest = maxOf(widest, hours.maxOf { paint.measureText(it.temperature) })
+        return space.hoursShown(WeatherRules.VIEW_HOURS, w, widest + gap)
+    }
+
     /**
-     * The place line laid out for [width]: whole at [size] if it fits, else at no less than
-     * 0.85 of it, else (with [twoLines]) broken at a [WeatherText.PLACE_SEPARATOR] into two
-     * lines at [size], else cut. Its flags lead ([WeatherText.placeLine]), so a cut loses the
+     * The place line laid out for [width]: whole at [wanted] if it fits, else at no less than
+     * 0.85 of it (nor the floor), else (with [twoLines]) broken at a [WeatherText.PLACE_SEPARATOR] into two
+     * lines at [wanted], else cut. Its flags lead ([WeatherText.placeLine]), so a cut loses the
      * place's tail or the age, not "old". Returns the lines and their text size.
      */
-    private fun placeLayout(paint: Paint, text: String, width: Float, size: Float, twoLines: Boolean): Pair<List<String>, Float> {
+    private fun placeLayout(
+        paint: Paint,
+        sizes: TextSize.Scale,
+        text: String,
+        width: Float,
+        wanted: Float,
+        twoLines: Boolean,
+    ): Pair<List<String>, TextSize> {
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = size
+        val size = sizes.of(wanted)
+        paint.use(size)
         if (paint.measureText(text) <= width) return listOf(text) to size
-        val small = size * 0.85f
-        paint.textSize = small
+        val small = sizes.of(wanted * 0.85f)
+        paint.use(small)
         if (paint.measureText(text) <= width || !twoLines) return listOf(fit(paint, text, width)) to small
-        paint.textSize = size
+        paint.use(size)
         val parts = text.split(WeatherText.PLACE_SEPARATOR)
         var first = 1
         while (first < parts.size && paint.measureText(parts.subList(0, first + 1).joinToString(WeatherText.PLACE_SEPARATOR)) <= width) first++
@@ -234,11 +227,12 @@ object WeatherDrawing {
     }
 
     /** [lines] of the place line in [colour], the last one's baseline just above [bottom]. */
-    private fun drawPlace(canvas: Canvas, paint: Paint, lines: List<String>, size: Float, x: Float, bottom: Float, colour: Int) {
+    private fun drawPlace(canvas: Canvas, paint: Paint, lines: List<String>, textSize: TextSize, x: Float, bottom: Float, colour: Int) {
+        val size = textSize.px
         paint.style = Paint.Style.FILL
         paint.typeface = Typeface.DEFAULT
         paint.color = colour
-        paint.textSize = size
+        paint.use(textSize)
         var y = bottom - size * 0.3f - size * 1.2f * (lines.size - 1)
         for (line in lines) {
             canvas.drawText(line, x, y, paint)
@@ -263,36 +257,44 @@ object WeatherDrawing {
         canvas.drawRoundRect(box.x.toFloat(), box.y.toFloat(), box.x + bar, box.bottom.toFloat(), bar / 2f, bar / 2f, paint)
         val x = box.x + bar + layout.margin
         val w = box.right - x
-        val size = h * 0.13f
+        val headline = layout.text.of(h * 0.13f)
+        val size = headline.px
+        val under = listOfNotNull(alert.until, alert.more).joinToString(" · ")
+        val underSize = layout.text.of(h * 0.1f)
+        val (place, placeSize) = placeLayout(paint, layout.text, alert.place, w, h * 0.085f, twoLines = false)
+        // The headline has what the lines under it leave, up to three lines and never less than one;
+        // in a tile too short for all three, "until" goes before the place, which says how old it is.
+        val placeRoom = placeSize.px * 1.2f
+        val underRoom = if (under.isEmpty()) 0f else underSize.px * 1.2f
+        val showUnder = under.isNotEmpty() && (h - placeRoom - underRoom >= size * 1.2f || !layout.text.raises(h * 0.1f))
+        val room = if (layout.text.raises(h * 0.085f)) ((h - placeRoom - (if (showUnder) underRoom else 0f)) / (size * 1.2f)).toInt().coerceIn(1, 3) else 3
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
-        paint.textSize = size
+        paint.use(headline)
         var y = box.y + size
-        for (line in wrap(paint, alert.headline, w, 3)) {
+        for (line in wrap(paint, alert.headline, w, room)) {
             canvas.drawText(line, x, y, paint)
             y += size * 1.2f
         }
         paint.typeface = Typeface.DEFAULT
-        val small = h * 0.1f
-        paint.textSize = small
-        val under = listOfNotNull(alert.until, alert.more).joinToString(" · ")
-        if (under.isNotEmpty()) {
+        if (showUnder) {
+            paint.use(underSize)
             paint.color = palette.dim
-            canvas.drawText(fit(paint, under, w), x, y + small * 0.2f, paint)
+            canvas.drawText(fit(paint, under, w), x, y + underSize.px * 0.2f, paint)
         }
-        val (place, placeSize) = placeLayout(paint, alert.place, w, h * 0.085f, twoLines = false)
         drawPlace(canvas, paint, place, placeSize, x, box.bottom.toFloat(), palette.dim)
     }
 
     /** The view's strip: the alert's colour, its headline in black or white, whichever reads. */
-    private fun drawStrip(canvas: Canvas, paint: Paint, x: Float, y: Float, w: Float, h: Float, strip: WeatherStrip) {
+    private fun drawStrip(canvas: Canvas, paint: Paint, x: Float, y: Float, w: Float, space: WeatherSpace, strip: WeatherStrip) {
+        val h = space.stripHeight
         val colour = strip.colour ?: WeatherDisplay.DEFAULT_ALERT_COLOUR
         paint.style = Paint.Style.FILL
         paint.color = colour
         canvas.drawRoundRect(x, y, x + w, y + h, h / 4f, h / 4f, paint)
         paint.color = onColour(colour)
         paint.typeface = Typeface.DEFAULT_BOLD
-        paint.textSize = h * 0.62f
+        paint.use(space.stripSize)
         val pad = h * 0.3f
         canvas.drawText(fit(paint, strip.headline, w - 2 * pad), x + pad, y + h * 0.5f + paint.textSize * 0.36f, paint)
         paint.typeface = Typeface.DEFAULT
@@ -519,17 +521,16 @@ object WeatherDrawing {
     }
 
     /** [text] centred in [box] in up to two lines, brought down to fit rather than cut. */
-    private fun centredLines(canvas: Canvas, paint: Paint, box: Box, text: String, size: Float, colour: Int) {
+    private fun centredLines(canvas: Canvas, paint: Paint, sizes: TextSize.Scale, box: Box, text: String, size: Float, colour: Int) {
         paint.color = colour
-        paint.textSize = size
+        paint.use(sizes.of(size))
         paint.textAlign = Paint.Align.CENTER
         val lines = if (paint.measureText(text) <= box.width) listOf(text) else wrap(paint, text, box.width.toFloat(), 2)
-        val widest = lines.maxOf { paint.measureText(it) }
-        if (widest > box.width) paint.textSize = paint.textSize * box.width / widest * 0.95f
+        paint.shrink(sizes, lines.maxBy(paint::measureText), box.width.toFloat())
         val step = paint.textSize * 1.25f
         var y = box.centerY - step * (lines.size - 1) / 2f + paint.textSize * 0.36f
         for (line in lines) {
-            canvas.drawText(line, box.centerX.toFloat(), y, paint)
+            canvas.drawText(fit(paint, line, box.width.toFloat()), box.centerX.toFloat(), y, paint)
             y += step
         }
         paint.textAlign = Paint.Align.LEFT
