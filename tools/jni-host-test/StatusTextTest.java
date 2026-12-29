@@ -1,7 +1,7 @@
 // P7.7's status in words on a desktop JVM: every row of the status table in docs/phone-app.md, the
 // general sentence for categories it does not know, which statuses offer the raw name, how the
-// wireless line says a session ended, the route summary, and the Setup checklist. StatusText and SetupCheck are pure Kotlin; the Home card and the buttons
-// that act on them need a phone.
+// wireless line says a session ended, the route summary, and the Setup checklist. StatusText
+// and SetupCheck are pure Kotlin; the Home card and the buttons that act on them need a phone.
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;

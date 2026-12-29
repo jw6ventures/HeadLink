@@ -200,6 +200,7 @@ class ProjectionService : Service() {
                 // ForegroundServiceStartNotAllowedException, SecurityException
                 // (connectedDevice prerequisites), or invalid type exceptions.
                 if (attempt != null && attempt.generation == generation) {
+                    endWirelessLink(attempt, "FGS_START_FAILED")
                     SessionController.finish(attempt, "FGS_START_FAILED", e.toString())
                 }
                 stopIfIdle()
@@ -375,6 +376,7 @@ class ProjectionService : Service() {
             is StartResult.Failed -> {
                 running = null
                 session.attempt.identityExpired = result.identityExpired
+                endWirelessLink(session.attempt, result.category, operator = session.stopRequested)
                 SessionController.finish(session.attempt, result.category, result.detail)
                 stopIfIdle()
             }
@@ -1183,18 +1185,26 @@ class ProjectionService : Service() {
         val detail = report["final_detail"] ?: "native session released without a final report"
         // Stopped from the phone (Home or the notification), a standby link waits for the button only.
         val operator = session.stopRequested || session.shutdownRequested
-        if (session.attempt.settings.wireless) {
-            WirelessLink.sessionEnded(
-                session.attempt.generation,
-                StatusText.sessionEnded(category),
-                operator,
-                shown = StatusText.wirelessEnding(category, report["auth_status"]),
-            )
-        }
+        endWirelessLink(session.attempt, category, report["auth_status"], operator)
         // Before finish, whose render shows Home's parked-car card.
         saveParkingSpot(session)
         SessionController.finish(session.attempt, category, detail)
         stopIfIdle()
+    }
+
+    /**
+     * Tells the link behind a wireless [attempt] that its session ended as [category], or
+     * never started: until then Home says "Connected wirelessly" and Connect wirelessly does
+     * nothing. [operator] when it was stopped from the phone.
+     */
+    private fun endWirelessLink(attempt: Attempt, category: String, authStatus: String? = null, operator: Boolean = false) {
+        if (!attempt.settings.wireless) return
+        WirelessLink.sessionEnded(
+            attempt.generation,
+            StatusText.sessionEnded(category),
+            operator,
+            shown = StatusText.wirelessEnding(category, authStatus),
+        )
     }
 
     /**
