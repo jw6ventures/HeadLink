@@ -53,8 +53,9 @@ destinations card and the Favorites card.
 ### Status card and the large button
 
 `StatusText.of` turns the session stage and final category into one sentence, at most one
-action, and a colour (quiet, busy, good, problem). The session notification uses the same
-sentence (`StatusText.notification`) and has a **Stop** action.
+action (a failure also has **Show details**, below), and a colour (quiet, busy, good,
+problem). The session notification uses the same sentence (`StatusText.notification`) and has
+a **Stop** action.
 
 | State | Card says | Action |
 | --- | --- | --- |
@@ -72,7 +73,14 @@ sentence (`StatusText.notification`) and has a **Stop** action.
 | `AUTH_FAILED` with `auth_status=-3`, or `TLS_ALERT_PEER`, when the attempt's certificate had expired | What it says otherwise, then: The certificate has expired, which may be why the car refused it | Import certificate |
 | `TLS_CERT_POLICY` (car not pinned), and every ending after it until a car connects | This car is new to HeadLink. Tap Trust and connect to use it | Trust and connect |
 | Unplugged, or `NO_ACCESSORY` | Unplugged | — |
-| Any other category | Ended: *CATEGORY* | Open Diagnostics |
+| `IO_ERROR`, `IO_EOF`, `KEEPALIVE_TIMEOUT`, `FLOW_CONTROL_TIMEOUT` | The connection to the car was lost | Try again, Show details |
+| `VERSION_TIMEOUT`, `TLS_TIMEOUT`, `AUTH_TIMEOUT`, `DISCOVERY_TIMEOUT`, `SETUP_TIMEOUT` | The car didn't answer in time | Try again, Show details |
+| `TLS_ALERT_PEER`, `AUTH_FAILED` with any other `auth_status` or none, `CHANNEL_REJECTED`, `AV_SETUP_FAILED`, `INPUT_BINDING_FAILED`, `VIDEO_FOCUS_DENIED` | The car refused the connection | Open Diagnostics, Show details |
+| `VERSION_UNSUPPORTED`, `TLS_NO_COMMON_SUITE`, `TLS_ERROR`, `TLS_ALERT_LOCAL`, `CAPABILITIES_INSUFFICIENT`, `DISCOVERY_INVALID`, `FRAME_INVALID`, `UNEXPECTED_MESSAGE` | The car and HeadLink couldn't agree on how to connect | Open Diagnostics, Show details |
+| `USB_OPEN_FAILED` | The phone couldn't open the USB connection | Try again, Show details |
+| `WIRELESS_NOT_CONNECTED` | Couldn't reach the car over Wi-Fi | Show details |
+| `FGS_START_FAILED`, `NATIVE_START_FAILED`, `ENCODER_FAILED`, `INTERNAL_ERROR` | HeadLink couldn't start on this phone | Open Diagnostics, Show details |
+| Any other category | The connection ended unexpectedly | Show details |
 
 - Ordinary endings go back to the idle sentence: Stop, a planned end of a diagnostic run,
   or the car closing the session (`CANCELLED`, `PROJECTION_COMPLETE`,
@@ -84,12 +92,16 @@ sentence (`StatusText.notification`) and has a **Stop** action.
   (`StatusText.homeWarning`). It is only on the phone, and no attempt pops anything up.
 - Whether a refusal mentions expiry comes from that attempt's record
   (`Attempt.identityExpired`), not from the clock when the card is drawn.
-- An unknown category is shown by its raw name, never hidden. Diagnostics still shows the
-  raw `Stage:` and `Last result:` lines.
-- The large button is **Connect** (or **Try again** after a USB refusal, or **Trust and
+- **Show details** shows the raw category name on the card and becomes **Hide details**. Only
+  the rows above that list it have it, and every new ending starts with it closed. It is the
+  one approved exception to the card's one-button rule: it stands under Open Diagnostics
+  where a row has both, and is the card's only button on the others. TalkBack reads it with
+  its state, expanded or collapsed. Diagnostics still shows the raw `Stage:` and
+  `Last result:` lines.
+- The large button is **Connect** (or **Try again** on the rows that say so, or **Trust and
   connect** whenever the sentence says to tap it) while idle, and **Stop** otherwise. It is enabled under the same conditions as Diagnostics' own Connect
   and Stop. The card's own button carries only what the large one can't: Open
-  Diagnostics, Trust and connect, Use it anyway.
+  Diagnostics, Use it anyway, Import certificate, Show details.
 - **Open Diagnostics** shows the Diagnostics tab for this visit without saving the switch,
   because the saved switch also puts a debug line in the dashboard header.
 - **Trust and connect** asks for confirmation, then ticks the per-attempt "Trust the next
@@ -125,8 +137,10 @@ being set up, the button reads **Cancel wireless**. The line under it shows
 `WirelessLink.lastStatus`, or a hint when there is none yet. In order, the status reads:
 "Reading the car's wireless setup over Bluetooth…", a retry countdown if the car didn't
 finish its setup, "Joining the car's Wi-Fi…", "Connecting to the car over its Wi-Fi…",
-"Connected wirelessly", and "Wireless ended (…)". While standing by it reads "Waiting for
-the car. Press Android Auto on the car's screen…", and once that button is pressed,
+"Connected wirelessly", and "Wireless ended (…)". After a session that failed, that last one
+gives the status card's sentence for the failure (`StatusText.wirelessEnding`); the raw
+category is on the card, in Diagnostics and in the event log. While standing by it reads
+"Waiting for the car. Press Android Auto on the car's screen…", and once that button is pressed,
 "The car's Android Auto button was pressed. Setting up over Bluetooth…". The same text
 appears in the wireless notification (`res/values/wireless_probe.xml`). Once connected, the large Stop ends a wireless session as it ends a wired one. A tap while
 the app is standing by for the car's Android Auto button replaces the standby. The

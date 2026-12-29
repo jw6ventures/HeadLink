@@ -2,7 +2,8 @@ package com.jw6ventures.headlink
 
 /**
  * What the Home status card does next to its sentence (docs/phone-app.md, "Status card and the large button"). At most one per
- * state: a status with two buttons is a status the driver has to read twice.
+ * state: a status with two buttons is a status the driver has to read twice. The one approved
+ * exception is Show details ([Status.rawName]), which a failure has beside its action, if any.
  */
 enum class StatusAction(val label: String) {
     NONE(""),
@@ -26,6 +27,9 @@ enum class StatusTone { QUIET, BUSY, GOOD, PROBLEM }
  * [largeButton] is what Home's large button does while idle; it is Stop otherwise. It
  * follows [action] unless the card offers something else beside a sentence that still
  * names the large button.
+ *
+ * [rawName] is the final category behind the card's Show details, on a failure told only by
+ * its kind; null on every other status, which has no such control.
  */
 class Status(
     val sentence: String,
@@ -37,7 +41,48 @@ class Status(
         StatusAction.TRY_AGAIN, StatusAction.TRUST_AND_CONNECT -> action
         else -> StatusAction.CONNECT
     },
+    val rawName: String? = null,
 )
+
+/**
+ * The failures Home tells by kind, with the final categories of each (docs/phone-app.md,
+ * "Status card and the large button"). The sentences name no cable and no Wi-Fi setting,
+ * because most of these categories end wired and wireless attempts alike.
+ */
+private enum class Failure(val sentence: String, val action: StatusAction, vararg val categories: String) {
+    LINK_DROPPED(
+        "The connection to the car was lost", StatusAction.TRY_AGAIN,
+        "IO_ERROR", "IO_EOF", "KEEPALIVE_TIMEOUT", "FLOW_CONTROL_TIMEOUT",
+    ),
+    CAR_SILENT(
+        "The car didn't answer in time", StatusAction.TRY_AGAIN,
+        "VERSION_TIMEOUT", "TLS_TIMEOUT", "AUTH_TIMEOUT", "DISCOVERY_TIMEOUT", "SETUP_TIMEOUT",
+    ),
+    CAR_REFUSED(
+        "The car refused the connection", StatusAction.OPEN_DIAGNOSTICS,
+        StatusText.PEER_ALERT, StatusText.AUTH_FAILED, "CHANNEL_REJECTED", "AV_SETUP_FAILED", "INPUT_BINDING_FAILED",
+        "VIDEO_FOCUS_DENIED",
+    ),
+    NOT_COMPATIBLE(
+        "The car and HeadLink couldn't agree on how to connect", StatusAction.OPEN_DIAGNOSTICS,
+        "VERSION_UNSUPPORTED", "TLS_NO_COMMON_SUITE", "TLS_ERROR", "TLS_ALERT_LOCAL", "CAPABILITIES_INSUFFICIENT",
+        "DISCOVERY_INVALID", "FRAME_INVALID", "UNEXPECTED_MESSAGE",
+    ),
+    USB_NOT_OPENED("The phone couldn't open the USB connection", StatusAction.TRY_AGAIN, "USB_OPEN_FAILED"),
+    /** No action: Connect wirelessly is just below the card. */
+    WIFI_NOT_UP("Couldn't reach the car over Wi-Fi", StatusAction.NONE, "WIRELESS_NOT_CONNECTED"),
+    PHONE_FAULT(
+        "HeadLink couldn't start on this phone", StatusAction.OPEN_DIAGNOSTICS,
+        "FGS_START_FAILED", "NATIVE_START_FAILED", "ENCODER_FAILED", "INTERNAL_ERROR",
+    ),
+    /** Every category not listed above, including ones added later. */
+    OTHER("The connection ended unexpectedly", StatusAction.NONE),
+    ;
+
+    companion object {
+        fun of(category: String): Failure = entries.firstOrNull { category in it.categories } ?: OTHER
+    }
+}
 
 /**
  * The phone's status in plain words (docs/phone-app.md, "Status card and the large button"): one sentence and at most one action
@@ -47,10 +92,11 @@ class Status(
  * and so the notification (which [ProjectionService] builds, outside this slice) can call
  * the same builder rather than a second copy of the table.
  *
- * **Nothing becomes less visible than it was.** Before P7.7 the screen's first line was
- * `Stage: X (last completed: Y)` and the result line named the final category. A category
- * this table does not know is shown by its raw name with Open Diagnostics beside it, and
- * Diagnostics still carries both of those lines word for word.
+ * **The raw category stays within reach, but never in the sentence.** Before P7.7 the
+ * screen's first line was `Stage: X (last completed: Y)` and the result line named the final
+ * category. Diagnostics still carries both word for word. On Home a failure is told by its
+ * kind, one this table does not know by a general sentence, and either has its category
+ * behind Show details ([Status.rawName]).
  *
  * The destination name may appear in the sentence. It is the operator's own and is shown
  * only on the phone and in its notification, as the connection screen always showed it;
@@ -75,6 +121,9 @@ object StatusText {
 
     /** The native session's final category for a TLS alert the head unit sent. */
     const val PEER_ALERT = "TLS_ALERT_PEER"
+
+    /** The native session's final category for authentication the head unit did not accept. */
+    const val AUTH_FAILED = "AUTH_FAILED"
 
     /** The Settings switch's label, for the sentences that send the operator to it. */
     const val ALLOW_EXPIRED = "Allow an expired certificate"
@@ -165,11 +214,23 @@ object StatusText {
     fun notification(stage: Stage, destination: String?): String =
         of(stage, "-", null, autoStart = false, destination = destination).sentence
 
+    /** The event log's and saved reports' words for a wireless session that ended as [category]. */
+    fun sessionEnded(category: String): String = "session ended: $category"
+
+    /**
+     * How the line under Connect wirelessly says a session ended: a failure by Home's
+     * sentence for it, and a category with a row of its own as the log does.
+     */
+    fun wirelessEnding(category: String, authStatus: String?): String {
+        val status = of(Stage.IDLE, category, authStatus, autoStart = false, destination = null)
+        return if (status.rawName != null) status.sentence else sessionEnded(category)
+    }
+
     private const val EXPIRY_MAY_BE_WHY = "The certificate has expired, which may be why the car refused it"
 
     /** The attempt ended because the head unit refused it: after TLS, or by an alert during it. */
     private fun identityRefused(category: String, authStatus: String?): Boolean =
-        category == PEER_ALERT || (category == "AUTH_FAILED" && authStatus == AUTH_REJECTED)
+        category == PEER_ALERT || (category == AUTH_FAILED && authStatus == AUTH_REJECTED)
 
     private fun projecting(destination: String?): String =
         if (destination.isNullOrBlank()) "Connected to the car" else "Connected to the car · routing to $destination"
@@ -189,7 +250,7 @@ object StatusText {
         // Connect is off until the identity is ready, so "Ready to connect" would be wrong.
         category in ORDINARY_ENDINGS && identityPreparing -> Status("Getting ready to connect…", StatusAction.NONE, StatusTone.BUSY)
         category == "USB_PERMISSION_DENIED" -> Status("USB access was refused", StatusAction.TRY_AGAIN, StatusTone.PROBLEM)
-        category == "AUTH_FAILED" && authStatus == AUTH_REJECTED ->
+        category == AUTH_FAILED && authStatus == AUTH_REJECTED ->
             Status("The car didn't accept this phone's certificate. It may need one you import", StatusAction.IMPORT_IDENTITY, StatusTone.PROBLEM)
         // Before the endings below: the car keeps re-attaching after a refusal, and those
         // attempts end as timeouts and I/O errors that say nothing about what to do.
@@ -203,7 +264,7 @@ object StatusText {
             } else {
                 Status("Ready to connect", StatusAction.CONNECT, StatusTone.QUIET)
             }
-        else -> Status("Ended: $category", StatusAction.OPEN_DIAGNOSTICS, StatusTone.PROBLEM)
+        else -> Failure.of(category).let { Status(it.sentence, it.action, StatusTone.PROBLEM, rawName = category) }
     }
 
     /**

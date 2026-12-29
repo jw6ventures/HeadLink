@@ -1,6 +1,6 @@
 // P7.7's status in words on a desktop JVM: every row of the status table in docs/phone-app.md, the
-// raw-name fallback for categories it does not know, the route summary, and the Setup
-// checklist. StatusText and SetupCheck are pure Kotlin; the Home card and the buttons
+// general sentence for categories it does not know, which statuses offer the raw name, how the
+// wireless line says a session ended, the route summary, and the Setup checklist. StatusText and SetupCheck are pure Kotlin; the Home card and the buttons
 // that act on them need a phone.
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +27,9 @@ public final class StatusTextTest {
         labels();
         firstUse();
         expiredIdentity();
-        unknownCategories();
+        failures();
+        noDetailsElsewhere();
+        wirelessEndings();
         unplugOverridesTheEnding();
         everyStageSaysSomething();
         notification();
@@ -98,6 +100,8 @@ public final class StatusTextTest {
             check(unknownCar.getLargeButton() == StatusAction.TRUST_AND_CONNECT,
                     "the large button is the one the sentence names, expired " + expired);
         }
+        is(refusal("TLS_ALERT_PEER", null, true), "The car refused the connection" + why, StatusAction.IMPORT_IDENTITY,
+                "a TLS alert with an expired identity");
         check(refusal("TLS_ALERT_PEER", null, true).getLargeButton() == StatusAction.CONNECT,
                 "with a trusted car it stays Connect");
         check(idle("USB_PERMISSION_DENIED", true).getLargeButton() == StatusAction.TRY_AGAIN
@@ -203,21 +207,83 @@ public final class StatusTextTest {
                 "Connecting to the car\u2026", StatusAction.STOP, "connecting after a refusal");
     }
 
-    /** Nothing gets less visible than it was: an unknown category keeps its raw name. */
-    private static void unknownCategories() {
-        for (String category : List.of("TLS_TIMEOUT", "IO_EOF", "FGS_START_FAILED", "USB_OPEN_FAILED", "NATIVE_START_FAILED",
-                "VIDEO_FOCUS_DENIED", "SOMETHING_NEW")) {
-            Status status = idle(category, true);
-            check(status.getSentence().contains(category), category + " is named: " + status.getSentence());
-            check(status.getAction() == StatusAction.OPEN_DIAGNOSTICS, category + " offers Open Diagnostics");
-            check(status.getTone() == StatusTone.PROBLEM, category + " is a problem");
+    /** The failure rows of the table: sentence, action, then the categories. */
+    private static final Object[][] FAILURES = {
+        {"The connection to the car was lost", StatusAction.TRY_AGAIN,
+            List.of("IO_ERROR", "IO_EOF", "KEEPALIVE_TIMEOUT", "FLOW_CONTROL_TIMEOUT")},
+        {"The car didn't answer in time", StatusAction.TRY_AGAIN,
+            List.of("VERSION_TIMEOUT", "TLS_TIMEOUT", "AUTH_TIMEOUT", "DISCOVERY_TIMEOUT", "SETUP_TIMEOUT")},
+        {"The car refused the connection", StatusAction.OPEN_DIAGNOSTICS,
+            List.of("TLS_ALERT_PEER", "AUTH_FAILED", "CHANNEL_REJECTED", "AV_SETUP_FAILED", "INPUT_BINDING_FAILED",
+                    "VIDEO_FOCUS_DENIED")},
+        {"The car and HeadLink couldn't agree on how to connect", StatusAction.OPEN_DIAGNOSTICS,
+            List.of("VERSION_UNSUPPORTED", "TLS_NO_COMMON_SUITE", "TLS_ERROR", "TLS_ALERT_LOCAL",
+                    "CAPABILITIES_INSUFFICIENT", "DISCOVERY_INVALID", "FRAME_INVALID", "UNEXPECTED_MESSAGE")},
+        {"The phone couldn't open the USB connection", StatusAction.TRY_AGAIN, List.of("USB_OPEN_FAILED")},
+        {"Couldn't reach the car over Wi-Fi", StatusAction.NONE, List.of("WIRELESS_NOT_CONNECTED")},
+        {"HeadLink couldn't start on this phone", StatusAction.OPEN_DIAGNOSTICS,
+            List.of("FGS_START_FAILED", "NATIVE_START_FAILED", "ENCODER_FAILED", "INTERNAL_ERROR")},
+        {"The connection ended unexpectedly", StatusAction.NONE, List.of("SOMETHING_NEW", "")},
+    };
+
+    /** Each failure is told by its kind, its category behind Show details and never in the sentence. */
+    private static void failures() {
+        for (Object[] row : FAILURES) {
+            for (Object each : (List<?>) row[2]) {
+                String category = (String) each;
+                for (boolean auto : new boolean[] {true, false}) {
+                    failure(idle(category, auto), row, category);
+                }
+                // Neither an untrusted car nor an identity still loading hides a failure.
+                failure(TEXT.of(Stage.IDLE, category, null, true, null, false, false, true, false), row, category);
+                check(row[0].equals(TEXT.wirelessEnding(category, null)), category + " under Connect wirelessly");
+            }
         }
-        // AUTH_FAILED is only the table's row with the -3 status; any other is unknown.
-        Status other = TEXT.of(Stage.IDLE, "AUTH_FAILED", "-1", true, null, false, false);
-        check(other.getSentence().contains("AUTH_FAILED"), "AUTH_FAILED without -3 keeps its raw name");
-        check(other.getAction() == StatusAction.OPEN_DIAGNOSTICS, "and offers Open Diagnostics");
-        Status none = TEXT.of(Stage.IDLE, "AUTH_FAILED", null, true, null, false, false);
-        check(none.getSentence().contains("AUTH_FAILED"), "AUTH_FAILED with no status keeps its raw name");
+        for (String authStatus : new String[] {"-1", "0", "3"}) {
+            failure(TEXT.of(Stage.IDLE, "AUTH_FAILED", authStatus, true, null, false, false), FAILURES[2], "AUTH_FAILED");
+            check(FAILURES[2][0].equals(TEXT.wirelessEnding("AUTH_FAILED", authStatus)), "AUTH_FAILED " + authStatus + " wirelessly");
+        }
+    }
+
+    private static void failure(Status status, Object[] row, String category) {
+        is(status, (String) row[0], (StatusAction) row[1], category);
+        check(status.getTone() == StatusTone.PROBLEM, category + " is a problem");
+        check(category.equals(status.getRawName()), category + " is behind Show details");
+        check(category.isEmpty() || !status.getSentence().contains(category), category + " is not in the sentence");
+        check(status.getLargeButton() == (row[1] == StatusAction.TRY_AGAIN ? StatusAction.TRY_AGAIN : StatusAction.CONNECT),
+                category + ": large button " + status.getLargeButton());
+    }
+
+    /** Show details is on the failures above and on no other status. */
+    private static void noDetailsElsewhere() {
+        for (Stage stage : Stage.values()) {
+            // A category left from the last attempt must not put the control on a running one.
+            if (stage != Stage.IDLE) noDetails(TEXT.of(stage, "IO_ERROR", null, true, null, false, true), "stage " + stage);
+        }
+        for (String category : List.of("-", "CANCELLED", "PROJECTION_COMPLETE", "PEER_SHUTDOWN", "HOLD_COMPLETE",
+                "STAGE_LIMIT", "NO_ACCESSORY", "USB_PERMISSION_DENIED", "TLS_CERT_POLICY")) {
+            noDetails(idle(category, true), category);
+        }
+        noDetails(TEXT.of(Stage.IDLE, "IO_ERROR", null, true, null, true, false), "unplugged");
+        noDetails(refusal("AUTH_FAILED", "-3", false), "certificate rejected");
+        noDetails(TEXT.of(Stage.IDLE, "IO_ERROR", null, true, null, false, false, false, true, true), "unknown car");
+        noDetails(TEXT.of(Stage.IDLE, "IO_ERROR", null, true, null, false, false, false, true, false, "15 Dec 2026", false),
+                "expired, not allowed");
+        noDetails(refusal("TLS_ALERT_PEER", null, true), "refused with an expired certificate");
+    }
+
+    private static void noDetails(Status status, String what) {
+        check(status.getRawName() == null, what + " has no Show details");
+    }
+
+    /** An ending that is not one of the failures reads under Connect wirelessly as the log has it. */
+    private static void wirelessEndings() {
+        check("session ended: IO_ERROR".equals(TEXT.sessionEnded("IO_ERROR")), "the log keeps the category");
+        for (String category : List.of("CANCELLED", "PROJECTION_COMPLETE", "PEER_SHUTDOWN", "HOLD_COMPLETE", "STAGE_LIMIT",
+                "TLS_CERT_POLICY")) {
+            check(("session ended: " + category).equals(TEXT.wirelessEnding(category, null)), category + " is unchanged");
+        }
+        check("session ended: AUTH_FAILED".equals(TEXT.wirelessEnding("AUTH_FAILED", "-3")), "so is a rejected certificate");
     }
 
     /** An unplug mid-session ends as a stop or an I/O error; to the driver it is an unplug. */

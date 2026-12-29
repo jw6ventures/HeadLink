@@ -1183,7 +1183,14 @@ class ProjectionService : Service() {
         val detail = report["final_detail"] ?: "native session released without a final report"
         // Stopped from the phone (Home or the notification), a standby link waits for the button only.
         val operator = session.stopRequested || session.shutdownRequested
-        if (session.attempt.settings.wireless) WirelessLink.sessionEnded(session.attempt.generation, "session ended: $category", operator)
+        if (session.attempt.settings.wireless) {
+            WirelessLink.sessionEnded(
+                session.attempt.generation,
+                StatusText.sessionEnded(category),
+                operator,
+                shown = StatusText.wirelessEnding(category, report["auth_status"]),
+            )
+        }
         // Before finish, whose render shows Home's parked-car card.
         saveParkingSpot(session)
         SessionController.finish(session.attempt, category, detail)

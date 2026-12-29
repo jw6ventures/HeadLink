@@ -14,6 +14,11 @@
     <string name="app_name">HeadLink</string>
     <string name="connect">Connect</string>
     <string name="stop">Stop</string>
+    <string name="status_details_show">Show details</string>
+    <string name="status_details_hide">Hide details</string>
+    <!-- The details control's state, as TalkBack reads it after the label. -->
+    <string name="status_details_expanded">Expanded</string>
+    <string name="status_details_collapsed">Collapsed</string>
     <string name="scan">Scan accessories</string>
     <string name="use_listed">Use listed accessory</string>
     <string name="export">Export report</string>

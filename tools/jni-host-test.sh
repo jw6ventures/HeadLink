@@ -190,7 +190,8 @@
 # * EverydayTextTest: reasons and errors shared with the event log, in the words the
 #   everyday screens show them in.
 # * StatusTextTest: P7.7's status in words (every row of the status table in docs/phone-app.md and the
-#   raw-name fallback), the route summary on Home, and the Setup checklist.
+#   general failure sentence), which offer the raw category, the wireless line's ending, the
+#   route summary on Home, and the Setup checklist.
 # * VoicePromptsTest: P8.2's turn prompts — when each stage fires over synthetic approaches
 #   (city, highway, close turns, joining late, straights, re-routes, arrival, stage and
 #   timing settings) and what is said: distances in words and road names, one per row.
