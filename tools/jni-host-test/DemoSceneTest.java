@@ -2,6 +2,7 @@
 // and the session token. DemoScene is pure Kotlin with no Android API, so the same class
 // the app draws is checked here. It proves nothing about rendering or encoding.
 import java.util.List;
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DemoScene;
 import com.jw6ventures.headlink.SceneLayout;
 
@@ -53,7 +54,7 @@ public final class DemoSceneTest {
 
     private static void tapsCountOnlyWhenPressAndReleaseShareAButton() {
         SceneLayout layout = new SceneLayout(0, 0, 800, 480);
-        DemoScene scene = new DemoScene(layout, "123456");
+        DemoScene scene = new DemoScene(layout, "123456", Wording.WORDS);
         scene.touch("down", layout.centerX(0), layout.centerY(0), 1, 2);
         DemoScene.Snapshot pressed = scene.nextFrame(0);
         check(pressed.getPressed() == 0, "press marks the button");
@@ -77,7 +78,7 @@ public final class DemoSceneTest {
 
     private static void keysAndRestrictionsShowInTheScene() {
         SceneLayout layout = new SceneLayout(0, 0, 800, 480);
-        DemoScene scene = new DemoScene(layout, "000001");
+        DemoScene scene = new DemoScene(layout, "000001", Wording.WORDS);
         scene.key(84, true);
         scene.key(84, false);
         DemoScene.Snapshot snapshot = scene.nextFrame(0);
@@ -115,10 +116,10 @@ public final class DemoSceneTest {
         // Granted but silent, and not granted at all, are different situations and the
         // only one an operator can act on from the vehicle must say so on the screen.
         scene.nowPlaying(true, "stopped", "", "", "");
-        check(scene.nextFrame(0).getNowPlaying().equals(DemoScene.NO_MEDIA), "granted but nothing playing");
+        check(scene.nextFrame(0).getNowPlaying().equals("no media"), "granted but nothing playing");
         scene.nowPlaying(false, "stopped", "", "", "");
-        check(scene.nextFrame(0).getNowPlaying().equals(DemoScene.NO_ACCESS), "missing grant says so");
-        check(!DemoScene.NO_ACCESS.equals(DemoScene.NO_MEDIA), "the two cases read differently");
+        check(scene.nextFrame(0).getNowPlaying().equals("no media \u00b7 grant notification access on the phone"), "missing grant says so");
+        check(!Wording.WORDS.get(DashboardWord.MEDIA_NO_ACCESS).equals(Wording.WORDS.get(DashboardWord.MEDIA_NONE)), "the two cases read differently");
         // A named app with no readable track still says which app.
         scene.nowPlaying(true, "playing", "Example Player", "", "");
         check(scene.nextFrame(0).getNowPlaying().contains("Example Player"), "app name without a track");
@@ -137,7 +138,7 @@ public final class DemoSceneTest {
      */
     private static void calibrationRecordsTheRawCoordinateOfEachTargetPress() {
         SceneLayout ford = new SceneLayout(37, 0, 726, 480);
-        DemoScene scene = new DemoScene(ford, "123456");
+        DemoScene scene = new DemoScene(ford, "123456", Wording.WORDS);
         // A press aimed at button 1's target, reported 20 left and 6 up of it, then dragged
         // onto the target before lifting.
         scene.touch("down", ford.centerX(0) - 20, ford.centerY(0) - 6, 203, 190);

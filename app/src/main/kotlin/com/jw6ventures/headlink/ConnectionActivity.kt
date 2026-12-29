@@ -75,6 +75,9 @@ class ConnectionActivity : Activity() {
         retryAutoStart()
     }
 
+    /** The dashboard's wording, for what this screen shares with it: figures, the weather and alert levels. */
+    private val dashboardWords by lazy { dashboardWords(resources) }
+
     /** Generation of the attempt a plug-in started, until the activity has stepped back. */
     private var autoStarted: Long? = null
 
@@ -1095,7 +1098,7 @@ class ConnectionActivity : Activity() {
         try {
             startActivity(intent)
         } catch (e: RuntimeException) {
-            Toast.makeText(this, "Cannot open notification access settings", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.notification_access_unopened, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1829,6 +1832,7 @@ class ConnectionActivity : Activity() {
             figures?.seconds,
             arrival,
             SpeedUnit.entries.getOrElse(speedUnitSpinner.selectedItemPosition) { SpeedUnit.MPH },
+            dashboardWords,
             figures?.trafficSeconds ?: 0,
         ) ?: getString(R.string.route_none)
         saveDestinationButton.visibility = if (destination != null) View.VISIBLE else View.GONE
@@ -2454,6 +2458,18 @@ class ConnectionActivity : Activity() {
             .show()
     }
 
+    private fun selectionLabel(selection: TrafficSelection): Int = when (selection) {
+        TrafficSelection.HERE -> R.string.traffic_selection_here
+        TrafficSelection.TOMTOM -> R.string.traffic_selection_tomtom
+        TrafficSelection.HERE_TOMTOM -> R.string.traffic_selection_here_tomtom
+        TrafficSelection.TOMTOM_HERE -> R.string.traffic_selection_tomtom_here
+    }
+
+    private fun tandemLabel(tandem: TrafficTandem): Int = when (tandem) {
+        TrafficTandem.COMBINED -> R.string.traffic_tandem_combined
+        TrafficTandem.FAILOVER -> R.string.traffic_tandem_failover
+    }
+
     /** The providers' terms, linked, a paragraph each: in the dialog and at the foot of the card. */
     private fun termsText(providers: Collection<TrafficProvider>): TextView = ui.caption().apply {
         autoLinkMask = android.text.util.Linkify.WEB_URLS
@@ -2557,6 +2573,7 @@ class ConnectionActivity : Activity() {
         tomTomRemoveKeyButton.isEnabled = saved.tomTomKey.isNotEmpty()
         trafficTestButton.isEnabled = saved.usable && !trafficTesting
         val month = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
+        val limitReached = TrafficPrefs.limitReached(this, month)
         fun lastFetch(status: TrafficStatus) = status.lastFetchMs.takeIf { it > 0 }?.let {
             val date = Date(it)
             "${DateFormat.getDateFormat(this).format(date)} ${DateFormat.getTimeFormat(this).format(date)}"
@@ -2564,7 +2581,7 @@ class ConnectionActivity : Activity() {
         val described = saved.selection.order.joinToString("\n\n") { p ->
             p.label + "\n" + when (p) {
                 TrafficProvider.HERE -> TrafficPrefs.status(this, TrafficMeter.HERE).let {
-                    it.describe(month, saved.monthlyLimit, lastFetch(it))
+                    it.describe(month, saved.monthlyLimit, lastFetch(it), limitReached)
                 }
                 TrafficProvider.TOMTOM -> {
                     val incidents = TrafficPrefs.status(this, TrafficMeter.TOMTOM)
@@ -2575,8 +2592,8 @@ class ConnectionActivity : Activity() {
                         tiles.requestsIn(month),
                         TomTomClient.TILE_LIMIT,
                     )
-                    val tilesFull = if (tiles.atLimit(month, TomTomClient.TILE_LIMIT, 1)) "\n" + TrafficStatus.limitReached(month) else ""
-                    incidents.describe(month, saved.tomTomLimit, lastFetch(incidents), 1) + tileLine + tilesFull
+                    val tilesFull = if (tiles.atLimit(month, TomTomClient.TILE_LIMIT, 1)) "\n" + limitReached else ""
+                    incidents.describe(month, saved.tomTomLimit, lastFetch(incidents), limitReached, 1) + tileLine + tilesFull
                 }
             }
         }
@@ -2657,7 +2674,7 @@ class ConnectionActivity : Activity() {
      */
     private fun requestWeatherPermission(requestCode: Int) {
         if (!breezyPresent()) {
-            Toast.makeText(this, WeatherText.status(WeatherState(WeatherStatus.MISSING), System.currentTimeMillis()), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, WeatherText.status(WeatherState(WeatherStatus.MISSING), System.currentTimeMillis(), dashboardWords), Toast.LENGTH_LONG).show()
             return
         }
         requestPermissions(arrayOf(WeatherRules.PERMISSION), requestCode)
@@ -2707,9 +2724,9 @@ class ConnectionActivity : Activity() {
         val ungranted = !weatherPermitted() && breezyPresent()
         weatherStatusText.text = when {
             // Taken back since the last read: said now, before the next read answers.
-            ungranted -> WeatherText.status(WeatherState(WeatherStatus.NO_PERMISSION), System.currentTimeMillis())
+            ungranted -> WeatherText.status(WeatherState(WeatherStatus.NO_PERMISSION), System.currentTimeMillis(), dashboardWords)
             state == null -> getString(R.string.weather_reading)
-            else -> WeatherText.status(state, System.currentTimeMillis())
+            else -> WeatherText.status(state, System.currentTimeMillis(), dashboardWords)
         }
         weatherGrantButton.visibility = if (ungranted) View.VISIBLE else View.GONE
     }
@@ -2918,8 +2935,8 @@ class ConnectionActivity : Activity() {
         // P9.1: live traffic. Each key is typed into a masked field and never put back in
         // it: once saved, the card only says that a key is saved.
         trafficCheck = switch(R.string.traffic_switch)
-        trafficSelectionSpinner = spinner(TrafficSelection.entries.map { it.label })
-        trafficTandemSpinner = spinner(TrafficTandem.entries.map { it.label })
+        trafficSelectionSpinner = spinner(TrafficSelection.entries.map { getString(selectionLabel(it)) })
+        trafficTandemSpinner = spinner(TrafficTandem.entries.map { getString(tandemLabel(it)) })
         fun keyInput() = EditText(this).apply {
             setHint(R.string.traffic_key_hint)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -2958,7 +2975,7 @@ class ConnectionActivity : Activity() {
         weatherStatusText = ui.body(selectable = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         weatherGrantButton = button(R.string.weather_grant) { requestWeatherPermission(REQUEST_WEATHER_GRANT) }
         weatherSpeakCheck = switch(R.string.weather_speak_label)
-        weatherLevelSpinner = spinner(AlertLevel.LABELS)
+        weatherLevelSpinner = spinner(AlertLevel.entries.map { dashboardWords[it.word] })
         callControlsText = ui.caption().apply { setTextIsSelectable(true) }
         exclusionsText = ui.body()
         exclusionsRow = LinearLayout(this).apply {
@@ -3008,7 +3025,7 @@ class ConnectionActivity : Activity() {
                             REQUEST_IMPORT_IDENTITY,
                         )
                     } catch (e: RuntimeException) {
-                        Toast.makeText(this, "Cannot open document picker", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, R.string.document_picker_unopened, Toast.LENGTH_LONG).show()
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)

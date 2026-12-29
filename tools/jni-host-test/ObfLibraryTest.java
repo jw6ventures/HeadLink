@@ -80,24 +80,24 @@ public final class ObfLibraryTest {
         ObfRules r = ObfRules.INSTANCE;
         List<String> none = Collections.emptyList();
         long june30 = LocalDate.of(2026, 6, 30).atStartOfDay(UTC).toInstant().toEpochMilli() + 3_600_000L;
-        check("No folder chosen".equals(r.status(new ObfRules.FolderState(false, false, 0, 0, 0, 0, none, 0), UTC)),
+        check("No folder chosen".equals(r.status(new ObfRules.FolderState(false, false, 0, 0, 0, 0, none, 0), UTC, ObfLibraryTest::problem)),
             "no folder");
-        check("Folder unreadable".equals(r.status(new ObfRules.FolderState(true, true, 0, 0, 0, 0, none, 0), UTC)),
+        check("Folder unreadable".equals(r.status(new ObfRules.FolderState(true, true, 0, 0, 0, 0, none, 0), UTC, ObfLibraryTest::problem)),
             "unreadable");
-        check("No OsmAnd maps in this folder".equals(r.status(new ObfRules.FolderState(true, false, 0, 0, 0, 0, none, 0), UTC)),
+        check("No OsmAnd maps in this folder".equals(r.status(new ObfRules.FolderState(true, false, 0, 0, 0, 0, none, 0), UTC, ObfLibraryTest::problem)),
             "empty");
         List<String> texas = Collections.nCopies(11, "Texas");
-        String eleven = r.status(new ObfRules.FolderState(true, false, 11, 11, 0, 0, texas, june30), UTC);
+        String eleven = r.status(new ObfRules.FolderState(true, false, 11, 11, 0, 0, texas, june30), UTC, ObfLibraryTest::problem);
         check("11 maps · Texas · newest 30 Jun 2026".equals(eleven), "the example: " + eleven);
-        String newer = r.status(new ObfRules.FolderState(true, false, 3, 0, 3, 0, none, 0), UTC);
+        String newer = r.status(new ObfRules.FolderState(true, false, 3, 0, 3, 0, none, 0), UTC, ObfLibraryTest::problem);
         check("3 maps in a newer OBF format than this app reads".equals(newer), "all newer: " + newer);
-        String mixed = r.status(new ObfRules.FolderState(true, false, 3, 1, 1, 1, Arrays.asList("Texas"), june30), UTC);
+        String mixed = r.status(new ObfRules.FolderState(true, false, 3, 1, 1, 1, Arrays.asList("Texas"), june30), UTC, ObfLibraryTest::problem);
         check("1 map · Texas · newest 30 Jun 2026 · 1 map in a newer OBF format than this app reads · 1 map could not be read"
             .equals(mixed), "mixed, singular: " + mixed);
         String regions = r.status(new ObfRules.FolderState(true, false, 4, 4, 0, 0,
-            Arrays.asList("Texas", "Sweden", "Denmark", "Netherlands"), 0), UTC);
+            Arrays.asList("Texas", "Sweden", "Denmark", "Netherlands"), 0), UTC, ObfLibraryTest::problem);
         check("4 maps · 4 regions".equals(regions), "many regions, no date: " + regions);
-        String two = r.status(new ObfRules.FolderState(true, false, 2, 2, 0, 0, Arrays.asList("Texas", "Sweden"), 0), UTC);
+        String two = r.status(new ObfRules.FolderState(true, false, 2, 2, 0, 0, Arrays.asList("Texas", "Sweden"), 0), UTC, ObfLibraryTest::problem);
         check("2 maps · Sweden, Texas".equals(two), "two regions named: " + two);
     }
 
@@ -129,6 +129,16 @@ public final class ObfLibraryTest {
         check(PoiValues.Companion.corridorTenths(0.25) == 3 || PoiValues.Companion.corridorTenths(0.25) == 2,
             "a quarter mile rounds to a tenth");
         check(PoiValues.Companion.corridorTenths(Double.NaN) == 5, "NaN is the default");
+    }
+
+    /** The app's words for a folder with no maps to list, from its own resources. */
+    private static String problem(ObfRules.FolderProblem problem) {
+        String name = switch (problem) {
+            case NOT_CHOSEN -> "osmand_maps_not_chosen";
+            case UNREADABLE -> "osmand_maps_unreadable";
+            case NO_MAPS -> "osmand_maps_none";
+        };
+        return Wording.strings("strings.xml").get(name);
     }
 
     private static void check(boolean ok, String what) {

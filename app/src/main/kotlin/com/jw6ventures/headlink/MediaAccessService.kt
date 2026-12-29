@@ -64,6 +64,9 @@ import android.service.notification.StatusBarNotification
 class MediaAccessService : NotificationListenerService() {
     private val main = Handler(Looper.getMainLooper())
 
+    /** The dashboard's wording, for a caller with no name or number. */
+    private val dashboardWords by lazy { dashboardWords(resources) }
+
     /** Reads the shade again when the feed is turned on or un-paused. */
     private val source = object : NotificationFeed.Source {
         override fun requestActive() {
@@ -229,7 +232,7 @@ class MediaAccessService : NotificationListenerService() {
         CallControl.fallbackPosted(
             key = sbn.key,
             callType = extras.getInt(EXTRA_CALL_TYPE, 0),
-            caller = CallRules.caller(person?.name?.toString(), facts.title, null, CallRules.PRESENTATION_ALLOWED),
+            caller = CallRules.caller(person?.name?.toString(), facts.title, null, CallRules.PRESENTATION_ALLOWED, dashboardWords),
             connectedSinceMillis = if (sbn.notification.`when` > 0) sbn.notification.`when` else -1,
             answer = extras.getParcelable(Notification.EXTRA_ANSWER_INTENT, PendingIntent::class.java),
             decline = extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java),

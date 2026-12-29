@@ -417,6 +417,37 @@ class MediaControl(
     }
 }
 
+/** A playback state, by [MediaControl]'s name for it, as the dashboard draws it when a player names no track. */
+object PlaybackWords {
+    private val WORDS = mapOf(
+        "stopped" to DashboardWord.MEDIA_STOPPED,
+        "playing" to DashboardWord.MEDIA_PLAYING,
+        "paused" to DashboardWord.MEDIA_PAUSED,
+        "error" to DashboardWord.MEDIA_ERROR,
+        "unknown" to DashboardWord.MEDIA_UNKNOWN,
+    )
+
+    fun of(state: String, words: DashboardWords): String = WORDS[state]?.let { words[it] } ?: state
+}
+
+/** A media button, by the native session's name for it, as the dashboard draws the last one pressed. */
+object TransportWords {
+    private val WORDS = mapOf(
+        "play-pause" to DashboardWord.BUTTON_PLAY_PAUSE,
+        "play" to DashboardWord.BUTTON_PLAY,
+        "pause" to DashboardWord.BUTTON_PAUSE,
+        "stop" to DashboardWord.BUTTON_STOP,
+        "next" to DashboardWord.BUTTON_NEXT,
+        "previous" to DashboardWord.BUTTON_PREVIOUS,
+        "rewind" to DashboardWord.BUTTON_REWIND,
+        "fast-forward" to DashboardWord.BUTTON_FAST_FORWARD,
+    )
+
+    /** "next x2" for the last [action] and how many there have been, or null before the first. */
+    fun last(action: String, count: Long, words: DashboardWords): String? =
+        if (count == 0L) null else words.format(DashboardWord.MEDIA_LAST_BUTTON, WORDS[action]?.let { words[it] } ?: action, count)
+}
+
 /**
  * Which active media sessions are a player's (dashboard part 2b). Pure, so the choice is
  * host-tested (DashboardFlexTest).

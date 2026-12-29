@@ -111,6 +111,35 @@ the flex source and whether the keypad is open. Every `report()` line is counts 
 The album, the player's name and the drive details (distance, speed, altitude, gear) are held
 to the same rule; the report says only which panes were chosen and how often they changed.
 
+## Wording
+
+**Where:** `res/values/strings_dashboard.xml` (the English), `DashboardWords.kt` (the keys and
+the table), `DashboardResources.kt` (resources to table).
+
+- **One source.** Every fixed label, message, unit and stand-in name the dashboard draws is
+  written in `strings_dashboard.xml`. Kotlin holds no copy of it to fall back on.
+- **The keys** are the enum `DashboardWord`. A key says how many placeholders its pattern has,
+  and text with a figure or a name in it is one entry (`+%1$s min traffic`), never pieces
+  joined in code.
+- **The table**, `DashboardWords`, is pure JVM and immutable. A missing entry, or a pattern
+  with the wrong placeholders, throws when the table is built and never while drawing.
+- **How it is passed.** `ProjectionService` builds one with `dashboardWords(resources)` for the
+  session and hands it to `ProjectionPipeline`, which gives it to `Dashboard` and the classes
+  that make its text. Drawing code takes it from `Snapshot.words`. Nothing holds it
+  process-wide. The call and notification services, and the phone screens that share a
+  formatter with the dashboard, build their own the same way.
+- **State is never read back from wording.** `TurnState`, `OpenNow`, `OfferCause` and
+  `TurnCard.rerouting` carry what the code decides on.
+- **Not in the table:** turn instructions (`Maneuvers.kt`), and everything spoken and the voice
+  dialog, which keep their own English even where the same word is also drawn; the `map: …`
+  and `gear …` diagnostics; the map and traffic attributions; data such as road, player and
+  place names; the clock's AM and PM; and what reports, session notes and settings store.
+
+**To add a word:** the key in `DashboardWord`, its line in `DashboardResources.kt` (the `when`
+does not compile without it), and `dashboard_<key in lower case>` in the XML.
+
+Host tests read the same XML ([verification.md](verification.md#jvm-host-tests-toolsjni-host-test)).
+
 ## Layout
 
 **Where:** `DashboardLayout` in `Dashboard.kt`; `PaneMeasures`, `PaneBoxes`, `MediaBoxes` and

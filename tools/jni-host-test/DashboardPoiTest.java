@@ -26,6 +26,7 @@ import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DashNotification;
 import com.jw6ventures.headlink.DashboardPalette;
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.FlexRules;
 import com.jw6ventures.headlink.FlexSource;
 import com.jw6ventures.headlink.GeoBox;
@@ -37,6 +38,7 @@ import com.jw6ventures.headlink.ObfPoi;
 import com.jw6ventures.headlink.ObfSource;
 import com.jw6ventures.headlink.ObfStreet;
 import com.jw6ventures.headlink.OfferLayout;
+import com.jw6ventures.headlink.OpenNow;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.PoiAction;
 import com.jw6ventures.headlink.PlaceVisitor;
@@ -46,6 +48,7 @@ import com.jw6ventures.headlink.PoiCardView;
 import com.jw6ventures.headlink.PoiEntry;
 import com.jw6ventures.headlink.PoiFeed;
 import com.jw6ventures.headlink.PoiKind;
+import com.jw6ventures.headlink.PoiPrimary;
 import com.jw6ventures.headlink.PoiRules;
 import com.jw6ventures.headlink.PoiSearch;
 import com.jw6ventures.headlink.PoiView;
@@ -207,7 +210,7 @@ public final class DashboardPoiTest {
 
     private static void aPressFlipsAButtonAndIsHandedOn() {
         DashboardLayout l = new DashboardLayout(74, 0, 726, 480, true);
-        Dashboard d = new Dashboard(l, "t", AUSTIN);
+        Dashboard d = new Dashboard(l, "t", AUSTIN, Wording.WORDS);
         check(d.poiKinds().isEmpty(), "every button off at the start");
         Box gas = l.poiButton(0, l.poiButtonsTop(false, false));
         Box food = l.poiButton(1, l.poiButtonsTop(false, false));
@@ -238,7 +241,7 @@ public final class DashboardPoiTest {
 
     private static void theButtonsMoveUnderTheTurnCard() {
         DashboardLayout l = new DashboardLayout(74, 0, 726, 480, true);
-        Dashboard d = new Dashboard(l, "t", AUSTIN);
+        Dashboard d = new Dashboard(l, "t", AUSTIN, Wording.WORDS);
         d.upcomingTurn(guiding());
         PoiButtons buttons = d.nextFrame(NOON).getPoiButtons();
         check(buttons.getTop() == l.poiButtonsTop(true, false), "on a route the row moves under the turn card");
@@ -254,7 +257,7 @@ public final class DashboardPoiTest {
 
     /** A dashboard following the phone at the test point, its camera placed, with these markers. */
     private static Dashboard placed(DashboardLayout l, List<ObfPoi> pois) {
-        Dashboard d = new Dashboard(l, "t", AUSTIN);
+        Dashboard d = new Dashboard(l, "t", AUSTIN, Wording.WORDS);
         d.phone(new PhoneSnapshot(60, false, 3, "cell", LAT, LON, null, null, null, true));
         d.mapCamera();
         d.pois(pois);
@@ -280,7 +283,7 @@ public final class DashboardPoiTest {
         check(card.getRows().get(0).getName().equals(NAME), "its name");
         check(card.getRows().get(0).getDetail().startsWith("Gas station"), "what it is: " + card.getRows().get(0).getDetail());
         check(card.getRows().get(0).getDetail().endsWith("0 ft"), "and how far, in the speed unit's distance: " + card.getRows().get(0).getDetail());
-        check(PoiRules.OPEN_ALL_DAY.equals(card.getRows().get(0).getOpen()), "and the open line its hours give");
+        check("Open 24 hours".equals(card.getRows().get(0).getOpen()), "and the open line its hours give");
         check(card.getPrimary().equals("Go"), "with Go");
         // The other marker, 30% of the pane to the east.
         int x = map.getCenterX() + (int) Math.round(map.getWidth() * 0.3);
@@ -307,7 +310,7 @@ public final class DashboardPoiTest {
         check(card.getRows().size() == 3, "a tap on a pile lists three of it: " + card.getRows().size());
         check(card.getRows().get(0).getName().equals(NAME) && card.getRows().get(1).getName().equals("Shopmarker"),
             "nearest first: " + card.getRows().get(0).getName() + ", " + card.getRows().get(1).getName());
-        check(s.getFlexLabel().equals(PoiRules.PLACES), "labelled places when the kinds differ: " + s.getFlexLabel());
+        check(s.getFlexLabel().equals("places"), "labelled places when the kinds differ: " + s.getFlexLabel());
         check(card.getSelected() == 0, "the nearest chosen");
     }
 
@@ -340,7 +343,7 @@ public final class DashboardPoiTest {
         d.touch("up", go.getCenterX(), go.getCenterY(), NOON + 100);
         PoiAction action = d.takePoiAction();
         check(action != null && action.getEntry().getPoi() == place, "Go hands on the place");
-        check(action.getPrimary().equals("Go") && action.getTag().equals(PoiCardContent.TAG_MAP), "as a map tap's Go");
+        check(action.getPrimary() == PoiPrimary.GO && action.getTag().equals(PoiCardContent.TAG_MAP), "as a map tap's Go");
         check(d.takePoiAction() == null, "once");
         check(d.poiCard() == null && d.nextFrame(NOON + 200).getFlex() != FlexSource.POI, "and the card closes");
         check(!action.toString().contains(NAME), "a printed action names no place");
@@ -354,13 +357,14 @@ public final class DashboardPoiTest {
     }
 
     private static void anUnnamedPlaceIsCalledWhatItIs() {
-        check(PoiRules.INSTANCE.title(poi(1, LAT, LON, "", PoiKind.GAS, "fuel", null)).equals("Gas station"), "an unnamed fuel station");
-        check(PoiRules.INSTANCE.title(poi(1, LAT, LON, "", PoiKind.FOOD, "fast_food", null)).equals("Fast food"), "unnamed fast food");
-        check(PoiRules.INSTANCE.title(poi(1, LAT, LON, " ", PoiKind.SHOP, "supermarket", null)).equals("Supermarket"), "an unnamed supermarket");
-        check(PoiRules.INSTANCE.title(poi(1, LAT, LON, "", PoiKind.SHOP, "shop", null)).equals("Shop"), "a shop of no sort");
+        check(PoiRules.INSTANCE.drawnTitle(poi(1, LAT, LON, "", PoiKind.GAS, "fuel", null), Wording.WORDS).equals("Gas station"), "an unnamed fuel station");
+        check(PoiRules.INSTANCE.drawnTitle(poi(1, LAT, LON, "", PoiKind.FOOD, "fast_food", null), Wording.WORDS).equals("Fast food"), "unnamed fast food");
+        check(PoiRules.INSTANCE.drawnTitle(poi(1, LAT, LON, " ", PoiKind.SHOP, "supermarket", null), Wording.WORDS).equals("Supermarket"), "an unnamed supermarket");
+        check(PoiRules.INSTANCE.drawnTitle(poi(1, LAT, LON, "", PoiKind.SHOP, "shop", null), Wording.WORDS).equals("Shop"), "a shop of no sort");
         ObfPoi branded = new ObfPoi(1, LAT, LON, "", null, "transportation", "fuel", PoiKind.GAS, "Brandmarker", null, "f.obf");
-        check(PoiRules.INSTANCE.title(branded).equals("Brandmarker"), "its brand before its kind");
-        check(PoiRules.INSTANCE.cardLabel(PoiKind.SHOP).equals("shop") && PoiRules.INSTANCE.cardLabel(null).equals("place"), "tile labels");
+        check(PoiRules.INSTANCE.drawnTitle(branded, Wording.WORDS).equals("Brandmarker"), "its brand before its kind");
+        check("shop".equals(Wording.WORDS.get(PoiRules.INSTANCE.cardLabel(PoiKind.SHOP)))
+            && "place".equals(Wording.WORDS.get(PoiRules.INSTANCE.cardLabel(null))), "tile labels");
     }
 
     private static void theListTakesThreeAndItsOwnButton() {
@@ -372,7 +376,7 @@ public final class DashboardPoiTest {
             entries.add(new PoiEntry(poi(10 + i, LAT + i * 0.01, LON, "Stopmarker " + i, PoiKind.GAS, "fuel", null),
                 unit -> (2 + n) + " mi ahead · " + (3 + n) + " min detour", false));
         }
-        d.showPoiCard(new PoiCardContent("gas ahead", entries, PoiCardContent.ADD_STOP, "ahead"), NOON);
+        d.showPoiCard(new PoiCardContent("gas ahead", entries, PoiPrimary.ADD_STOP, "ahead"), NOON);
         Dashboard.Snapshot s = d.nextFrame(NOON);
         PoiCardView card = s.getPoiCard();
         check(s.getFlex() == FlexSource.POI && s.getFlexLabel().equals("gas ahead"), "a search-ahead card takes the tile with its label");
@@ -387,8 +391,8 @@ public final class DashboardPoiTest {
         tap(d, l.poiCardButton(0), NOON + 200);
         PoiAction action = d.takePoiAction();
         check(action != null && action.getEntry().getPoi().getId() == 12, "the primary button acts on the chosen place");
-        check(action.getPrimary().equals("Add stop") && action.getTag().equals("ahead"), "with its own word and tag");
-        d.showPoiCard(new PoiCardContent("gas ahead", List.of(), PoiCardContent.ADD_STOP, "ahead"), NOON);
+        check(action.getPrimary() == PoiPrimary.ADD_STOP && action.getTag().equals("ahead"), "with its own word and tag");
+        d.showPoiCard(new PoiCardContent("gas ahead", List.of(), PoiPrimary.ADD_STOP, "ahead"), NOON);
         check(d.poiCard() == null, "an empty list shows no card");
     }
 
@@ -396,7 +400,7 @@ public final class DashboardPoiTest {
     private static void aNoticeHasItsLineAndCloseAlone() {
         for (DashboardLayout l : everyDisplay()) {
             Dashboard d = placed(l, List.of());
-            PoiCardContent notice = new PoiCardContent("gas ahead", List.of(), "", "ahead", unit -> "None in the next 50 mi");
+            PoiCardContent notice = new PoiCardContent("gas ahead", List.of(), PoiPrimary.GO, "ahead", unit -> "None in the next 50 mi");
             check(notice.getNotice(), "no places and a line is a notice");
             d.showPoiCard(notice, NOON);
             Dashboard.Snapshot s = d.nextFrame(NOON);
@@ -646,14 +650,14 @@ public final class DashboardPoiTest {
     private static void openingHoursOnlyWhenTheyParse() {
         PoiRules r = PoiRules.INSTANCE;
         // NOON is Saturday 12:00 in Austin.
-        check(PoiRules.OPEN_ALL_DAY.equals(r.openNow("24/7", NOON, AUSTIN)), "24/7");
-        check(PoiRules.OPEN.equals(r.openNow("Mo-Su 06:00-23:00", NOON, AUSTIN)), "every day, open");
-        check(PoiRules.CLOSED.equals(r.openNow("Mo-Fr 07:00-19:00", NOON, AUSTIN)), "weekdays only, shut on Saturday");
-        check(PoiRules.OPEN.equals(r.openNow("Mo-Fr 07:00-19:00; Sa,Su 10:00-16:00", NOON, AUSTIN)), "a weekend rule");
-        check(PoiRules.CLOSED.equals(r.openNow("Mo-Su 06:00-23:00; Sa 14:00-18:00", NOON, AUSTIN)), "a later rule replaces an earlier one");
-        check(PoiRules.OPEN.equals(r.openNow("11:00-14:00,17:00-22:00", NOON, AUSTIN)), "no days means every day, split hours");
-        check(PoiRules.OPEN.equals(r.openNow("Fr 18:00-02:00", NOON - 11 * 3_600_000L, AUSTIN)), "past midnight, from the night before");
-        check(PoiRules.CLOSED.equals(r.openNow("Fr 18:00-02:00", NOON - 6 * 3_600_000L, AUSTIN)), "and shut after it");
+        check(r.openNow("24/7", NOON, AUSTIN) == OpenNow.ALL_DAY, "24/7");
+        check(r.openNow("Mo-Su 06:00-23:00", NOON, AUSTIN) == OpenNow.OPEN, "every day, open");
+        check(r.openNow("Mo-Fr 07:00-19:00", NOON, AUSTIN) == OpenNow.CLOSED, "weekdays only, shut on Saturday");
+        check(r.openNow("Mo-Fr 07:00-19:00; Sa,Su 10:00-16:00", NOON, AUSTIN) == OpenNow.OPEN, "a weekend rule");
+        check(r.openNow("Mo-Su 06:00-23:00; Sa 14:00-18:00", NOON, AUSTIN) == OpenNow.CLOSED, "a later rule replaces an earlier one");
+        check(r.openNow("11:00-14:00,17:00-22:00", NOON, AUSTIN) == OpenNow.OPEN, "no days means every day, split hours");
+        check(r.openNow("Fr 18:00-02:00", NOON - 11 * 3_600_000L, AUSTIN) == OpenNow.OPEN, "past midnight, from the night before");
+        check(r.openNow("Fr 18:00-02:00", NOON - 6 * 3_600_000L, AUSTIN) == OpenNow.CLOSED, "and shut after it");
         for (String hard : new String[] {"Mo-Fr 08:00-17:00; PH off", "sunrise-sunset", "Mo-Fr 08:00+", "Mo-Fr 08:00-17:00 \"call\"",
             "Jan-Mar Mo 10:00-12:00", "", "  ", "Mo-Xx 10:00-12:00", "Mo 25:00-26:00"}) {
             check(r.openNow(hard, NOON, AUSTIN) == null, "not guessed: \"" + hard + "\"");

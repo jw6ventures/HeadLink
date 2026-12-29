@@ -9,9 +9,10 @@ data class DrivePanel(
     val gear: String,
 ) {
     /** Label and figure, in the order they are drawn. */
-    val rows: List<Pair<String, String>>
+    val rows: List<Pair<DashboardWord, String>>
         get() = listOf(
-            "Time" to time, "Distance" to distance, "Average" to averageSpeed, "Altitude" to altitude, "Gear" to gear,
+            DashboardWord.DRIVE_TIME to time, DashboardWord.DRIVE_DISTANCE to distance,
+            DashboardWord.DRIVE_AVERAGE to averageSpeed, DashboardWord.DRIVE_ALTITUDE to altitude, DashboardWord.DRIVE_GEAR to gear,
         )
 }
 
@@ -49,23 +50,28 @@ class DriveDetails {
         metres += mean * since / 1000.0
     }
 
-    fun panel(vehicle: VehicleReading, unit: SpeedUnit): DrivePanel = DrivePanel(
-        time = if (measured) StatusText.duration((drivenMillis / 1000L).toInt()) else NONE,
-        distance = if (measured) unit.distance(metres) else NONE,
-        averageSpeed = if (drivenMillis > 0) "${unit.whole(metres * 1000.0 / drivenMillis)} ${unit.label}" else NONE,
-        altitude = altitudeMetres(vehicle)?.let { altitude(it, unit) } ?: NONE,
-        gear = vehicle.gearName().takeUnless { it == "-" || it.startsWith("?") } ?: NONE,
-    )
-
-    /** In steps of ten feet or five metres: a fix's height wanders by more than that standing still. */
-    private fun altitude(metres: Double, unit: SpeedUnit): String = when (unit) {
-        SpeedUnit.MPH -> "${Math.round(metres / 0.3048 / 10) * 10} ft"
-        SpeedUnit.KMH -> "${Math.round(metres / 5) * 5} m"
+    fun panel(vehicle: VehicleReading, unit: SpeedUnit, words: DashboardWords): DrivePanel {
+        val none = words[DashboardWord.NO_FIGURE]
+        return DrivePanel(
+            time = if (measured) StatusText.duration((drivenMillis / 1000L).toInt(), words) else none,
+            distance = if (measured) unit.distance(metres, words) else none,
+            averageSpeed = if (drivenMillis > 0) unit.format(metres * 1000.0 / drivenMillis, words) else none,
+            altitude = altitudeMetres(vehicle)?.let { altitude(it, unit, words) } ?: none,
+            // A gear is the selector's own letter or number, the same in any language.
+            gear = vehicle.gearName().takeUnless { it == "-" || it.startsWith("?") } ?: none,
+        )
     }
 
-    companion object {
-        const val NONE = "—"
+    /** In steps of ten feet or five metres: a fix's height wanders by more than that standing still. */
+    private fun altitude(metres: Double, unit: SpeedUnit, words: DashboardWords): String = words.format(
+        unit.shortPattern,
+        when (unit) {
+            SpeedUnit.MPH -> Math.round(metres / 0.3048 / 10) * 10
+            SpeedUnit.KMH -> Math.round(metres / 5) * 5
+        },
+    )
 
+    companion object {
         /** The longest silence between two readings that is still driven. */
         const val GAP_MS = 10_000L
 

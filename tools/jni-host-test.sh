@@ -41,6 +41,10 @@
 #   only what changed is taken, the map's side and the lane row never under a finger and kept
 #   through a relayout, a zoom the driver holds left alone, and day/night as by its button.
 # * DriveDetailsTest: the drive details tile's figures and where each is a dash.
+# * DashboardWordsTest: the dashboard's words - every key in res/values and nothing there
+#   unused, a table refused when it is built with an entry or a placeholder missing, and what
+#   the dashboard does staying the same when every word in the table is changed. Wording.java
+#   reads the table from the XML for every test that draws or names something.
 # * RoutePlannerTest: the routing thread over a stand-in RouteEngine - a typed request read
 #   as two points or nothing, a newer request superseding one in progress and stopping its
 #   search through the handle, an engine's refusal, a crash or running out of memory failing
@@ -413,6 +417,7 @@ java -cp "$out:$classes:$stdlib" ReportStoreTest
 java -cp "$out:$classes:$stdlib" TrustStoreTest
 java -cp "$out:$classes:$stdlib" DemoSceneTest
 java -cp "$out:$classes:$stdlib" DashboardTest
+java -cp "$out:$classes:$stdlib" DashboardWordsTest
 java -cp "$out:$classes:$stdlib" DashboardTripTest
 java -cp "$out:$classes:$stdlib" DashboardFlexTest
 java -cp "$out:$classes:$stdlib" PaneLayoutTest

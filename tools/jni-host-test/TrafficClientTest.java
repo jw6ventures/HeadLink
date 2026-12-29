@@ -161,9 +161,14 @@ public final class TrafficClientTest {
         return new TrafficSettings(on, key, 10, 30, limit, true, "");
     }
 
+    /** The app's words for a month's limit reached, from its own resources. */
+    static String limitReached(YearMonth month) {
+        return String.format(Wording.strings("strings_traffic.xml").get("traffic_limit_reached"), TrafficStatus.Companion.resumesIn(month));
+    }
+
     private static TrafficClient client(TrafficSettings s, MemoryTrafficLedger ledger, FakeHttp http, long[] clock) {
         http.ledger = ledger;
-        return new TrafficClient(() -> s, ledger, http, () -> 42L, () -> clock[0], false, ZoneOffset.UTC);
+        return new TrafficClient(() -> s, ledger, http, () -> 42L, TrafficClientTest::limitReached, () -> clock[0], false, ZoneOffset.UTC);
     }
 
     private static TrafficSnapshot fetched(TrafficFetch result) {
@@ -374,7 +379,7 @@ public final class TrafficClientTest {
         check(cut instanceof TrafficFetch.Failed && ((TrafficFetch.Failed) cut).getMessage().startsWith("HERE's answer could not be read"),
             "a body that is not JSON: " + describe(cut));
         TrafficStatus last = ledger.status();
-        check(!last.describe(YearMonth.of(2026, 9), 4500, null).contains(KEY), "no status line holds the key");
+        check(!last.describe(YearMonth.of(2026, 9), 4500, null, limitReached(YearMonth.of(2026, 9))).contains(KEY), "no status line holds the key");
     }
 
     private static void failuresNeverShowTheKey() {
@@ -419,7 +424,7 @@ public final class TrafficClientTest {
         check(((TrafficFetch.Skipped) third).getMessage().equals("Limit reached until 1 October"), "and says until when");
         check(!c.test().getWorks(), "Test is refused at the limit too");
         check(http.urls.size() == 4, "nothing sent at the limit");
-        String line = ledger.status().describe(YearMonth.of(2026, 9), 4, "28/09/2026 10:00");
+        String line = ledger.status().describe(YearMonth.of(2026, 9), 4, "28/09/2026 10:00", limitReached(YearMonth.of(2026, 9)));
         check(line.equals("Last fetch: 28/09/2026 10:00\nRequests this month: 4 of 4\nLimit reached until 1 October"), "the card's status: " + line);
 
         clock[0] = Instant.parse("2026-09-30T23:59:59Z").toEpochMilli();
@@ -430,7 +435,7 @@ public final class TrafficClientTest {
         check(ledger.status().getMonth().equals("2026-10") && ledger.status().getRequests() == 2, "counting from 0 in October");
         check(!ledger.status().atLimit(YearMonth.of(2026, 10), 4), "not at the limit in October");
         check(ledger.status().requestsIn(YearMonth.of(2026, 11)) == 0, "a later month reads as 0 without a write");
-        check(TrafficStatus.Companion.limitReached(YearMonth.of(2026, 12)).equals("Limit reached until 1 January"), "December rolls into January");
+        check(limitReached(YearMonth.of(2026, 12)).equals("Limit reached until 1 January"), "December rolls into January");
 
         // Room for one request: Test may go, a fetch (two) may not start.
         FakeHttp one = new FakeHttp();
@@ -483,7 +488,7 @@ public final class TrafficClientTest {
             FakeHttp http = new FakeHttp();
             MemoryTrafficLedger ledger = new MemoryTrafficLedger(new TrafficStatus());
             http.ledger = ledger;
-            TrafficClient c = new TrafficClient(() -> lab, ledger, http, () -> 1L, () -> clock[0], debuggable, ZoneOffset.UTC);
+            TrafficClient c = new TrafficClient(() -> lab, ledger, http, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], debuggable, ZoneOffset.UTC);
             fetched(c.fetch(DALLAS));
             String expected = debuggable ? "http://10.0.2.2:8765/v7/flow?" : TrafficClient.HERE_BASE + "/v7/flow?";
             check(http.urls.get(0).startsWith(expected), (debuggable ? "debug: the stand-in" : "release: HERE, override ignored") + " " + http.urls.get(0));
@@ -507,7 +512,7 @@ public final class TrafficClientTest {
             FakeHttp http = new FakeHttp();
             MemoryTrafficLedger ledger = new MemoryTrafficLedger(new TrafficStatus());
             TrafficSettings s = new TrafficSettings(true, KEY, 10, 30, 4500, true, o[0]);
-            TrafficClient c = new TrafficClient(() -> s, ledger, http, () -> 1L, () -> clock[0], true, ZoneOffset.UTC);
+            TrafficClient c = new TrafficClient(() -> s, ledger, http, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], true, ZoneOffset.UTC);
             fetched(c.fetch(DALLAS));
             check(http.urls.get(0).startsWith(o[1]), "override " + o[0] + " goes to " + http.urls.get(0));
             check((TrafficClient.Companion.labBase(s, true) != null) == !o[1].startsWith(TrafficClient.HERE_BASE),
@@ -536,7 +541,7 @@ public final class TrafficClientTest {
         FakeHttp http = new FakeHttp();
         MemoryTrafficLedger ledger = new MemoryTrafficLedger(new TrafficStatus());
         http.ledger = ledger;
-        TrafficClient c = new TrafficClient(() -> now[0], ledger, http, () -> 1L, () -> clock[0], false, ZoneOffset.UTC);
+        TrafficClient c = new TrafficClient(() -> now[0], ledger, http, () -> 1L, TrafficClientTest::limitReached, () -> clock[0], false, ZoneOffset.UTC);
         http.afterFlow = () -> now[0] = settings(false, KEY, 4500);
         TrafficFetch off = c.fetch(DALLAS);
         check(off instanceof TrafficFetch.Skipped && ((TrafficFetch.Skipped) off).getWhy() == TrafficSkip.OFF, "turned off mid-fetch: " + describe(off));

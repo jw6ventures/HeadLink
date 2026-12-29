@@ -75,6 +75,12 @@ their repair, routing, guidance, voice prompts, traffic, weather, OsmAnd reading
 search, favorites, recent destinations, and the wireless state machines. Many also check that no place, name,
 key or digit reaches a report.
 
+**The dashboard's words.** A host JVM has no Android resources, so `Wording.java` reads
+`res/values/strings_dashboard.xml` and builds the table from it. Every test that draws or names
+something passes `Wording.WORDS`, and no test keeps an English table of its own.
+`DashboardWordsTest` fails when a key has no entry, when the file has an entry no key uses, and
+when the dashboard behaves differently with every word changed.
+
 `JniContractTest` runs under `-Xcheck:jni` against a host build of `libaap_jni`. Any
 `WARNING in native method` or `FATAL ERROR` fails the build.
 
@@ -329,6 +335,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Saved route across a restart | Emulator | |
 | Players with Resume (idle media pane) | Lab | |
 | Dashboard panes: tile contents, map share, idle strip, hidden tiles, map growing on a route, expanded panes, drive details | Host | `PaneLayoutTest` (every arrangement at three displays and both sides), `DashboardPanesTest`, `DriveDetailsTest`, `AppSettingsTest`; still frames of the real drawing code on a desktop JVM with a stand-in map ([dashboard.md](dashboard.md#panes)). Not in the emulator lab, on a phone or on the truck |
+| Dashboard wording from resources | Host, Lab | `DashboardWordsTest`. 28 Dec 2026: 476 still frames of the real drawing code on a desktop JVM, words read through Android's resources, at 1920x1080 and 726x480 in mph and km/h, were identical to those from before the move, and so were the dashboard reports ([dashboard.md](dashboard.md#wording)). Drawn again with every entry marked, those frames held no unmarked text but data, attributions, icon letters and the diagnostics line; the keypad, the voice panel, live alternatives and search ahead are not among them. The `calls`, `endroute` and `weather` lab scripts pass with it (`20261228T180337Z`, `20261228T180617Z`, `20261228T175759Z`) |
 | Press guard (300 ms) and no change under a finger | Host | `DashboardPanesTest`; whether it is ever felt needs the car |
 | Call pop-up, Minimise | Host | as above; no real or lab call has opened it |
 | Dashboard notifications and pause | Lab | |

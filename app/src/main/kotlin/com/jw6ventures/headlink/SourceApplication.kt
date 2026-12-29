@@ -206,7 +206,7 @@ object IdentityWork {
                 SessionController.note(if (failure == null) "supplied source identity installed" else "identity import failed: $failure")
                 android.widget.Toast.makeText(
                     app,
-                    failure?.let(EverydayText::of) ?: "Phone certificate installed",
+                    failure?.let(EverydayText::of) ?: app.getString(R.string.identity_installed),
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }

@@ -590,23 +590,22 @@ object Guide {
         val step = result?.step
         // Off a route no re-route can replace ([Navigation.stuck]): the line stays on the map,
         // but its next turn is no longer the way, so the card says why instead.
-        val stranded = UpcomingTurn.stranded(result?.state, Navigation.uncovered, Navigation.trackOnly)
+        val stranded = TurnState.stranded(result?.state, Navigation.uncovered, Navigation.trackOnly)
         turnListener?.invoke(
             when {
                 // A destination with no route yet (P6.4): being computed, waiting for a
                 // position, or found none and retrying. The card says so, and the trip
                 // panel keeps End route, rather than the dashboard looking as if nothing
                 // had been asked for.
-                follower == null -> Navigation.searching()?.let { UpcomingTurn(it, null) }
-                rerouting -> UpcomingTurn(UpcomingTurn.REROUTING, null)
-                stranded != null -> UpcomingTurn(stranded, null)
+                follower == null -> Navigation.searching()?.let { UpcomingTurn(it) }
+                rerouting -> UpcomingTurn(TurnState.REROUTING)
+                stranded != null -> UpcomingTurn(stranded)
                 result?.state == FollowState.ARRIVED -> UpcomingTurn(
-                    UpcomingTurn.ARRIVED, null, Maneuvers.DESTINATION,
-                    destinationMetres = 0.0, destinationSeconds = 0,
+                    TurnState.ARRIVED, Maneuvers.DESTINATION, destinationMetres = 0.0, destinationSeconds = 0,
                 )
                 // A route and no fix on it yet: the trip panel (and its End route) shows,
                 // the card has nothing honest to say.
-                step == null -> UpcomingTurn(UpcomingTurn.WAITING, null)
+                step == null -> UpcomingTurn(TurnState.WAITING)
                 // The cluster's own values: the icon is drawn from the type it is sent.
                 else -> UpcomingTurn.guiding(result.state, step, shown(step.destinationSeconds))
             },
@@ -704,6 +703,54 @@ object Guide {
     }
 }
 
+/** How the trip stands, for the dashboard: being guided, or what it says instead of a next turn. */
+enum class TurnState(
+    /** What the turn card says; null when the turn has its own instruction, or there is no card. */
+    val word: DashboardWord? = null,
+    /** There is a destination and no route to it yet. */
+    val searching: Boolean = false,
+) {
+    /** On a route with a next maneuver. */
+    GUIDED,
+
+    /** A route with no fix on it yet: the card draws nothing for it. */
+    WAITING,
+
+    /** A destination with no route yet: being computed, or waiting for a position to start from. */
+    FINDING(DashboardWord.TURN_FINDING, searching = true),
+
+    /** A destination whose last request found no route (a start off road); asked again as the vehicle moves. */
+    NO_ROUTE(DashboardWord.TURN_NO_ROUTE, searching = true),
+
+    /** A destination no OsmAnd map covers ([Navigation.uncovered], [Routing.coverageText]); not asked again. */
+    NO_MAP(DashboardWord.TURN_NO_MAP, searching = true),
+
+    /**
+     * A destination only a track reaches, with Allow tracks off ([Navigation.trackOnly],
+     * [Routing.coverageText]); not asked again until the route options change.
+     */
+    TRACK_ONLY(DashboardWord.TURN_TRACK_ONLY, searching = true),
+
+    REROUTING(DashboardWord.TURN_REROUTING),
+    ARRIVED(DashboardWord.TURN_ARRIVED),
+    ;
+
+    companion object {
+        /**
+         * What the card says in place of the followed route's next turn: [NO_MAP] or
+         * [TRACK_ONLY] while the vehicle is off a route no re-route can replace ([uncovered],
+         * [trackOnly] are [Navigation]'s), else null and the route guides as usual.
+         */
+        @JvmStatic
+        fun stranded(state: FollowState?, uncovered: Boolean, trackOnly: Boolean): TurnState? = when {
+            state != FollowState.OFF_ROUTE -> null
+            uncovered -> NO_MAP
+            trackOnly -> TRACK_ONLY
+            else -> null
+        }
+    }
+}
+
 /**
  * What guidance says about the route, for the dashboard's turn card and trip panel
  * (P7.4): the next thing the driver does, and how the trip stands.
@@ -714,7 +761,7 @@ object Guide {
  * `@JvmOverloads` so the host tests can build the plain two-argument form.
  */
 class UpcomingTurn @JvmOverloads constructor(
-    /** The instruction the cluster gets, or [REROUTING], [ARRIVED], [WAITING], [FINDING], [NO_ROUTE], [NO_MAP] or [TRACK_ONLY]. */
+    /** The instruction the cluster gets; empty when [state] is not [TurnState.GUIDED]. */
     val text: String,
     /** Metres to the maneuver, or null when there is none to count down to. */
     val metres: Double?,
@@ -742,42 +789,18 @@ class UpcomingTurn @JvmOverloads constructor(
      * when it is null. Otherwise the limit is [SpeedLimitLookup]'s.
      */
     val onRoute: Boolean = false,
+    val state: TurnState = TurnState.GUIDED,
 ) {
+    /** A trip with no next turn to show: re-routing, arrived, or still without a route. */
+    @JvmOverloads
+    constructor(
+        state: TurnState,
+        maneuver: Int = Maneuvers.UNKNOWN,
+        destinationMetres: Double? = null,
+        destinationSeconds: Int? = null,
+    ) : this("", null, maneuver, destinationMetres = destinationMetres, destinationSeconds = destinationSeconds, state = state)
+
     companion object {
-        const val REROUTING = "Rerouting…"
-        const val ARRIVED = "You have arrived"
-
-        /** A destination with no route yet: being computed, or waiting for a position to start from. */
-        const val FINDING = "Finding route…"
-
-        /** A destination whose last request found no route (a start off road); asked again as the vehicle moves. */
-        const val NO_ROUTE = "No route yet, retrying…"
-
-        /** A destination no OsmAnd map covers ([Navigation.uncovered], [Routing.coverageText]); not asked again. */
-        const val NO_MAP = "No map covers this place"
-
-        /**
-         * A destination only a track reaches, with Allow tracks off ([Navigation.trackOnly],
-         * [Routing.coverageText]); not asked again until the route options change.
-         */
-        const val TRACK_ONLY = "Only a track goes there"
-
-        /** Whether [text] says there is a destination and no route to it yet. */
-        fun searching(text: String): Boolean = text == FINDING || text == NO_ROUTE || text == NO_MAP || text == TRACK_ONLY
-
-        /**
-         * What the card says in place of the followed route's next turn: [NO_MAP] or
-         * [TRACK_ONLY] while the vehicle is off a route no re-route can replace ([uncovered],
-         * [trackOnly] are [Navigation]'s), else null and the route guides as usual.
-         */
-        @JvmStatic
-        fun stranded(state: FollowState?, uncovered: Boolean, trackOnly: Boolean): String? = when {
-            state != FollowState.OFF_ROUTE -> null
-            uncovered -> NO_MAP
-            trackOnly -> TRACK_ONLY
-            else -> null
-        }
-
         /** The followed route's next [step], the vehicle being [state] on it, with [destinationSeconds] to go as shown. */
         @JvmStatic
         fun guiding(state: FollowState, step: NextStep, destinationSeconds: Int): UpcomingTurn = UpcomingTurn(
@@ -785,8 +808,5 @@ class UpcomingTurn @JvmOverloads constructor(
             step.destinationMetres, destinationSeconds, step.later, step.limit, step.lanesNear,
             onRoute = state == FollowState.ON_ROUTE,
         )
-
-        /** A route with no fix on it yet. Blank: the card draws nothing for it. */
-        const val WAITING = ""
     }
 }

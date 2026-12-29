@@ -27,6 +27,7 @@ import com.jw6ventures.headlink.PaneRules;
 import com.jw6ventures.headlink.PaneSettings;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.PoiCardContent;
+import com.jw6ventures.headlink.PoiPrimary;
 import com.jw6ventures.headlink.SavedSettings;
 import com.jw6ventures.headlink.SpeedLimit;
 import com.jw6ventures.headlink.SpeedLimitMargin;
@@ -121,14 +122,14 @@ public final class LiveDisplayTest {
         Dashboard d = car(AdaptiveZoomSettings.Companion.getOFF(), true);
         d.upcomingTurn(turn(null));
         speed(d, 34 * MPH);
-        d.showPoiCard(new PoiCardContent("gas ahead", List.of(), "", "ahead", unit -> "None in the next " + unit.distance(80_000)), NOON);
+        d.showPoiCard(new PoiCardContent("gas ahead", List.of(), PoiPrimary.GO, "ahead", unit -> "None in the next " + unit.distance(80_000, Wording.WORDS)), NOON);
         Dashboard.Snapshot s = at(d, NOON);
-        check(s.getSpeedUnit() == SpeedUnit.MPH && s.getTurnCard().getDistance().equals(SpeedUnit.MPH.distance(480)) && s.getOverLimit(), "miles");
+        check(s.getSpeedUnit() == SpeedUnit.MPH && s.getTurnCard().getDistance().equals(SpeedUnit.MPH.distance(480, Wording.WORDS)) && s.getOverLimit(), "miles");
         d.displayChanged(unit(SpeedUnit.KMH));
         s = at(d, NOON + 33);
         check(s.getSpeedUnit() == SpeedUnit.KMH, "the header");
-        check(s.getTurnCard().getDistance().equals(SpeedUnit.KMH.distance(480)), "the turn: " + s.getTurnCard().getDistance());
-        check(s.getTrip().getDistance().equals(SpeedUnit.KMH.distance(12_000)), "the trip: " + s.getTrip().getDistance());
+        check(s.getTurnCard().getDistance().equals(SpeedUnit.KMH.distance(480, Wording.WORDS)), "the turn: " + s.getTurnCard().getDistance());
+        check(s.getTrip().getDistance().equals(SpeedUnit.KMH.distance(12_000, Wording.WORDS)), "the trip: " + s.getTrip().getDistance());
         check(s.getSpeedLimit().getUnit() == SpeedUnit.KMH && s.getSpeedLimit().getLimit() == 48, "the sign, and its number");
         check(s.getOverLimit(), "55 in a 48 is over, as 34 in a 30 is");
         check(s.getPoiCard().getMessage().equals("None in the next 80 km"), "what search ahead already put up: " + s.getPoiCard().getMessage());
@@ -367,7 +368,7 @@ public final class LiveDisplayTest {
         DashboardChoices choices = c.copy(c.getMarkerColour(), c.getDayNight(), c.getDiagnostics(), c.getNotificationsPaused(),
             c.getRememberedNight(), c.getVoiceGuidance(), c.getWeather(), c.getAlertLevel(), c.getClockFormat(), c.getHomeAssistant(),
             zoom, c.getVoiceInput(), c.getSpeedLimit(), panes, PaneRules.PRESS_GUARD_MS, lanes);
-        Dashboard d = new Dashboard(new DashboardLayout(74, 0, 726, 480, true), "t", ZoneId.of("UTC"), SpeedUnit.MPH,
+        Dashboard d = new Dashboard(new DashboardLayout(74, 0, 726, 480, true), "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices,
             new DashboardSaves(mode -> { SAVED_MODES.add(mode); return kotlin.Unit.INSTANCE; }));
         speed(d, 0);

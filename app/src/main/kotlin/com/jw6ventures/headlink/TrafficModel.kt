@@ -187,14 +187,28 @@ class TrafficOffer(
     val route: Route,
     /** Seconds it saves against the followed route with its traffic delay; positive. */
     val savingSeconds: Int,
-    /** Why, in words: "Queue on I-35E", "Closed: I-35E", or "Traffic ahead". */
-    val reason: String,
+    /** Why, or null when it is only that there is traffic ahead. */
+    val reason: OfferReason?,
     /** The last point it shares with the followed route before leaving it. */
     val splitLat: Double,
     val splitLon: Double,
 ) {
     /** "Faster: −7 min". */
-    val label: String get() = "Faster: −${Math.round(savingSeconds / 60.0).coerceAtLeast(1)} min"
+    fun label(words: DashboardWords): String =
+        words.format(DashboardWord.OFFER_FASTER, Math.round(savingSeconds / 60.0).coerceAtLeast(1))
+
+    /** Why, in words: "Queue on I-35E", "Closed: I-35E", or "Traffic ahead". */
+    fun reasonText(words: DashboardWords): String =
+        reason?.let { words.format(it.cause.word, it.road) } ?: words[DashboardWord.OFFER_TRAFFIC_AHEAD]
+}
+
+/** What slows the followed route, for [TrafficOffer]: [cause] on [road], named from the map. */
+data class OfferReason(val cause: OfferCause, val road: String)
+
+enum class OfferCause(val word: DashboardWord) {
+    CLOSED(DashboardWord.OFFER_CLOSED),
+    QUEUE(DashboardWord.OFFER_QUEUE),
+    TRAFFIC(DashboardWord.OFFER_TRAFFIC),
 }
 
 /**

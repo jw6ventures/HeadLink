@@ -123,21 +123,25 @@ class SearchRow(
     val hours: String?,
     /** Why this isn't what was asked for; null on a direct match. */
     val callOut: String?,
+    /** [hours] says it is closed. */
+    val closed: Boolean = false,
 ) {
     override fun toString(): String = "SearchRow(exact=${callOut == null})"
 
     companion object {
-        fun of(s: Suggestion, unit: SpeedUnit, nowMs: Long, zone: ZoneId): SearchRow {
+        fun of(s: Suggestion, unit: SpeedUnit, nowMs: Long, zone: ZoneId, words: DashboardWords): SearchRow {
             val isAddress = s.kind in ResultType.ADDRESSES.kinds
             // "1100 Congress Avenue, Austin": the street, then the town under it.
             val title = if (isAddress) s.label.substringBeforeLast(", ") else s.label
             val town = if (isAddress) s.label.substringAfterLast(", ", "") else ""
+            val open = PoiRules.openNow(s.poi?.openingHours, nowMs, zone)
             return SearchRow(
                 title,
                 listOf(town, s.detail.replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · "),
-                s.metres?.let(unit::distance).orEmpty(),
-                PoiRules.openNow(s.poi?.openingHours, nowMs, zone),
+                s.metres?.let { unit.distance(it, words) }.orEmpty(),
+                open?.let { words[it.word] },
                 s.reason.takeUnless { s.isDirect },
+                closed = open == OpenNow.CLOSED,
             )
         }
     }

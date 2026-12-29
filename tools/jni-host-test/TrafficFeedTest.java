@@ -658,7 +658,7 @@ public final class TrafficFeedTest {
         TrafficOffer offer = feed.getDisplay().getOffer();
         check(offer != null && a.offered == round && offer.getRoute() == round, "3 minutes saved is an offer, kept out of the bubbles");
         check(offer != null && Math.abs(offer.getSavingSeconds() - 190) <= 1, "saving " + (offer == null ? "-" : offer.getSavingSeconds()));
-        check(offer != null && "Queue on I-35E".equals(offer.getReason()), "the reason names the road from the map, not HERE's exit: " + (offer == null ? "-" : offer.getReason()));
+        check(offer != null && "Queue on I-35E".equals(offer.reasonText(Wording.WORDS)), "the reason names the road from the map, not HERE's exit: " + (offer == null ? "-" : offer.getReason()));
         check(offer != null && RouteFollower.Companion.distance(offer.getSplitLat(), offer.getSplitLon(), at(route, TrafficArea.INSTANCE.metres(route), 10_000.0)[0],
                 at(route, TrafficArea.INSTANCE.metres(route), 10_000.0)[1]) < 1.0, "split where it leaves the route");
         long id = offer.getId();
@@ -989,15 +989,15 @@ public final class TrafficFeedTest {
         // The trip panel's rounding (Dashboard.trafficDelayLabel): nearest minute, nothing under half of one.
         int[][] rows = {{0, 0}, {29, 0}, {30, 1}, {89, 1}, {90, 2}, {420, 7}};
         for (int[] row : rows) {
-            String label = text.trafficLabel(row[0]);
+            String label = text.trafficLabel(row[0], Wording.WORDS);
             check(row[1] == 0 ? label == null : ("+" + row[1] + " min traffic").equals(label), row[0] + " s reads " + label);
         }
-        String line = text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, 420);
+        String line = text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, Wording.WORDS, 420);
         check(line != null && line.endsWith(" \u00b7 arrive 6:40 PM \u00b7 +7 min traffic"), "after the arrival: " + line);
-        check(!text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, 20).contains("traffic"),
+        check(!text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, Wording.WORDS, 20).contains("traffic"),
                 "20 s says nothing");
-        check(text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH)
-                .equals(text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, 0)), "none is as before");
+        check(text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, Wording.WORDS)
+                .equals(text.routeSummary("Home", false, false, false, 19_312.0, 25 * 60, "6:40 PM", SpeedUnit.MPH, Wording.WORDS, 0)), "none is as before");
         RouteFigures live = RouteFigures.Companion.choose(new kotlin.Pair<>(10_000.0, 1_500), 12_000, 1_000, -1L, 0L, 420);
         check(live != null && live.getSeconds() == 1_500 && live.getTrafficSeconds() == 420 && live.getArrivalMillis() == 1_500_000L,
                 "the live time already holds the delay, and the arrival is now plus it");
@@ -1150,7 +1150,7 @@ public final class TrafficFeedTest {
 
         Host(TrafficSettings settings) {
             this.settings = settings;
-            this.client = new TrafficClient(() -> this.settings, ledger, http, () -> now, () -> WALL, false, ZoneOffset.UTC);
+            this.client = new TrafficClient(() -> this.settings, ledger, http, () -> now, TrafficClientTest::limitReached, () -> WALL, false, ZoneOffset.UTC);
         }
 
         void drain() {

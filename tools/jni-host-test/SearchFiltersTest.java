@@ -130,7 +130,7 @@ public final class SearchFiltersTest {
     }
 
     private static SearchRow row(Suggestion s) {
-        return SearchRow.Companion.of(s, SpeedUnit.MPH, NOON, UTC);
+        return SearchRow.Companion.of(s, SpeedUnit.MPH, NOON, UTC, Wording.WORDS);
     }
 
     private static SearchFilters at(SearchWhere where, SearchArea.Town town) {

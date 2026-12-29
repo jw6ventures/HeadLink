@@ -36,16 +36,15 @@ data class WeatherSettings(
  * Breezy's alert severities that can take the tile: 1 minor to 4 extreme. Breezy's
  * 0, unknown, never qualifies by itself; it still shows in the weather view's strip.
  */
-enum class AlertLevel(val key: String, val label: String, val severity: Int) {
-    MINOR("minor", "Minor", 1),
-    MODERATE("moderate", "Moderate", 2),
-    SEVERE("severe", "Severe", 3),
-    EXTREME("extreme", "Extreme", 4),
+enum class AlertLevel(val key: String, val word: DashboardWord, val severity: Int) {
+    MINOR("minor", DashboardWord.ALERT_MINOR, 1),
+    MODERATE("moderate", DashboardWord.ALERT_MODERATE, 2),
+    SEVERE("severe", DashboardWord.ALERT_SEVERE, 3),
+    EXTREME("extreme", DashboardWord.ALERT_EXTREME, 4),
     ;
 
     companion object {
         val DEFAULT = SEVERE
-        val LABELS: List<String> = entries.map { it.label }
         fun of(key: String?): AlertLevel = entries.firstOrNull { it.key == key } ?: DEFAULT
     }
 }
@@ -93,7 +92,8 @@ data class WeatherAlert(
     val id: String,
     val startMillis: Long?,
     val endMillis: Long?,
-    val headline: String,
+    /** Null when Breezy sent none: [WeatherText.headline] is what is drawn then. */
+    val headline: String?,
     /** 0 unknown, 1 minor, 2 moderate, 3 severe, 4 extreme. */
     val severity: Int,
     /** `#rrggbb` as an opaque ARGB int, or null when Breezy sent none or one that does not parse. */
@@ -341,7 +341,7 @@ object WeatherJson {
             }
         }
         val key = id?.takeIf { it.isNotEmpty() } ?: return null
-        return WeatherAlert(key, start, end, headline?.takeIf { it.isNotEmpty() } ?: "Weather alert", severity, colour)
+        return WeatherAlert(key, start, end, headline?.takeIf { it.isNotEmpty() }, severity, colour)
     }
 
     /** A `BreezyUnit`: its value, finite, and its unit tag; null without a value. */
@@ -475,13 +475,13 @@ object WeatherRules {
     }
 }
 
-/** Every word P10 puts on the dashboard and the settings card, as pure functions. */
+/**
+ * Every word P10 puts on the dashboard and the settings card, as pure functions of the
+ * dashboard's wording. What is [spoken] is English whatever that is.
+ */
 object WeatherText {
-    const val NO_READING = "—"
-    const val OLD = "old"
-    const val LABEL_VIEW = "weather"
-    const val LABEL_ALERT = "weather alert"
-    const val ALERT_LEAD = "Weather alert. "
+    private const val SPOKEN_ALERT = "Weather alert"
+    const val ALERT_LEAD = "$SPOKEN_ALERT. "
     const val NOTIFIER_HELP = "In Breezy Weather, Settings → Modules → tick HeadLink under " +
         "Breezy Weather update notifier so the car hears about new weather straight away."
 
@@ -489,29 +489,30 @@ object WeatherText {
      * The settings card's status line, and the tapped view's when there is no
      * reading. With a reading: "Waco · updated 12 min ago".
      */
-    fun status(state: WeatherState, nowMillis: Long): String {
+    fun status(state: WeatherState, nowMillis: Long, words: DashboardWords): String {
         val reading = state.reading
         return when {
-            state.status == WeatherStatus.MISSING -> "Breezy Weather not installed"
-            state.status == WeatherStatus.NO_PERMISSION -> "Permission not granted"
-            state.status == WeatherStatus.WRONG_PACKAGE -> "Weather provider is not Breezy Weather's"
-            state.status == WeatherStatus.UNSUPPORTED_MAJOR ->
-                "Breezy Weather version not supported (provider ${state.major ?: "?"}.x)"
-            state.status == WeatherStatus.NO_LOCATIONS -> "No locations in Breezy"
-            reading != null -> "${placeName(reading.place)} · updated ${age(reading.data.refreshMillis, nowMillis)}"
-            state.status == WeatherStatus.UNREADABLE -> "Weather unreadable"
-            else -> "Not read yet"
+            state.status == WeatherStatus.MISSING -> words[DashboardWord.WEATHER_NOT_INSTALLED]
+            state.status == WeatherStatus.NO_PERMISSION -> words[DashboardWord.WEATHER_NO_PERMISSION]
+            state.status == WeatherStatus.WRONG_PACKAGE -> words[DashboardWord.WEATHER_WRONG_PROVIDER]
+            state.status == WeatherStatus.UNSUPPORTED_MAJOR -> words.format(DashboardWord.WEATHER_UNSUPPORTED, state.major ?: "?")
+            state.status == WeatherStatus.NO_LOCATIONS -> words[DashboardWord.WEATHER_NO_LOCATIONS]
+            reading != null -> words.format(
+                DashboardWord.WEATHER_UPDATED, placeName(reading.place, words), age(reading.data.refreshMillis, nowMillis, words),
+            )
+            state.status == WeatherStatus.UNREADABLE -> words[DashboardWord.WEATHER_UNREADABLE]
+            else -> words[DashboardWord.WEATHER_NOT_READ]
         }
     }
 
     /** "just now", "12 min ago", "2 h ago", or "at an unknown time" with no refresh time. */
-    fun age(refreshMillis: Long?, nowMillis: Long): String {
-        refreshMillis ?: return "at an unknown time"
+    fun age(refreshMillis: Long?, nowMillis: Long, words: DashboardWords): String {
+        refreshMillis ?: return words[DashboardWord.AGE_UNKNOWN]
         val minutes = ((nowMillis - refreshMillis) / 60_000L).coerceAtLeast(0)
         return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            else -> "${minutes / 60} h ago"
+            minutes < 1 -> words[DashboardWord.AGE_JUST_NOW]
+            minutes < 60 -> words.format(DashboardWord.AGE_MINUTES, minutes)
+            else -> words.format(DashboardWord.AGE_HOURS, minutes / 60)
         }
     }
 
@@ -529,7 +530,11 @@ object WeatherText {
     }
 
     /** The place as named, or "Weather" for a nameless one. */
-    fun placeName(place: WeatherPlace): String = place.name.ifBlank { "Weather" }
+    fun placeName(place: WeatherPlace, words: DashboardWords): String =
+        place.name.ifBlank { words[DashboardWord.WEATHER_UNNAMED_PLACE] }
+
+    /** An alert's headline as drawn, or "Weather alert" for one that came without. */
+    fun headline(alert: WeatherAlert, words: DashboardWords): String = alert.headline ?: words[DashboardWord.WEATHER_ALERT]
 
     /**
      * The place and age line along the bottom of both views: "Waco · 40 min ago",
@@ -537,55 +542,64 @@ object WeatherText {
      * The flags go first so that a line too long for the tile loses the place's tail or the
      * age, never the words that say the weather may not be the truck's.
      */
-    fun placeLine(reading: WeatherReading, fix: Pair<Double, Double>?, nowMillis: Long): String {
+    fun placeLine(reading: WeatherReading, fix: Pair<Double, Double>?, nowMillis: Long, words: DashboardWords): String {
         val parts = ArrayList<String>(4)
-        if (stale(reading.data, nowMillis)) parts += OLD
-        farKm(reading.place, fix)?.let { parts += "$it km away" }
-        parts += placeName(reading.place)
-        parts += age(reading.data.refreshMillis, nowMillis)
+        if (stale(reading.data, nowMillis)) parts += words[DashboardWord.WEATHER_OLD]
+        farKm(reading.place, fix)?.let { parts += words.format(DashboardWord.WEATHER_FAR, it) }
+        parts += placeName(reading.place, words)
+        parts += age(reading.data.refreshMillis, nowMillis, words)
         return parts.joinToString(PLACE_SEPARATOR)
     }
 
     /** What separates the place line's parts; the view breaks a two-line place line at one. */
     const val PLACE_SEPARATOR = " · "
 
-    /** Breezy's temperature tags as drawn; any other tag is printed as it came. */
-    fun unitSuffix(unit: String?): String = when (unit?.lowercase()) {
-        "f" -> "°F"
-        "c" -> "°C"
-        "k" -> " K"
-        null, "" -> "°"
-        else -> " $unit"
+    /** "78°F", rounded, with the tag it came with, any tag but Breezy's three as it came; a dash for none. */
+    fun temperature(value: Tagged?, words: DashboardWords): String {
+        value ?: return words[DashboardWord.NO_FIGURE]
+        val degrees = Math.round(value.value)
+        val unit = value.unit
+        return when (unit?.lowercase()) {
+            "f" -> words.format(DashboardWord.TEMPERATURE_FAHRENHEIT, degrees)
+            "c" -> words.format(DashboardWord.TEMPERATURE_CELSIUS, degrees)
+            "k" -> words.format(DashboardWord.TEMPERATURE_KELVIN, degrees)
+            null, "" -> words.format(DashboardWord.TEMPERATURE, degrees)
+            else -> words.format(DashboardWord.TEMPERATURE_OTHER, degrees, unit)
+        }
     }
 
-    /** "78°F", rounded, with the tag it came with; [NO_READING] for none. */
-    fun temperature(value: Tagged?): String =
-        value?.let { "${Math.round(it.value)}${unitSuffix(it.unit)}" } ?: NO_READING
-
     /** "78°": the header's short form when "78°F" does not fit. Kelvin keeps its K. */
-    fun shortTemperature(value: Tagged?): String = value?.let {
-        if (it.unit.equals("k", ignoreCase = true)) "${Math.round(it.value)} K" else "${Math.round(it.value)}°"
-    } ?: NO_READING
+    fun shortTemperature(value: Tagged?, words: DashboardWords): String {
+        value ?: return words[DashboardWord.NO_FIGURE]
+        val kelvin = value.unit.equals("k", ignoreCase = true)
+        return words.format(if (kelvin) DashboardWord.TEMPERATURE_KELVIN else DashboardWord.TEMPERATURE, Math.round(value.value))
+    }
 
     /** "Feels 84°" when it differs by [WeatherRules.FEELS_DIFFERENCE] or more, else null. */
-    fun feels(data: WeatherData): String? {
+    fun feels(data: WeatherData, words: DashboardWords): String? {
         val t = data.temperature ?: return null
         val f = data.feelsLike ?: return null
         if (Math.abs(Math.round(f.value) - Math.round(t.value)) < WeatherRules.FEELS_DIFFERENCE) return null
-        return "Feels ${shortTemperature(f)}"
+        return words.format(DashboardWord.WEATHER_FEELS, shortTemperature(f, words))
     }
 
     /** "H 91° L 74°", either half left out when missing, or null for neither. */
-    fun highLow(data: WeatherData): String? {
-        val parts = listOfNotNull(data.high?.let { "H ${shortTemperature(it)}" }, data.low?.let { "L ${shortTemperature(it)}" })
-        return if (parts.isEmpty()) null else parts.joinToString(" ")
+    fun highLow(data: WeatherData, words: DashboardWords): String? {
+        val high = data.high?.let { shortTemperature(it, words) }
+        val low = data.low?.let { shortTemperature(it, words) }
+        return when {
+            high != null && low != null -> words.format(DashboardWord.WEATHER_HIGH_LOW, high, low)
+            high != null -> words.format(DashboardWord.WEATHER_HIGH, high)
+            low != null -> words.format(DashboardWord.WEATHER_LOW, low)
+            else -> null
+        }
     }
 
     /** "40%" when the chance of rain is [WeatherRules.RAIN_SHOWN_PERCENT] or more, else null. */
-    fun rain(value: Tagged?): String? {
+    fun rain(value: Tagged?, words: DashboardWords): String? {
         value ?: return null
         val percent = Math.round(value.value)
-        return if (percent >= WeatherRules.RAIN_SHOWN_PERCENT) "$percent%" else null
+        return if (percent >= WeatherRules.RAIN_SHOWN_PERCENT) words.format(DashboardWord.PERCENT, percent) else null
     }
 
     /** An hour on the view's row, in the dashboard clock's style: "15:00" or "3 PM". */
@@ -594,15 +608,15 @@ object WeatherText {
 
     /** "until 21:45" from an alert's end, in the dashboard clock's style; null with no end. */
     @JvmOverloads
-    fun until(alert: WeatherAlert, zone: ZoneId, clock: ClockFormat = ClockFormat.DEFAULT): String? =
-        alert.endMillis?.let { "until " + clock.time(it, zone) }
+    fun until(alert: WeatherAlert, zone: ZoneId, words: DashboardWords, clock: ClockFormat = ClockFormat.DEFAULT): String? =
+        alert.endMillis?.let { words.format(DashboardWord.WEATHER_ALERT_UNTIL, clock.time(it, zone)) }
 
     /**
      * What is said for an alert: "Weather alert. " and the headline, capped like a
      * read notification at [ReadAloudText.MAX]. The description and instructions never.
      */
     fun spoken(alert: WeatherAlert): String {
-        val headline = alert.headline
+        val headline = alert.headline ?: SPOKEN_ALERT
         val cut = if (headline.length <= ReadAloudText.MAX) headline else {
             val head = headline.take(ReadAloudText.MAX)
             val space = head.lastIndexOf(' ')

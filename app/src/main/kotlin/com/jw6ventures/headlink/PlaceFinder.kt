@@ -204,7 +204,7 @@ internal class PlaceFinder(
         if (readings.isEmpty() && what == null) return false
         val at = request.openAt ?: return true
         val hours = places.openingHours(i) ?: return false
-        return PoiRules.openNow(hours, at, request.zone).let { it != null && it != PoiRules.CLOSED }
+        return PoiRules.openNow(hours, at, request.zone).let { it != null && it != OpenNow.CLOSED }
     }
 
     // ---- results ---------------------------------------------------------------------------

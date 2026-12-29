@@ -55,6 +55,8 @@ data class VideoStartParams(
 class ProjectionPipeline(
     private val handle: Long,
     val params: VideoStartParams,
+    /** The session's dashboard wording: what the scene draws with, and what is worded for it outside. */
+    val words: DashboardWords,
     sessionUuid: String,
     private val softwareEncoder: Boolean,
     encoderFps: Int,
@@ -129,7 +131,7 @@ class ProjectionPipeline(
     val scene: DemoScene? = if (dashboardMode) {
         null
     } else {
-        area(params).let { DemoScene(SceneLayout(it[0], it[1], it[2], it[3]), DemoScene.token(sessionUuid)) }
+        area(params).let { DemoScene(SceneLayout(it[0], it[1], it[2], it[3]), DemoScene.token(sessionUuid), words) }
     }
 
     /** The P5.5 dashboard, present only when it is the one being projected. */
@@ -141,6 +143,7 @@ class ProjectionPipeline(
                 DashboardLayout(it[0], it[1], it[2], it[3], mapOnLeft),
                 Dashboard.token(sessionUuid),
                 zone,
+                words,
                 speedUnit,
                 mapOrientation,
                 onMapOrientation,

@@ -139,13 +139,13 @@ object CallRules {
      * then the name the network supplied, then the number. A withheld number says so
      * rather than showing an empty tile.
      */
-    fun caller(contactName: String?, callerDisplayName: String?, number: String?, presentation: Int): String {
+    fun caller(contactName: String?, callerDisplayName: String?, number: String?, presentation: Int, words: DashboardWords): String {
         contactName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         callerDisplayName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        if (presentation == PRESENTATION_RESTRICTED) return "Private number"
-        if (presentation == PRESENTATION_PAYPHONE) return "Payphone"
+        if (presentation == PRESENTATION_RESTRICTED) return words[DashboardWord.CALLER_PRIVATE]
+        if (presentation == PRESENTATION_PAYPHONE) return words[DashboardWord.CALLER_PAYPHONE]
         number?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        return "Unknown caller"
+        return words[DashboardWord.CALLER_UNKNOWN]
     }
 
     /**

@@ -60,6 +60,7 @@ public final class StatusTextTest {
                 "and as Settings shows it");
         check(strings.contains("name=\"settings_identity\">Phone certificate</string>"), "the Settings card's title");
         check(strings.contains("name=\"import_identity\">Import certificate</string>"), "and its import button");
+        check(strings.contains("name=\"identity_installed\">Phone certificate installed</string>"), "and what the import says when it is done");
     }
 
     private static void expiredIdentity() {
@@ -249,36 +250,36 @@ public final class StatusTextTest {
 
     private static void routeSummary() {
         SpeedUnit mph = SpeedUnit.MPH;
-        String full = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, "6:40 PM", mph);
+        String full = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, "6:40 PM", mph, Wording.WORDS);
         check("Routing to Home \u00b7 12 mi \u00b7 18 min \u00b7 arrive 6:40 PM".equals(full), "the documented example: " + full);
-        String noClock = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, null, mph);
+        String noClock = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, null, mph, Wording.WORDS);
         check("Routing to Home \u00b7 12 mi \u00b7 18 min".equals(noClock), "no arrival when the time is unknown: " + noClock);
-        String metric = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, null, SpeedUnit.KMH);
+        String metric = TEXT.routeSummary("Home", false, false, false, 19312.0, 18 * 60, null, SpeedUnit.KMH, Wording.WORDS);
         check("Routing to Home \u00b7 19 km \u00b7 18 min".equals(metric), "kilometres beside km/h: " + metric);
-        check(TEXT.routeSummary(null, false, false, false, null, null, null, mph) == null, "nothing to say, nothing said");
-        check("Routing to Work \u00b7 finding a route\u2026".equals(TEXT.routeSummary("Work", false, true, false, null, null, null, mph)),
+        check(TEXT.routeSummary(null, false, false, false, null, null, null, mph, Wording.WORDS) == null, "nothing to say, nothing said");
+        check("Routing to Work \u00b7 finding a route\u2026".equals(TEXT.routeSummary("Work", false, true, false, null, null, null, mph, Wording.WORDS)),
                 "computing");
         check("Routing to Work \u00b7 waiting for a position to route from"
-                .equals(TEXT.routeSummary("Work", true, false, false, null, null, null, mph)), "waiting");
-        check("Routing to Work \u00b7 no route found".equals(TEXT.routeSummary("Work", false, false, true, null, null, null, mph)),
+                .equals(TEXT.routeSummary("Work", true, false, false, null, null, null, mph, Wording.WORDS)), "waiting");
+        check("Routing to Work \u00b7 no route found".equals(TEXT.routeSummary("Work", false, false, true, null, null, null, mph, Wording.WORDS)),
                 "failed");
         // A new search replaces the old one's failure in the words.
-        check("Routing to Work \u00b7 finding a route\u2026".equals(TEXT.routeSummary("Work", false, true, true, null, null, null, mph)),
+        check("Routing to Work \u00b7 finding a route\u2026".equals(TEXT.routeSummary("Work", false, true, true, null, null, null, mph, Wording.WORDS)),
                 "computing wins over an older failure");
         // The lab's two-point route has no destination.
-        String lab = TEXT.routeSummary(null, false, false, false, 800.0, 90, null, mph);
+        String lab = TEXT.routeSummary(null, false, false, false, 800.0, 90, null, mph, Wording.WORDS);
         check("Route \u00b7 0.5 mi \u00b7 2 min".equals(lab), "a route with no destination: " + lab);
-        check("Route \u00b7 finding a route\u2026".equals(TEXT.routeSummary(null, false, true, false, null, null, null, mph)),
+        check("Route \u00b7 finding a route\u2026".equals(TEXT.routeSummary(null, false, true, false, null, null, null, mph, Wording.WORDS)),
                 "a lab route computing");
     }
 
     private static void durations() {
-        check("under 1 min".equals(TEXT.duration(20)), "under a minute");
-        check("1 min".equals(TEXT.duration(45)), "rounded to the nearest minute");
-        check("18 min".equals(TEXT.duration(18 * 60)), "minutes");
-        check("1 h".equals(TEXT.duration(3600)), "a whole hour");
-        check("1 h 5 min".equals(TEXT.duration(3900)), "hours and minutes");
-        check("under 1 min".equals(TEXT.duration(-5)), "never negative");
+        check("under 1 min".equals(TEXT.duration(20, Wording.WORDS)), "under a minute");
+        check("1 min".equals(TEXT.duration(45, Wording.WORDS)), "rounded to the nearest minute");
+        check("18 min".equals(TEXT.duration(18 * 60, Wording.WORDS)), "minutes");
+        check("1 h".equals(TEXT.duration(3600, Wording.WORDS)), "a whole hour");
+        check("1 h 5 min".equals(TEXT.duration(3900, Wording.WORDS)), "hours and minutes");
+        check("under 1 min".equals(TEXT.duration(-5, Wording.WORDS)), "never negative");
     }
 
     /** Home's numbers: Guide's live figures while following, else the route's totals. */

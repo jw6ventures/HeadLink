@@ -1,6 +1,7 @@
 // The drive details tile's figures on a desktop JVM (docs/dashboard.md, "Drive details"): time and
 // distance added up from the speed, the average while driving, and a dash wherever the head unit
 // or the phone gives no reading. The figures are drawn and never printed.
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DriveDetails;
 import com.jw6ventures.headlink.DrivePanel;
 import com.jw6ventures.headlink.SpeedUnit;
@@ -10,7 +11,7 @@ public final class DriveDetailsTest {
     private static int passed;
 
     private static final long START = 1_000_000L;
-    private static final String NONE = DriveDetails.NONE;
+    private static final String NONE = Wording.WORDS.get(DashboardWord.NO_FIGURE);
 
     public static void main(String[] args) {
         nothingReadIsADash();
@@ -33,8 +34,8 @@ public final class DriveDetailsTest {
     private static void aSteadyDriveAddsUp() {
         DriveDetails d = new DriveDetails();
         drive(d, START, 600, 20.0);
-        DrivePanel km = d.panel(new VehicleReading(), SpeedUnit.KMH);
-        check(km.getDistance().equals(SpeedUnit.KMH.distance(12_000)), "20 m/s for ten minutes is 12 km: " + km.getDistance());
+        DrivePanel km = d.panel(new VehicleReading(), SpeedUnit.KMH, Wording.WORDS);
+        check(km.getDistance().equals(SpeedUnit.KMH.distance(12_000, Wording.WORDS)), "20 m/s for ten minutes is 12 km: " + km.getDistance());
         check(km.getAverageSpeed().equals("72 km/h"), "at 72 km/h: " + km.getAverageSpeed());
         check(km.getTime().equals("10 min"), "in ten minutes: " + km.getTime());
         check(panel(d).getAverageSpeed().equals("45 mph"), "or 45 mph: " + panel(d).getAverageSpeed());
@@ -45,7 +46,7 @@ public final class DriveDetailsTest {
         drive(d, START, 300, 20.0);
         // Standing: a parked GPS speed is not quite zero.
         drive(d, START + 301_000, 600, 0.2);
-        DrivePanel p = d.panel(new VehicleReading(), SpeedUnit.KMH);
+        DrivePanel p = d.panel(new VehicleReading(), SpeedUnit.KMH, Wording.WORDS);
         check(p.getTime().equals("5 min"), "ten minutes at a light are not driven: " + p.getTime());
         check(p.getAverageSpeed().equals("72 km/h"), "nor do they bring the average down: " + p.getAverageSpeed());
         DriveDetails parked = new DriveDetails();
@@ -78,8 +79,8 @@ public final class DriveDetailsTest {
         // The one value the truck has recorded, as hundredths of a metre: about 115 m.
         check(near(DriveDetails.Companion.altitudeMetres(altitude(11_490)), 114.9), "11490 is 114.9 m");
         DriveDetails d = new DriveDetails();
-        check(d.panel(altitude(11_490), SpeedUnit.KMH).getAltitude().equals("115 m"), "in steps of 5 m");
-        check(d.panel(altitude(11_490), SpeedUnit.MPH).getAltitude().equals("380 ft"), "or 10 ft: " + d.panel(altitude(11_490), SpeedUnit.MPH).getAltitude());
+        check(d.panel(altitude(11_490), SpeedUnit.KMH, Wording.WORDS).getAltitude().equals("115 m"), "in steps of 5 m");
+        check(d.panel(altitude(11_490), SpeedUnit.MPH, Wording.WORDS).getAltitude().equals("380 ft"), "or 10 ft: " + d.panel(altitude(11_490), SpeedUnit.MPH, Wording.WORDS).getAltitude());
         check(near(DriveDetails.Companion.altitudeMetres(altitude(-8_600)), -86.0), "below the sea is a place roads go");
         for (int nowhere : new int[] {-60_000, 700_000, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             check(DriveDetails.Companion.altitudeMetres(altitude(nowhere)) == null, nowhere + " is no road's: a dash");
@@ -89,10 +90,10 @@ public final class DriveDetailsTest {
     private static void theGearIsNamedOrADash() {
         for (int gear = 0; gear < 120; gear++) {
             String name = gear(gear).gearName();
-            String shown = new DriveDetails().panel(gear(gear), SpeedUnit.MPH).getGear();
+            String shown = new DriveDetails().panel(gear(gear), SpeedUnit.MPH, Wording.WORDS).getGear();
             check(shown.equals(name.startsWith("?") || name.equals("-") ? NONE : name), "gear " + gear + " is " + shown);
         }
-        check(new DriveDetails().panel(gear(101), SpeedUnit.MPH).getGear().length() > 0, "park has a name");
+        check(new DriveDetails().panel(gear(101), SpeedUnit.MPH, Wording.WORDS).getGear().length() > 0, "park has a name");
     }
 
     /** [seconds] readings of [speed], one a second from [from]. */
@@ -100,7 +101,7 @@ public final class DriveDetailsTest {
         for (int i = 0; i <= seconds; i++) d.advance(from + i * 1_000L, speed);
     }
 
-    private static DrivePanel panel(DriveDetails d) { return d.panel(new VehicleReading(), SpeedUnit.MPH); }
+    private static DrivePanel panel(DriveDetails d) { return d.panel(new VehicleReading(), SpeedUnit.MPH, Wording.WORDS); }
 
     private static VehicleReading altitude(int raw) {
         return new VehicleReading(null, null, null, null, null, null, raw, null, null, null, null);

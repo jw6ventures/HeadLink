@@ -29,15 +29,22 @@ class LiveAlternative(
     val splitLat: Double,
     val splitLon: Double,
 ) {
-    /** "+6 min", "−2 min", or "same" within half a minute. */
+    /** Whole minutes longer than the followed route; fewer than none when it is quicker. */
+    private val minutes: Int get() = (deltaSeconds / 60.0).roundToInt()
+
+    /** The bubble's words: "+6 min", "−2 min", or "same" within half a minute. */
+    fun drawnLabel(words: DashboardWords): String = when {
+        minutes > 0 -> words.format(DashboardWord.ALTERNATIVE_LONGER, minutes)
+        minutes < 0 -> words.format(DashboardWord.ALTERNATIVE_SHORTER, -minutes)
+        else -> words[DashboardWord.ALTERNATIVE_SAME]
+    }
+
+    /** The same for the session's notes, which are English whatever the dashboard's wording. */
     val label: String
-        get() {
-            val minutes = (deltaSeconds / 60.0).roundToInt()
-            return when {
-                minutes > 0 -> "+$minutes min"
-                minutes < 0 -> "−${-minutes} min"
-                else -> "same"
-            }
+        get() = when {
+            minutes > 0 -> "+$minutes min"
+            minutes < 0 -> "−${-minutes} min"
+            else -> "same"
         }
 
     companion object {

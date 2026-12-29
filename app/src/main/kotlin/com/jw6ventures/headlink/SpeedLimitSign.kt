@@ -9,7 +9,13 @@ data class SignLine(val text: String, val textSize: Float, val baseline: Float)
  * The speed limit badge on one frame: the number on it, whose [unit] gives it its shape, and
  * where it goes. Plain JVM, so the host tests check that it fits.
  */
-data class SpeedLimitSign(val limit: Int, val unit: SpeedUnit, val box: Box) {
+data class SpeedLimitSign(
+    val limit: Int,
+    val unit: SpeedUnit,
+    val box: Box,
+    /** The US sign's words, a line each; one size fills the width with the longer. */
+    val legend: List<String>,
+) {
     /** The black border of the US sign, or the red ring of the disc. */
     val border: Int
         get() = when (unit) {
@@ -49,9 +55,9 @@ data class SpeedLimitSign(val limit: Int, val unit: SpeedUnit, val box: Box) {
     private fun usLines(): List<SignLine> {
         val width = inner.width - 2f * border
         val gap = inner.height / 14f
-        val wordSize = width / ems(WORDS.first())
+        val wordSize = width / legend.maxOf(::ems)
         val wordHeight = DIGIT_HEIGHT * wordSize
-        val words = WORDS.mapIndexed { i, word -> SignLine(word, wordSize, inner.y + (i + 1) * (gap + wordHeight)) }
+        val words = legend.mapIndexed { i, word -> SignLine(word, wordSize, inner.y + (i + 1) * (gap + wordHeight)) }
 
         val roomTop = words.last().baseline + gap
         val room = inner.bottom - gap - roomTop
@@ -73,21 +79,19 @@ data class SpeedLimitSign(val limit: Int, val unit: SpeedUnit, val box: Box) {
         /** The height of a digit, and of a capital, in ems. */
         const val DIGIT_HEIGHT = 0.72f
 
-        /** The US sign's words, a line each and the same length, so one size fills the width with both. */
-        private val WORDS = listOf("SPEED", "LIMIT")
-
         /**
          * The badge in the map pane's top-right corner with its top edge at [top], which is
          * under the turn card while one is drawn. Half as tall again as a map bubble: larger
          * than a control, because it is read and not pressed. Smaller where, under a lane
          * row, that would reach into the bubbles on the right: on a third-width map at 1080p.
          */
-        fun of(layout: DashboardLayout, limit: Int, unit: SpeedUnit, top: Int): SpeedLimitSign {
+        fun of(layout: DashboardLayout, limit: Int, unit: SpeedUnit, top: Int, words: DashboardWords): SpeedLimitSign {
             val full = layout.bubbleSize * 3 / 2
             val fits = !layout.laneRow || top + full <= layout.mapExpand.y
             val height = if (fits) full else maxOf(layout.bubbleSize * 3 / 4, layout.mapExpand.y - layout.margin - top)
             val width = if (unit == SpeedUnit.MPH) layout.bubbleSize * 5 / 4 * height / full else height
-            return SpeedLimitSign(limit, unit, Box(layout.map.right - layout.margin - width, top, width, height))
+            val legend = listOf(words[DashboardWord.SIGN_SPEED], words[DashboardWord.SIGN_LIMIT])
+            return SpeedLimitSign(limit, unit, Box(layout.map.right - layout.margin - width, top, width, height), legend)
         }
     }
 }

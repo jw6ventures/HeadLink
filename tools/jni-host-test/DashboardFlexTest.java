@@ -21,6 +21,7 @@ import com.jw6ventures.headlink.DashboardChoices;
 import com.jw6ventures.headlink.DashboardLayout;
 import com.jw6ventures.headlink.DashboardPalette;
 import com.jw6ventures.headlink.DashNotification;
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DayNightMode;
 import com.jw6ventures.headlink.Favorite;
 import com.jw6ventures.headlink.FlexRules;
@@ -37,6 +38,7 @@ import com.jw6ventures.headlink.MediaSessions;
 import com.jw6ventures.headlink.Player;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TouchList;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class DashboardFlexTest {
@@ -203,7 +205,7 @@ public final class DashboardFlexTest {
         Dashboard.Snapshot s = d.nextFrame(NOON);
         check(s.getFlex() == FlexSource.EMPTY && "notifications".equals(s.getFlexLabel()), "nothing: the empty state, labelled notifications");
         check(!s.getNotificationsPaused(), "not paused, so it says No notifications");
-        check(!"vehicle".equals(s.getFlexLabel()) && !DashboardLayout.Companion.getTILE_LABELS().contains("vehicle"), "never \"vehicle, not configured\"");
+        check(!"vehicle".equals(s.getFlexLabel()) && !Wording.strings(Wording.FILE).containsValue("vehicle"), "never \"vehicle, not configured\"");
 
         d.notifications(rows(3));
         s = d.nextFrame(NOON);
@@ -227,9 +229,10 @@ public final class DashboardFlexTest {
         check(paused.nextFrame(NOON).getFlex() == FlexSource.CALL, "the pause does not hide a call");
 
         check(FlexRules.INSTANCE.source(CallState.Companion.getNONE(), false, 0) == FlexSource.EMPTY, "the rule: nothing");
-        check(FlexRules.INSTANCE.label(FlexSource.CALL, new CallState(CallPhase.ACTIVE, CALLER, NOON, true, CallSource.TELECOM)).equals("Muted"),
+        check("Muted".equals(Wording.WORDS.get(FlexRules.INSTANCE.label(FlexSource.CALL, new CallState(CallPhase.ACTIVE, CALLER, NOON, true, CallSource.TELECOM)))),
             "a muted call's label says Muted");
-        check("No notifications".equals(FlexRules.NO_NOTIFICATIONS) && "Notifications paused".equals(FlexRules.PAUSED), "the documented words");
+        check("No notifications".equals(Wording.WORDS.get(DashboardWord.NOTIFICATIONS_EMPTY))
+            && "Notifications paused".equals(Wording.WORDS.get(DashboardWord.NOTIFICATIONS_PAUSED)), "the documented words");
     }
 
     // --- notifications ---------------------------------------------------------------
@@ -265,7 +268,7 @@ public final class DashboardFlexTest {
 
     private static void notificationRowsScrollAndReadAloud() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         List<DashNotification> five = rows(5);
         d.notifications(five);
         Box list = l.getNotificationsList();
@@ -321,7 +324,7 @@ public final class DashboardFlexTest {
 
     private static void aRowGoesWhenItGoesFromThePhone() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         List<DashNotification> three = rows(3);
         d.notifications(three);
         Box list = l.getNotificationsList();
@@ -599,7 +602,7 @@ public final class DashboardFlexTest {
     private static void theRingingCardAnswersAndDeclines() {
         for (DashboardLayout l : layouts()) {
             String at = size(l) + ": ";
-            Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+            Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
             Box answer = l.ringButton(0);
             tap(d, answer.getCenterX(), answer.getCenterY());
             check(d.takeCallActions().isEmpty(), at + "no call, no Answer");
@@ -628,7 +631,7 @@ public final class DashboardFlexTest {
 
     private static void theInCallRowMutesAndHangsUp() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.call(active(CallSource.TELECOM, false));
         Dashboard.Snapshot s = d.nextFrame(NOON + 42_000);
         List<String> row = FlexRules.INSTANCE.getCALL_ACTIONS();
@@ -661,7 +664,7 @@ public final class DashboardFlexTest {
 
     private static void theNotificationRouteHasNoMuteOrKeypad() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.call(ringing(CallSource.NOTIFICATION));
         check(d.nextFrame(NOON).getCallActions().equals(List.of("answer", "decline")), "the notification route answers and declines");
         CallState fallback = active(CallSource.NOTIFICATION, false);
@@ -709,7 +712,7 @@ public final class DashboardFlexTest {
     // --- the keypad ------------------------------------------------------------------
 
     private static Dashboard inCallWithKeypad(DashboardLayout l) {
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.players(List.of(new Player("com.example.player", "Player Label", false, true, 0)));
         List<Favorite> places = new ArrayList<>();
         for (int i = 0; i < 4; i++) places.add(new Favorite("Place " + i, 30.2, -97.7));
@@ -832,8 +835,8 @@ public final class DashboardFlexTest {
 
     private static void aTripDoesNotDisplaceTheFlexTile() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.WAITING, null));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
+        d.upcomingTurn(new UpcomingTurn(TurnState.WAITING));
         d.call(ringing(CallSource.TELECOM));
         Dashboard.Snapshot s = d.nextFrame(NOON);
         check(s.getTrip() != null && s.getFlex() == FlexSource.CALL, "a trip takes the favourites' tile; the call keeps the flex tile");
@@ -867,7 +870,7 @@ public final class DashboardFlexTest {
 
     private static void nothingPrintedCarriesACallerANotificationOrADigit() {
         DashboardLayout l = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.notifications(rows(3));
         tap(d, l.getNotificationsList().getCenterX(), l.getNotificationsList().getY() + 5);
         d.takeReadAloud();
@@ -922,7 +925,7 @@ public final class DashboardFlexTest {
 
     private static Dashboard dashboard(boolean paused) {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, paused, null);
-        return new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "t", ZoneId.of("UTC"), SpeedUnit.MPH,
+        return new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
     }
 
@@ -930,7 +933,7 @@ public final class DashboardFlexTest {
 
     /** Three rows, none with a reply action, on a dashboard that has been told nothing about replies. */
     private static Dashboard withRows(DashboardLayout l) {
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.notifications(rows(3));
         d.nextFrame(NOON);
         return d;
@@ -938,7 +941,7 @@ public final class DashboardFlexTest {
 
     /** The open card of one notification that can be replied to, everything it needs on; [reading] is being read. */
     private static Dashboard withCard(DashboardLayout l, String reading) {
-        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(l, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.notifications(List.of(offered(7L)));
         d.replyConditions(REPLY_WORKS);
         d.nextFrame(NOON);

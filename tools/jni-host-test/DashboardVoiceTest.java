@@ -76,7 +76,7 @@ public final class DashboardVoiceTest {
     private static Dashboard dashboard(boolean voice, DashboardLayout layout) {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, null, true, false,
             AlertLevel.SEVERE, ClockFormat.H24, false, AdaptiveZoomSettings.Companion.getOFF(), voice);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.MPH,
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
         d.phone(new PhoneSnapshot(80, false, 3, "lte", 30.27, -97.74, null, null, null, true));
         d.mapCamera(NOW);

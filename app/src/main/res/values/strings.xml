@@ -4,6 +4,9 @@
     <string name="import_identity">Import certificate</string>
     <string name="settings_identity">Phone certificate</string>
     <string name="settings_identity_caption">The certificate this phone shows the car. Many cars accept the one HeadLink makes. Some, such as the 2024 Ford SYNC 4.0, need one you supply yourself; HeadLink does not provide one.</string>
+    <string name="identity_installed">Phone certificate installed</string>
+    <string name="document_picker_unopened">Cannot open document picker</string>
+    <string name="notification_access_unopened">Cannot open notification access settings</string>
     <string name="identity_status_ready">In use: %1$s…</string>
     <string name="identity_status_busy">Preparing the certificate…</string>
     <string name="identity_status_error">Not ready: %1$s</string>
@@ -408,6 +411,9 @@ Incomplete from a previous run: %3$s</string>
     <string name="osmand_maps_choose_help">Choose the folder OsmAnd keeps its maps in. This app gets permission to read it, never to change it, and reads only the .obf map files directly inside it.</string>
     <string name="osmand_maps_where">In OsmAnd: Settings → OsmAnd settings → Data storage folder → Manually specified. Your maps are in Documents/osmand.</string>
     <string name="osmand_maps_reading">Reading maps…</string>
+    <string name="osmand_maps_not_chosen">No folder chosen</string>
+    <string name="osmand_maps_unreadable">Folder unreadable</string>
+    <string name="osmand_maps_none">No OsmAnd maps in this folder</string>
     <string name="osmand_maps_failed">Could not keep access to that folder: %1$s</string>
     <string name="poi_markers_label">Markers per category</string>
     <string name="poi_markers_help">The most Gas, Food or Shop markers drawn at once on the map, nearest the centre first, so a busy downtown does not bury the map.</string>

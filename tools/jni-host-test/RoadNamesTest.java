@@ -25,6 +25,7 @@ import com.jw6ventures.headlink.RouteFollower;
 import com.jw6ventures.headlink.RouteRequest;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TurnCommand;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class RoadNamesTest {
@@ -166,18 +167,18 @@ public final class RoadNamesTest {
     }
 
     private static void theCardSpellsTheTurnInTheDriversUnits() {
-        check("450 ft".equals(SpeedUnit.MPH.distance(137.0)), "449 ft in steps of 50: " + SpeedUnit.MPH.distance(137.0));
-        check("0.3 mi".equals(SpeedUnit.MPH.distance(480.0)), "1575 ft is 0.3 mi");
-        check("12 mi".equals(SpeedUnit.MPH.distance(19_400.0)), "whole miles from ten");
-        check("150 m".equals(SpeedUnit.KMH.distance(137.0)), "metres in steps of 50");
-        check("2.5 km".equals(SpeedUnit.KMH.distance(2_480.0)), "tenths of a kilometre");
-        check("0 ft".equals(SpeedUnit.MPH.distance(Double.NaN)) && "0 ft".equals(SpeedUnit.MPH.distance(-5)),
+        check("450 ft".equals(SpeedUnit.MPH.distance(137.0, Wording.WORDS)), "449 ft in steps of 50: " + SpeedUnit.MPH.distance(137.0, Wording.WORDS));
+        check("0.3 mi".equals(SpeedUnit.MPH.distance(480.0, Wording.WORDS)), "1575 ft is 0.3 mi");
+        check("12 mi".equals(SpeedUnit.MPH.distance(19_400.0, Wording.WORDS)), "whole miles from ten");
+        check("150 m".equals(SpeedUnit.KMH.distance(137.0, Wording.WORDS)), "metres in steps of 50");
+        check("2.5 km".equals(SpeedUnit.KMH.distance(2_480.0, Wording.WORDS)), "tenths of a kilometre");
+        check("0 ft".equals(SpeedUnit.MPH.distance(Double.NaN, Wording.WORDS)) && "0 ft".equals(SpeedUnit.MPH.distance(-5, Wording.WORDS)),
             "nothing sensible is zero");
 
         // Since P7.4 the turn is on the card over the map, not in the header: the distance
         // large, and the street on its own line (DashboardTripTest has the rest of it).
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         check(dashboard.nextFrame(0).getTurnCard() == null, "no route, no turn");
         dashboard.upcomingTurn(new UpcomingTurn("Turn right onto Main Street", 480.0, 8, 0, "Main Street", null, null, List.of()));
         Dashboard.Snapshot a = dashboard.nextFrame(0);
@@ -186,12 +187,12 @@ public final class RoadNamesTest {
         // A few metres closer reads the same, so the chrome is not repainted for it.
         dashboard.upcomingTurn(new UpcomingTurn("Turn right onto Main Street", 470.0, 8, 0, "Main Street", null, null, List.of()));
         check(a.getTurnCard().equals(dashboard.nextFrame(0).getTurnCard()), "10 m closer is the same card");
-        dashboard.upcomingTurn(new UpcomingTurn(UpcomingTurn.REROUTING, null));
-        check(UpcomingTurn.REROUTING.equals(dashboard.nextFrame(0).getTurnCard().getLine())
+        dashboard.upcomingTurn(new UpcomingTurn(TurnState.REROUTING));
+        check("Rerouting\u2026".equals(dashboard.nextFrame(0).getTurnCard().getLine())
             && dashboard.nextFrame(0).getTurnCard().getDistance() == null, "re-routing has no distance");
         dashboard.upcomingTurn(null);
         check(dashboard.nextFrame(0).getTurnCard() == null, "a cleared route clears the card");
-        Dashboard metric = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.KMH);
+        Dashboard metric = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.KMH);
         metric.upcomingTurn(new UpcomingTurn("Keep left", 2_480.0));
         check("2.5 km".equals(metric.nextFrame(0).getTurnCard().getDistance())
             && "Keep left".equals(metric.nextFrame(0).getTurnCard().getLine()), "in the driver's own units, unnamed");

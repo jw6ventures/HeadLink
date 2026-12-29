@@ -36,6 +36,7 @@ import com.jw6ventures.headlink.PaneSettings;
 import com.jw6ventures.headlink.PhoneSnapshot;
 import com.jw6ventures.headlink.Player;
 import com.jw6ventures.headlink.PoiCardContent;
+import com.jw6ventures.headlink.PoiPrimary;
 import com.jw6ventures.headlink.PressGuard;
 import com.jw6ventures.headlink.Scaled;
 import com.jw6ventures.headlink.SpeedLimitSettings;
@@ -514,7 +515,7 @@ public final class DashboardPanesTest {
 
     /** Frames go on through a silence, and so do the phone's battery and the vehicle's gear. */
     private static void aSilenceIsNotDriven() {
-        String minute = SpeedUnit.MPH.distance(1_200);
+        String minute = SpeedUnit.MPH.distance(1_200, Wording.WORDS);
         for (boolean phone : new boolean[] {true, false}) {
             Dashboard d = car(settings(TileContent.FAVORITES, TileContent.DRIVE, MapShare.HALF));
             for (int s = 0; s <= 60; s++) {
@@ -538,7 +539,7 @@ public final class DashboardPanesTest {
                 if (phone) d.phone(fix(60, 31.0 + s * 1e-4, 20.0), NOON + s * 1_000L);
                 else d.vehicle(at20(310_000_000 + s, null), NOON + s * 1_000L);
             }
-            check(distance(d, NOON + 182_000).equals(SpeedUnit.MPH.distance(2_400)), "and the drive goes on from there");
+            check(distance(d, NOON + 182_000).equals(SpeedUnit.MPH.distance(2_400, Wording.WORDS)), "and the drive goes on from there");
         }
     }
 
@@ -548,10 +549,10 @@ public final class DashboardPanesTest {
             d.vehicle(at20(300_000_000 + s, null), NOON + s * 1_000L);
             d.phone(fix(60, 30.0 + s * 1e-4, 40.0), NOON + s * 1_000L + 500);
         }
-        check(distance(d, NOON + 61_000).equals(SpeedUnit.MPH.distance(1_200)), "the vehicle's speed is the one added up");
+        check(distance(d, NOON + 61_000).equals(SpeedUnit.MPH.distance(1_200, Wording.WORDS)), "the vehicle's speed is the one added up");
         // It stops sending; ten seconds on the phone's is the only one there is.
         for (int s = 61; s <= 131; s++) d.phone(fix(60, 30.0 + s * 1e-4, 20.0), NOON + s * 1_000L);
-        check(distance(d, NOON + 131_000).equals(SpeedUnit.MPH.distance(2_400)), "then the phone's: " + distance(d, NOON + 131_000));
+        check(distance(d, NOON + 131_000).equals(SpeedUnit.MPH.distance(2_400, Wording.WORDS)), "then the phone's: " + distance(d, NOON + 131_000));
     }
 
     private static void aLimitedCallHasOnlyHangUp() {
@@ -621,7 +622,7 @@ public final class DashboardPanesTest {
         check(at(d, NOON + 8 * SEEN).getExpanded() == Pane.TRIP && at(d, NOON + 8 * SEEN).shows(TileView.TRIP), "favourites become the trip");
         tap(d, d.getLayout().getEndRoute(), NOON + 10 * SEEN);
         check(d.takeEndRoute(), "whose End route works there");
-        check(new Dashboard(layout(), "t", ZoneId.of("UTC")).getLayout().getArrangement().getExpanded() == null, "none is saved for the next session");
+        check(new Dashboard(layout(), "t", ZoneId.of("UTC"), Wording.WORDS).getLayout().getArrangement().getExpanded() == null, "none is saved for the next session");
     }
 
     private static Box expandButton(Dashboard d, Pane pane, boolean route) {
@@ -949,7 +950,7 @@ public final class DashboardPanesTest {
     private static Dashboard car(PaneSettings panes) {
         DashboardChoices choices = new DashboardChoices(MarkerColour.BLUE, DayNightMode.Companion.getDEFAULT(), false, false, null, true, true,
             AlertLevel.Companion.getDEFAULT(), ClockFormat.Companion.getDEFAULT(), false, AdaptiveZoomSettings.Companion.getOFF(), false, new SpeedLimitSettings(), panes, PaneRules.PRESS_GUARD_MS);
-        Dashboard d = new Dashboard(layout(), "t", ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
+        Dashboard d = new Dashboard(layout(), "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices);
         d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.27, -97.74, null, null, null, true));
         List<Favorite> places = new ArrayList<>();
         for (int i = 0; i < 5; i++) places.add(new Favorite("Place " + i, 30.2, -97.7));
@@ -978,7 +979,7 @@ public final class DashboardPanesTest {
 
     private static UpcomingTurn turn() { return new UpcomingTurn("Turn left", 400.0, 7, 0, "First Street", 12_000.0, 900); }
 
-    private static PoiCardContent card() { return new PoiCardContent("fuel ahead", List.of(), "", "ahead", unit -> "None in the next 50 mi"); }
+    private static PoiCardContent card() { return new PoiCardContent("fuel ahead", List.of(), PoiPrimary.GO, "ahead", unit -> "None in the next 50 mi"); }
 
     private static CallState ringing() { return new CallState(CallPhase.RINGING, CALLER, -1, false, CallSource.TELECOM); }
 

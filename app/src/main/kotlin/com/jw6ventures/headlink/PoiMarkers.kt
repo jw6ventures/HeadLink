@@ -107,58 +107,79 @@ object PoiRules {
     fun covers(outer: GeoBox, inner: GeoBox): Boolean =
         inner.south >= outer.south && inner.north <= outer.north && inner.west >= outer.west && inner.east <= outer.east
 
-    /** What a place is, in words: "Gas station", "Fast food", "Supermarket". */
-    fun kindWord(poi: ObfPoi): String {
+    /**
+     * What a place is, for the search and the voice, which are English whatever the dashboard's
+     * wording: "Gas station", "Fast food", "Supermarket".
+     */
+    fun kindWord(poi: ObfPoi): String = kindWord(poi) { it.spoken }
+
+    /** What a place is, as the dashboard draws it. */
+    fun drawnKind(poi: ObfPoi, words: DashboardWords): String = kindWord(poi) { words[it.word] }
+
+    /** The kinds with a name of their own by [named]; any other is the map's subcategory, made readable. */
+    private fun kindWord(poi: ObfPoi, named: (NamedPlace) -> String): String {
         val sub = poi.subcategory.lowercase()
         return when (poi.kind) {
-            PoiKind.GAS -> "Gas station"
+            PoiKind.GAS -> named(NamedPlace.GAS_STATION)
             PoiKind.FOOD -> when (sub) {
-                "restaurant" -> "Restaurant"
-                "fast_food" -> "Fast food"
-                "cafe" -> "Café"
-                "food_court" -> "Food court"
-                else -> words(sub) ?: "Food"
+                "restaurant" -> named(NamedPlace.RESTAURANT)
+                "fast_food" -> named(NamedPlace.FAST_FOOD)
+                "cafe" -> named(NamedPlace.CAFE)
+                "food_court" -> named(NamedPlace.FOOD_COURT)
+                else -> readable(sub) ?: named(NamedPlace.FOOD)
             }
-            PoiKind.SHOP -> words(sub)?.takeUnless { it.equals("shop", ignoreCase = true) } ?: "Shop"
-            null -> words(sub) ?: words(poi.category.lowercase()) ?: "Place"
+            PoiKind.SHOP -> readable(sub)?.takeUnless { it.equals("shop", ignoreCase = true) } ?: named(NamedPlace.SHOP)
+            null -> readable(sub) ?: readable(poi.category.lowercase()) ?: named(NamedPlace.PLACE)
         }
+    }
+
+    /** What a place can be called when its map entry gives no better: [spoken] for the voice, [word] for the dashboard. */
+    private enum class NamedPlace(val spoken: String, val word: DashboardWord) {
+        GAS_STATION("Gas station", DashboardWord.PLACE_GAS_STATION),
+        RESTAURANT("Restaurant", DashboardWord.PLACE_RESTAURANT),
+        FAST_FOOD("Fast food", DashboardWord.PLACE_FAST_FOOD),
+        CAFE("Café", DashboardWord.PLACE_CAFE),
+        FOOD_COURT("Food court", DashboardWord.PLACE_FOOD_COURT),
+        FOOD("Food", DashboardWord.PLACE_FOOD),
+        SHOP("Shop", DashboardWord.PLACE_SHOP),
+        PLACE("Place", DashboardWord.PLACE_OTHER),
     }
 
     /** The place's name, else its English name or brand, else empty: what the card and the voice call it. */
     fun name(poi: ObfPoi): String =
         poi.name.trim().ifEmpty { poi.nameEn?.trim().orEmpty() }.ifEmpty { poi.brand?.trim().orEmpty() }
 
-    /** The card's name line: [name], else what it is. */
+    /** The search's and the voice's name for a place: [name], else what it is. */
     fun title(poi: ObfPoi): String = name(poi).ifEmpty { kindWord(poi) }
 
-    /** The flex tile's label for a tap that found places of more than one kind. */
-    const val PLACES = "places"
+    /** The card's name line: [name], else what it is, as the dashboard draws it. */
+    fun drawnTitle(poi: ObfPoi, words: DashboardWords): String = name(poi).ifEmpty { drawnKind(poi, words) }
 
     /** The flex tile's label while it shows a marker of [kind]. */
-    fun cardLabel(kind: PoiKind?): String = when (kind) {
-        PoiKind.GAS -> "gas"
-        PoiKind.FOOD -> "food"
-        PoiKind.SHOP -> "shop"
-        null -> "place"
+    fun cardLabel(kind: PoiKind?): DashboardWord = when (kind) {
+        PoiKind.GAS -> DashboardWord.TILE_GAS
+        PoiKind.FOOD -> DashboardWord.TILE_FOOD
+        PoiKind.SHOP -> DashboardWord.TILE_SHOP
+        null -> DashboardWord.TILE_PLACE
     }
 
-    private fun words(key: String): String? {
+    private fun readable(key: String): String? {
         val text = key.replace('_', ' ').replace(';', ' ').trim()
         if (text.isEmpty()) return null
         return text.replaceFirstChar { it.uppercaseChar() }
     }
 
     /**
-     * "Open now" or "Closed now" when [hours] is in one of the plain shapes OSM's
+     * Whether it is open now, when [hours] is in one of the plain shapes OSM's
      * `opening_hours` mostly takes — `24/7`, or rules like `Mo-Fr 07:00-22:00; Sa,Su
      * 08:00-20:00`, a time range with no days meaning every day — else null, and the card
      * leaves the line out. Holidays, `off`, sunrise, open ends and comments are not
      * guessed at: a wrong "Open now" sends a driver to a locked door.
      */
-    fun openNow(hours: String?, nowMillis: Long, zone: ZoneId): String? {
+    fun openNow(hours: String?, nowMillis: Long, zone: ZoneId): OpenNow? {
         val text = hours?.trim().orEmpty()
         if (text.isEmpty()) return null
-        if (text == "24/7") return OPEN_ALL_DAY
+        if (text == "24/7") return OpenNow.ALL_DAY
         val rules = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { parseRule(it) ?: return null }
         if (rules.isEmpty()) return null
         val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
@@ -170,7 +191,7 @@ object PoiRules {
         val before = rules.lastOrNull { yesterday in it.days }
         val open = today?.ranges?.any { (from, to) -> if (to > from) minute in from until to else minute >= from } == true ||
             before?.ranges?.any { (from, to) -> to <= from && minute < to } == true
-        return if (open) OPEN else CLOSED
+        return if (open) OpenNow.OPEN else OpenNow.CLOSED
     }
 
     private class Rule(val days: Set<Int>, val ranges: List<Pair<Int, Int>>)
@@ -215,12 +236,17 @@ object PoiRules {
         return out
     }
 
+    /** OSM's own day names in `opening_hours`: read from the map, never drawn. */
     private val DAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
     private val TIME_RANGE = Regex("(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})")
-    const val OPEN = "Open now"
-    const val CLOSED = "Closed now"
-    const val OPEN_ALL_DAY = "Open 24 hours"
     private const val EARTH_RADIUS_M = 6_371_008.8
+}
+
+/** Whether a place is open, from its map's `opening_hours` ([PoiRules.openNow]). */
+enum class OpenNow(val word: DashboardWord) {
+    OPEN(DashboardWord.PLACE_OPEN),
+    ALL_DAY(DashboardWord.PLACE_OPEN_ALL_DAY),
+    CLOSED(DashboardWord.PLACE_CLOSED),
 }
 
 /**
@@ -505,6 +531,15 @@ class PoiEntry @JvmOverloads constructor(
     val openNow: Boolean = true,
 )
 
+/** What the POI card's first button does with the chosen place. [label] names it in the session's notes. */
+enum class PoiPrimary(val label: String, val word: DashboardWord) {
+    GO("go", DashboardWord.PLACE_GO),
+    ADD_STOP("add stop", DashboardWord.PLACE_ADD_STOP),
+
+    /** P11.5a's, while the route already has a via point, which a stop replaces. */
+    REPLACE_STOP("replace stop", DashboardWord.PLACE_REPLACE_STOP),
+}
+
 /**
  * What the POI card shows: up to [MAX_ENTRIES] places, the first chosen,
  * a row tap choosing another, and two buttons under them, [primary] ("Go", or P11.5a's "Add
@@ -518,7 +553,7 @@ class PoiEntry @JvmOverloads constructor(
 class PoiCardContent @JvmOverloads constructor(
     val label: String,
     val entries: List<PoiEntry>,
-    val primary: String = GO,
+    val primary: PoiPrimary = PoiPrimary.GO,
     val tag: String = TAG_MAP,
     val message: ((SpeedUnit) -> String)? = null,
 ) {
@@ -527,11 +562,6 @@ class PoiCardContent @JvmOverloads constructor(
 
     companion object {
         const val MAX_ENTRIES = 3
-        const val GO = "Go"
-        const val ADD_STOP = "Add stop"
-
-        /** P11.5a's primary word while the route already has a via point, which a stop replaces. */
-        const val REPLACE_STOP = "Replace stop"
 
         /** P11.5a: a search-ahead card, whose primary adds the chosen place as the route's stop. */
         const val TAG_AHEAD = "ahead"
@@ -542,13 +572,21 @@ class PoiCardContent @JvmOverloads constructor(
 }
 
 /** The primary button pressed on the card, for the place chosen on it: taken once by the service. */
-class PoiAction(val entry: PoiEntry, val primary: String, val tag: String) {
+class PoiAction(val entry: PoiEntry, val primary: PoiPrimary, val tag: String) {
     /** Leaves the place out, in case one is ever printed. */
     override fun toString(): String = "PoiAction($primary, $tag)"
 }
 
 /** One row as drawn: in words already, so the chrome repaints only when they change. */
-data class PoiRowView(val name: String, val detail: String, val open: String?, val kind: PoiKind?)
+data class PoiRowView(
+    val name: String,
+    val detail: String,
+    /** The open-now line, or null with no hours to go by. */
+    val open: String?,
+    val kind: PoiKind?,
+    /** [open] says it is closed, and is drawn in the warning colour. */
+    val closed: Boolean = false,
+)
 
 /** The card as drawn this frame. */
 data class PoiCardView @JvmOverloads constructor(

@@ -30,6 +30,9 @@ import android.telecom.InCallService
 class CallCompanionService : InCallService() {
     private val callbacks = HashMap<Call, Call.Callback>()
 
+    /** The dashboard's wording, for a caller with no name or number. */
+    internal val words by lazy { dashboardWords(resources) }
+
     override fun onCreate() {
         super.onCreate()
         CallControl.bound(this)

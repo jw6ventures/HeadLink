@@ -277,12 +277,12 @@ object Navigation {
      * there is nothing to look for: no destination, or arrived. Read by [Guide] only
      * when it has no route.
      */
-    fun searching(): String? = when {
+    fun searching(): TurnState? = when {
         destination == null || arrived -> null
-        uncovered && !waiting && Routing.pending == 0L -> UpcomingTurn.NO_MAP
-        trackOnly && !waiting && Routing.pending == 0L -> UpcomingTurn.TRACK_ONLY
-        failures > 0 && !waiting -> UpcomingTurn.NO_ROUTE
-        else -> UpcomingTurn.FINDING
+        uncovered && !waiting && Routing.pending == 0L -> TurnState.NO_MAP
+        trackOnly && !waiting && Routing.pending == 0L -> TurnState.TRACK_ONLY
+        failures > 0 && !waiting -> TurnState.NO_ROUTE
+        else -> TurnState.FINDING
     }
 
     /**

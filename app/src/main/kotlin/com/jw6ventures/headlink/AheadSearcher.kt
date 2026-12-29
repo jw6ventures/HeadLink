@@ -34,6 +34,7 @@ class AheadSearcher(
     private val executor: Executor,
     /** The unit answers are spoken in: the dashboard's, changed with it. Main thread. */
     var unit: SpeedUnit,
+    private val words: DashboardWords,
     private val feed: () -> PoiFeed?,
     private val dashboard: () -> Dashboard?,
 ) {
@@ -83,7 +84,7 @@ class AheadSearcher(
      */
     fun guidance(turn: UpcomingTurn?) {
         if (shownKind == null) return
-        if (turn == null || turn.text == UpcomingTurn.ARRIVED || Navigation.destination !== shownFor) takeDown()
+        if (turn == null || turn.state == TurnState.ARRIVED || Navigation.destination !== shownFor) takeDown()
     }
 
     private fun takeDown() {
@@ -229,17 +230,17 @@ class AheadSearcher(
         if (stops.isEmpty()) {
             dashboard()?.showPoiCard(
                 PoiCardContent(
-                    AheadSearch.cardLabel(kind), emptyList(), "", PoiCardContent.TAG_AHEAD,
-                    { unit -> AheadSearch.noneLine(unit, corridor.lengthM, corridor.reachesDestination, failedAll) },
+                    AheadSearch.cardLabel(kind, words), emptyList(), tag = PoiCardContent.TAG_AHEAD,
+                    message = { unit -> AheadSearch.noneLine(unit, corridor.lengthM, corridor.reachesDestination, failedAll, words) },
                 ),
             )
         } else {
             val replacing = Navigation.via != null
             dashboard()?.showPoiCard(
                 PoiCardContent(
-                    AheadSearch.cardLabel(kind),
-                    stops.map { PoiEntry(it.hit.poi, { unit -> AheadSearch.detail(it, unit) }, openNow = false) },
-                    if (replacing) PoiCardContent.REPLACE_STOP else PoiCardContent.ADD_STOP,
+                    AheadSearch.cardLabel(kind, words),
+                    stops.map { PoiEntry(it.hit.poi, { unit -> AheadSearch.detail(it, unit, words) }, openNow = false) },
+                    if (replacing) PoiPrimary.REPLACE_STOP else PoiPrimary.ADD_STOP,
                     PoiCardContent.TAG_AHEAD,
                 ),
             )

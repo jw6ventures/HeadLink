@@ -1286,9 +1286,8 @@ class DashboardLayout @JvmOverloads constructor(
      * width; the drawing measures the real text and shrinks further if it has to.
      */
     val emptyFavoritesTextSize: Float = run {
-        val longest = EMPTY_FAVORITES.maxOf { it.length }
         val room = if (favoritesList.width > 0) favoritesList.width else (measures.halfWidth - margin) / 2 - 2 * margin
-        minOf(measures.rowHeight / 11f, room / (EM_PER_CHARACTER * longest))
+        minOf(measures.rowHeight / 11f, room / (EM_PER_CHARACTER * EMPTY_FAVORITES_CHARACTERS))
     }
 
     /** The same rectangle with its panes as [next] has them. */
@@ -1344,20 +1343,17 @@ class DashboardLayout @JvmOverloads constructor(
          */
         const val FLEX_TILE = 1
 
-        /**
-         * The tiles' labels as the session starts. The flex tile's follows what it shows
-         * ([FlexRules.label]); "notifications" is its label whenever no call is up.
-         */
-        val TILE_LABELS = listOf("favorites", "notifications")
-
         /** Notification rows the flex tile shows at once; see [notificationRowHeight]. */
         const val NOTIFICATION_ROWS = 2
 
         /** Player rows in the idle media pane (P7.5); see [playerRow]. */
         const val PLAYER_ROWS = 2
 
-        /** The empty favourites tile's two lines, centred. */
-        val EMPTY_FAVORITES = listOf("No favorites yet", "Add them on the phone")
+        /**
+         * The room the empty favourites tile's longer line is sized for, in characters: that of
+         * "Add them on the phone". The drawing shrinks a line that needs more.
+         */
+        const val EMPTY_FAVORITES_CHARACTERS = 21
 
         /** A generous width of one character, in ems, for sizing text that must not be cut. */
         const val EM_PER_CHARACTER = 0.62f
@@ -1444,16 +1440,26 @@ data class PhoneSnapshot @JvmOverloads constructor(
 
 /**
  * How the header spells a speed: what to multiply the metres per second every source
- * reports by, and the label that goes beside the result.
+ * reports by, and the patterns the result goes into. [label] is what the settings store and
+ * the report names, so it is not the dashboard's wording.
  *
  * A setting rather than a constant because the unit belongs to the driver, not to the
  * vehicle or the head unit — nothing on the wire says which one is read — and because an
  * unlabelled or mislabelled number on a dashboard is read as authoritative. [MPH] is
  * first because it is the default the settings screen opens on.
  */
-enum class SpeedUnit(val label: String, val perMetrePerSecond: Double) {
-    MPH("mph", 2.2369362920544),
-    KMH("km/h", 3.6),
+enum class SpeedUnit(
+    val label: String,
+    val perMetrePerSecond: Double,
+    /** How the dashboard writes a speed, and a short and a long distance, in this unit. */
+    val speedPattern: DashboardWord,
+    val shortPattern: DashboardWord,
+    val longPattern: DashboardWord,
+    private val metresPerShort: Double,
+    private val metresPerLong: Double,
+) {
+    MPH("mph", 2.2369362920544, DashboardWord.SPEED_MPH, DashboardWord.DISTANCE_FEET, DashboardWord.DISTANCE_MILES, 0.3048, 1609.344),
+    KMH("km/h", 3.6, DashboardWord.SPEED_KMH, DashboardWord.DISTANCE_METRES, DashboardWord.DISTANCE_KILOMETRES, 1.0, 1000.0),
     ;
 
     /**
@@ -1462,7 +1468,8 @@ enum class SpeedUnit(val label: String, val perMetrePerSecond: Double) {
      * A null speed still draws its unit: an em dash beside "mph" says the source has
      * not reported one, where a bare dash would look like a drawing that failed.
      */
-    fun format(metresPerSecond: Double?): String = "${metresPerSecond?.let(::whole) ?: "—"} $label"
+    fun format(metresPerSecond: Double?, words: DashboardWords): String =
+        words.format(speedPattern, metresPerSecond?.let(::whole) ?: words[DashboardWord.NO_FIGURE])
 
     /** A speed as the whole number [format] draws, which is what the speed limit is compared with. */
     fun whole(metresPerSecond: Double): Long = Math.round(metresPerSecond * perMetrePerSecond)
@@ -1473,20 +1480,16 @@ enum class SpeedUnit(val label: String, val perMetrePerSecond: Double) {
      * in tenths, and whole units from ten up, so the text changes about as often as a
      * driver can read it rather than on every fix.
      */
-    fun distance(metres: Double): String {
+    fun distance(metres: Double, words: DashboardWords): String {
         val m = if (metres.isFinite()) metres.coerceAtLeast(0.0) else 0.0
-        val (small, smallLabel, large, largeLabel) = when (this) {
-            MPH -> Units(m / 0.3048, "ft", m / 1609.344, "mi")
-            KMH -> Units(m, "m", m / 1000.0, "km")
-        }
+        val small = m / metresPerShort
+        val large = m / metresPerLong
         return when {
-            small < 1000.0 -> "${Math.round(small / 50.0) * 50} $smallLabel"
-            large < 10.0 -> String.format(java.util.Locale.ROOT, "%.1f %s", large, largeLabel)
-            else -> "${Math.round(large)} $largeLabel"
+            small < 1000.0 -> words.format(shortPattern, Math.round(small / 50.0) * 50)
+            large < 10.0 -> words.format(longPattern, String.format(java.util.Locale.ROOT, "%.1f", large))
+            else -> words.format(longPattern, Math.round(large))
         }
     }
-
-    private data class Units(val small: Double, val smallLabel: String, val large: Double, val largeLabel: String)
 
     companion object {
         /** The choices in the order the settings screen offers them; the first is the default. */
@@ -1514,6 +1517,8 @@ data class TurnCard(
     val line: String,
     /** The lanes in the card's lane row, or null when it has none. */
     val lanes: List<Lane>? = null,
+    /** A new route is being looked for ([TurnState.REROUTING]): [line] is drawn in the warning colour. */
+    val rerouting: Boolean = false,
 )
 
 /**
@@ -1583,11 +1588,11 @@ data class TripPanel(
     val later: List<TripStep>,
     val arrived: Boolean,
     val rerouting: Boolean,
-    /** A destination with no route yet ([UpcomingTurn.FINDING], [UpcomingTurn.NO_ROUTE], [UpcomingTurn.NO_MAP], [UpcomingTurn.TRACK_ONLY]): no figures, End route still shown. */
+    /** A destination with no route yet ([TurnState.searching]): no figures, End route still shown. */
     val searching: Boolean = false,
-    /** Of [searching], the one no map covers ([UpcomingTurn.NO_MAP]): nothing is being looked for. */
+    /** Of [searching], the one no map covers ([TurnState.NO_MAP]): nothing is being looked for. */
     val noMap: Boolean = false,
-    /** Of [searching], the one only a track reaches, with Allow tracks off ([UpcomingTurn.TRACK_ONLY]): nothing is being looked for. */
+    /** Of [searching], the one only a track reaches, with Allow tracks off ([TurnState.TRACK_ONLY]): nothing is being looked for. */
     val trackOnly: Boolean = false,
     /** A finger is on End route. */
     val endPressed: Boolean,
@@ -1606,18 +1611,11 @@ data class TripPanel(
     val routesOpen: Boolean = false,
     /** A finger is on Routes. */
     val routesPressed: Boolean = false,
-    /**
-     * While Routes is open, what it found, in place of the later maneuvers: [ROUTES_FINDING],
-     * [ROUTES_PICK] or [ROUTES_NONE]; null while it is closed.
-     */
+    /** While Routes is open, what it found, in place of the later maneuvers; null while it is closed. */
     val routesStatus: String? = null,
-) {
-    companion object {
-        const val ROUTES_FINDING = "Finding routes…"
-        const val ROUTES_PICK = "Tap a time to take it"
-        const val ROUTES_NONE = "No other routes"
-    }
-}
+    /** Routes found others: [routesStatus] asks for a pick, and is drawn in the accent. */
+    val routesToPick: Boolean = false,
+)
 
 /**
  * The display choices a dashboard starts a session with (P7.2, P7.3, P7.6), read from
@@ -1699,6 +1697,8 @@ class Dashboard @JvmOverloads constructor(
     layout: DashboardLayout,
     val token: String,
     private val zone: ZoneId,
+    /** Every fixed word it draws or hands to the drawing. */
+    private val words: DashboardWords,
     /** The unit speeds and distances start in; the operator's choice for this attempt. */
     speedUnit: SpeedUnit = SpeedUnit.MPH,
     /** Which way is up in the map pane when the session starts; the driver's last choice. */
@@ -1761,6 +1761,8 @@ class Dashboard @JvmOverloads constructor(
     /** Immutable values for one drawn frame. */
     data class Snapshot(
         val frame: Long,
+        /** The wording the drawing takes its own fixed words from: the dashboard's one table. */
+        val words: DashboardWords,
         val clock: String,
         val vehicle: VehicleReading,
         val phone: PhoneSnapshot,
@@ -1790,6 +1792,7 @@ class Dashboard @JvmOverloads constructor(
         val playing: Boolean,
         /** The bar under the artist, or null with no track length to measure against. */
         val mediaProgress: MediaProgress? = null,
+        /** The last media button and how many there have been, drawn where a track names no artist. */
         val transport: String?,
         val restriction: String,
         val pressedTile: Int,
@@ -1877,7 +1880,7 @@ class Dashboard @JvmOverloads constructor(
         /** What the flex tile shows ([FlexRules.source]). */
         val flex: FlexSource = FlexSource.EMPTY,
         /** Its label, which follows what it shows ([FlexRules.label]). */
-        val flexLabel: String = DashboardLayout.TILE_LABELS[DashboardLayout.FLEX_TILE],
+        val flexLabel: String,
         /**
          * The notification rows, newest first; empty unless [flex] is
          * [FlexSource.NOTIFICATIONS]. Drawn and nowhere else: never logged or reported.
@@ -1972,6 +1975,9 @@ class Dashboard @JvmOverloads constructor(
     private var vehicleEvents = 0L
     private var phone = PhoneSnapshot()
     private var nowPlaying: String? = null
+
+    /** A player has a track, or a state with a session: [nowPlaying] is not one of the two "no media" lines. */
+    private var sessionShown = false
     private var title: String? = null
     private var artist: String? = null
     private var artKey: String? = null
@@ -2527,17 +2533,17 @@ class Dashboard @JvmOverloads constructor(
         val rows = card.entries.map { entry ->
             val poi = entry.poi
             val detail = entry.detail?.invoke(speedUnit) ?: buildString {
-                append(PoiRules.kindWord(poi))
+                append(PoiRules.drawnKind(poi, words))
                 if (from != null) {
                     append(" · ")
-                    append(speedUnit.distance(PoiRules.metres(from.first, from.second, poi.latitude, poi.longitude)))
+                    append(speedUnit.distance(PoiRules.metres(from.first, from.second, poi.latitude, poi.longitude), words))
                 }
             }
             val open = if (entry.openNow) PoiRules.openNow(poi.openingHours, nowMillis, zone) else null
-            PoiRowView(PoiRules.title(poi), detail, open, poi.kind)
+            PoiRowView(PoiRules.drawnTitle(poi, words), detail, open?.let { words[it.word] }, poi.kind, open == OpenNow.CLOSED)
         }
         if (card.notice) return PoiCardView(emptyList(), 0, "", pressedPoiCardButton, -1, card.message?.invoke(speedUnit))
-        return PoiCardView(rows, poiSelected, card.primary, pressedPoiCardButton, pressedPoiRow)
+        return PoiCardView(rows, poiSelected, words[card.primary.word], pressedPoiCardButton, pressedPoiRow)
     }
 
     /**
@@ -3112,8 +3118,7 @@ class Dashboard @JvmOverloads constructor(
      * nothing is playing or paused with a session. A session that is paused still has its
      * title (or at least its state), and keeps the pane it had.
      */
-    private fun mediaIdle(): Boolean =
-        nowPlaying == null || nowPlaying == DemoScene.NO_MEDIA || nowPlaying == DemoScene.NO_ACCESS
+    private fun mediaIdle(): Boolean = !sessionShown
 
     /**
      * Counts a palette switch, and hands a palette not yet saved to
@@ -3167,10 +3172,11 @@ class Dashboard @JvmOverloads constructor(
             source.isNotEmpty() -> source
             else -> ""
         }
+        sessionShown = access && (track.isNotEmpty() || state != "stopped")
         nowPlaying = when {
-            !access -> DemoScene.NO_ACCESS
-            track.isEmpty() && state == "stopped" -> DemoScene.NO_MEDIA
-            track.isEmpty() -> state
+            !access -> words[DashboardWord.MEDIA_NO_ACCESS]
+            !sessionShown -> words[DashboardWord.MEDIA_NONE]
+            track.isEmpty() -> PlaybackWords.of(state, words)
             else -> track
         }
     }
@@ -3937,7 +3943,7 @@ class Dashboard @JvmOverloads constructor(
                 // One place, or up to three piled under the finger, nearest first.
                 val places = pile.take(PoiCardContent.MAX_ENTRIES)
                 val kinds = places.map { it.kind }.toSet()
-                val label = if (kinds.size == 1) PoiRules.cardLabel(kinds.first()) else PoiRules.PLACES
+                val label = words[if (kinds.size == 1) PoiRules.cardLabel(kinds.first()) else DashboardWord.TILE_PLACES]
                 showPoiCard(PoiCardContent(label, places.map { PoiEntry(it) }), nowMillis)
             }
         }
@@ -4086,15 +4092,15 @@ class Dashboard @JvmOverloads constructor(
         if (flashKey != null && nowMillis >= flashUntil) flashKey = null
         val weatherFix = followPosition()
         val weatherView = if (shownPanes.shows(TileView.WEATHER) && !weatherOn) {
-            WeatherPanel(status = WEATHER_OFF)
+            WeatherPanel(status = words[DashboardWord.WEATHER_OFF], temperature = words[DashboardWord.NO_FIGURE])
         } else if (flex == FlexSource.WEATHER || shownPanes.shows(TileView.WEATHER)) {
-            WeatherDisplay.panel(weatherState, nowMillis, weatherFix, zone, pressedWeatherTile == FlexSource.WEATHER, clockFormat)
+            WeatherDisplay.panel(weatherState, words, nowMillis, weatherFix, zone, pressedWeatherTile == FlexSource.WEATHER, clockFormat)
         } else {
             null
         }
         val weatherAlert = if (flex == FlexSource.WEATHER_ALERT) {
             WeatherDisplay.alert(
-                weatherState, nowMillis, weatherFix, zone, alertLevel, dismissedAlerts,
+                weatherState, words, nowMillis, weatherFix, zone, alertLevel, dismissedAlerts,
                 pressedWeatherTile == FlexSource.WEATHER_ALERT, clockFormat,
             )?.also { shownAlerts += it.id }
         } else {
@@ -4109,6 +4115,7 @@ class Dashboard @JvmOverloads constructor(
         notificationsShownMax = maxOf(notificationsShownMax, minOf(shown.size, layout.notificationRowsShown))
         return Snapshot(
             frame = frames,
+            words = words,
             clock = clockFormat.clock(nowMillis, zone),
             vehicle = vehicle,
             phone = phone,
@@ -4123,7 +4130,7 @@ class Dashboard @JvmOverloads constructor(
             playing = playing,
             mediaProgress = if (idle) null else MediaProgress.at(mediaPositionMs, mediaDurationMs, mediaPositionAt, playing, nowMillis)
                 ?.also { mediaProgressFrames++ },
-            transport = if (transports == 0L) null else "$lastTransport x$transports",
+            transport = TransportWords.last(lastTransport, transports, words),
             restriction = restriction,
             pressedTile = pressedTile,
             pressedMedia = pressedMedia,
@@ -4157,7 +4164,7 @@ class Dashboard @JvmOverloads constructor(
             resumePending = resumePending,
             resumeFailed = resumeFailed,
             flex = flex,
-            flexLabel = if (flex == FlexSource.POI) poiCard?.label ?: FlexRules.label(flex, call) else FlexRules.label(flex, call),
+            flexLabel = poiCard?.label?.takeIf { flex == FlexSource.POI } ?: words[FlexRules.label(flex, call)],
             notifications = shown,
             notificationsScroll = notificationList.scroll,
             pressedNotification = notificationList.pressed,
@@ -4177,9 +4184,9 @@ class Dashboard @JvmOverloads constructor(
             pressedKeypadClose = pressedKeypadClose,
             trafficAttributed = trafficDisplay.attributed.also { if (it) attributedFrames++ },
             trafficCredit = trafficDisplay.attribution,
-            offer = shownOffer()?.let { OfferCard(it.id, it.label, it.reason, pressedOffer) },
+            offer = shownOffer()?.let { OfferCard(it.id, it.label(words), it.reasonText(words), pressedOffer) },
             weatherHeader = if (weatherOn) {
-                WeatherDisplay.header(weatherState, nowMillis, alertLevel, pressedWeather, layout::headerWeatherText)
+                WeatherDisplay.header(weatherState, words, nowMillis, alertLevel, pressedWeather, layout::headerWeatherText)
             } else {
                 null
             },
@@ -4197,7 +4204,7 @@ class Dashboard @JvmOverloads constructor(
             album = album,
             playerApp = playerApp,
             playersScroll = playerList.scroll,
-            drive = if (shownPanes.shows(TileView.DRIVE)) drive.panel(vehicle, speedUnit) else null,
+            drive = if (shownPanes.shows(TileView.DRIVE)) drive.panel(vehicle, speedUnit, words) else null,
             pressedExpand = pressedExpand,
             callReopens = callReopens(),
         )
@@ -4213,7 +4220,7 @@ class Dashboard @JvmOverloads constructor(
 
     /** The badge to show now: none while an offer is up (James, 24 December 2026), though the header's tint goes on. */
     private fun speedLimitSign(): SpeedLimitSign? =
-        if (shownOffer() != null) null else speedLimit()?.let { SpeedLimitSign.of(layout, it, speedUnit, belowCards()) }
+        if (shownOffer() != null) null else speedLimit()?.let { SpeedLimitSign.of(layout, it, speedUnit, belowCards(), words) }
 
     /** The position the map should follow, or null when nothing has a fix. */
     @Synchronized
@@ -4242,16 +4249,17 @@ class Dashboard @JvmOverloads constructor(
      */
     private fun turnCard(): TurnCard? {
         val turn = upcomingTurn ?: return null
-        return when (turn.text) {
-            UpcomingTurn.WAITING -> null
-            UpcomingTurn.REROUTING, UpcomingTurn.ARRIVED, UpcomingTurn.FINDING, UpcomingTurn.NO_ROUTE, UpcomingTurn.NO_MAP, UpcomingTurn.TRACK_ONLY ->
-                TurnCard(turn.maneuver, turn.exit, null, turn.text)
+        return when (turn.state) {
+            TurnState.WAITING -> null
             // The street on its own line, and the instruction when the map
             // names none: "Turn left" says more than an empty line under a left arrow.
-            else -> TurnCard(
-                turn.maneuver, turn.exit, turn.metres?.let { speedUnit.distance(it) }, turn.street ?: turn.text,
+            TurnState.GUIDED -> TurnCard(
+                turn.maneuver, turn.exit, turn.metres?.let { speedUnit.distance(it, words) }, turn.street ?: turn.text,
                 // Only in the row the layout has made for them: under a finger that waits ([settle]).
                 if (layout.laneRow) lanesFitting(layout) else null,
+            )
+            else -> TurnCard(
+                turn.maneuver, turn.exit, null, turn.state.word?.let { words[it] }.orEmpty(), rerouting = turn.state == TurnState.REROUTING,
             )
         }
     }
@@ -4268,9 +4276,9 @@ class Dashboard @JvmOverloads constructor(
      */
     private fun tripPanel(nowMillis: Long): TripPanel? {
         val turn = upcomingTurn ?: return null
-        val arrived = turn.text == UpcomingTurn.ARRIVED
-        val rerouting = turn.text == UpcomingTurn.REROUTING
-        val searching = UpcomingTurn.searching(turn.text)
+        val arrived = turn.state == TurnState.ARRIVED
+        val rerouting = turn.state == TurnState.REROUTING
+        val searching = turn.state.searching
         val seconds = turn.destinationSeconds.takeUnless { arrived || rerouting || searching }
         val metres = turn.destinationMetres.takeUnless { arrived || rerouting || searching }
         return TripPanel(
@@ -4279,33 +4287,34 @@ class Dashboard @JvmOverloads constructor(
             arrival = seconds?.let {
                 clockFormat.time(nowMillis + it.coerceAtLeast(0) * 1000L + 30_000L, zone)
             },
-            remaining = seconds?.let { StatusText.duration(it) },
-            distance = metres?.let { speedUnit.distance(it) },
+            remaining = seconds?.let { StatusText.duration(it, words) },
+            distance = metres?.let { speedUnit.distance(it, words) },
             later = if (arrived || rerouting || searching) {
                 emptyList()
             } else {
                 turn.later.take(layout.tripLaterCount).map {
-                    TripStep(it.maneuver.type, it.maneuver.exit, speedUnit.distance(it.metres), it.maneuver.instruction)
+                    TripStep(it.maneuver.type, it.maneuver.exit, speedUnit.distance(it.metres, words), it.maneuver.instruction)
                 }
             },
             arrived = arrived,
             rerouting = rerouting,
             searching = searching,
-            noMap = turn.text == UpcomingTurn.NO_MAP,
-            trackOnly = turn.text == UpcomingTurn.TRACK_ONLY,
+            noMap = turn.state == TurnState.NO_MAP,
+            trackOnly = turn.state == TurnState.TRACK_ONLY,
             endPressed = pressedEndRoute,
             voiceOn = voiceOn,
             voiceWarning = !speechAvailable,
             voicePressed = pressedVoice,
-            traffic = if (seconds == null) null else trafficDelayLabel(trafficDisplay.delaySeconds),
+            traffic = if (seconds == null) null else trafficDelayLabel(trafficDisplay.delaySeconds, words),
             routesOpen = routesOpen,
             routesPressed = pressedRoutes,
             routesStatus = when {
                 !routesOpen -> null
-                routesFinding -> TripPanel.ROUTES_FINDING
-                alternatives.isNotEmpty() -> TripPanel.ROUTES_PICK
-                else -> TripPanel.ROUTES_NONE
+                routesFinding -> words[DashboardWord.ROUTES_FINDING]
+                alternatives.isNotEmpty() -> words[DashboardWord.ROUTES_PICK]
+                else -> words[DashboardWord.ROUTES_NONE]
             },
+            routesToPick = routesOpen && !routesFinding && alternatives.isNotEmpty(),
         )
     }
 
@@ -4481,9 +4490,6 @@ class Dashboard @JvmOverloads constructor(
         /** Keys the keypad's strip keeps: more than a PIN or an extension, fewer than would overflow it. */
         const val ECHO_MAX = 24
 
-        /** What a tile set to Weather says while Show weather is off on the phone. */
-        const val WEATHER_OFF = "Weather is off"
-
         /** P11.5: an untouched POI card closes after this long. */
         const val POI_CARD_TIMEOUT_MS = 60_000L
 
@@ -4498,9 +4504,9 @@ class Dashboard @JvmOverloads constructor(
          * says nothing and the attribution already says traffic is in the time.
          */
         @JvmStatic
-        fun trafficDelayLabel(seconds: Int): String? {
+        fun trafficDelayLabel(seconds: Int, words: DashboardWords): String? {
             val minutes = Math.round(seconds / 60.0)
-            return if (minutes >= 1) "+$minutes min traffic" else null
+            return if (minutes >= 1) words.format(DashboardWord.TRAFFIC_DELAY, minutes) else null
         }
 
         /**

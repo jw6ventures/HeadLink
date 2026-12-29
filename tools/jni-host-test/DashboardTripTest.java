@@ -17,6 +17,7 @@ import com.jw6ventures.headlink.Box;
 import com.jw6ventures.headlink.Dashboard;
 import com.jw6ventures.headlink.DashboardChoices;
 import com.jw6ventures.headlink.DashboardLayout;
+import com.jw6ventures.headlink.DashboardWord;
 import com.jw6ventures.headlink.DayNightMode;
 import com.jw6ventures.headlink.Favorite;
 import com.jw6ventures.headlink.GlyphShape;
@@ -37,6 +38,7 @@ import com.jw6ventures.headlink.RouteFollower;
 import com.jw6ventures.headlink.SpeedUnit;
 import com.jw6ventures.headlink.TripPanel;
 import com.jw6ventures.headlink.TurnCard;
+import com.jw6ventures.headlink.TurnState;
 import com.jw6ventures.headlink.UpcomingTurn;
 
 public final class DashboardTripTest {
@@ -206,17 +208,23 @@ public final class DashboardTripTest {
         check(text * (6 * DashboardLayout.EM_PER_CHARACTER + 1) <= resume.getWidth() - 2 * l.getMargin(), at + "\"Resume\" fits its button");
     }
 
+    /** What the turn card says for a state with no turn to show. */
+    private static String words(TurnState state) {
+        return Wording.WORDS.get(state.getWord());
+    }
+
     private static void theEmptyFavouritesTextFits(DashboardLayout l) {
         String at = size(l) + ": ";
         Box list = l.getFavoritesList();
         float size = l.getEmptyFavoritesTextSize();
-        for (String line : DashboardLayout.Companion.getEMPTY_FAVORITES()) {
+        List<String> lines = List.of(Wording.WORDS.get(DashboardWord.FAVORITES_EMPTY), Wording.WORDS.get(DashboardWord.FAVORITES_EMPTY_HINT));
+        for (String line : lines) {
             check(line.length() * DashboardLayout.EM_PER_CHARACTER * size <= list.getWidth() + 0.5f,
                 at + "\"" + line + "\" fits the list's width uncut at " + size + " px");
         }
         check(size * 1.3f + size <= list.getHeight(), at + "both lines fit its height");
         check(size >= 10, at + "and are at least 10 px: " + size);
-        check(DashboardLayout.Companion.getEMPTY_FAVORITES().equals(List.of("No favorites yet", "Add them on the phone")),
+        check(lines.equals(List.of("No favorites yet", "Add them on the phone")),
             "the wording in docs/dashboard.md");
     }
 
@@ -292,19 +300,20 @@ public final class DashboardTripTest {
         d.upcomingTurn(guiding(null, 4023.0, 600));
         check("Turn right".equals(d.nextFrame(NOON).getTurnCard().getLine()), "no street: the instruction instead");
 
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.REROUTING, null));
+        d.upcomingTurn(new UpcomingTurn(TurnState.REROUTING));
         s = d.nextFrame(NOON);
-        check(s.getTurnCard().getDistance() == null && UpcomingTurn.REROUTING.equals(s.getTurnCard().getLine()), "rerouting takes the line");
+        check(s.getTurnCard().getDistance() == null && "Rerouting\u2026".equals(s.getTurnCard().getLine())
+            && s.getTurnCard().getRerouting(), "rerouting takes the line");
         check(s.getTrip().getRerouting() && s.getTrip().getArrival() == null && s.getTrip().getRemaining() == null
             && s.getTrip().getLater().isEmpty(), "and the panel has no stale figures");
 
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.ARRIVED, null, Maneuvers.DESTINATION, 0, null, 0.0, 0, List.of()));
+        d.upcomingTurn(new UpcomingTurn(TurnState.ARRIVED, Maneuvers.DESTINATION, 0.0, 0));
         s = d.nextFrame(NOON);
-        check(UpcomingTurn.ARRIVED.equals(s.getTurnCard().getLine()) && s.getTurnCard().getManeuver() == Maneuvers.DESTINATION,
+        check("You have arrived".equals(s.getTurnCard().getLine()) && !s.getTurnCard().getRerouting() && s.getTurnCard().getManeuver() == Maneuvers.DESTINATION,
             "arrived takes the line, under the pin");
         check(s.getTrip().getArrived(), "the panel says arrived, with End route still there");
 
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.WAITING, null));
+        d.upcomingTurn(new UpcomingTurn(TurnState.WAITING));
         s = d.nextFrame(NOON);
         check(s.getTurnCard() == null && s.getTrip() != null && s.getTrip().getArrival() == null,
             "a route with no fix yet: no card, but the panel and End route");
@@ -312,29 +321,29 @@ public final class DashboardTripTest {
         // A destination with no route yet: being computed, none found from off road and
         // retrying, no map covering it, or only a track reaching it with Allow tracks off.
         // The card says so and the panel keeps End route, with no figures.
-        for (String searching : List.of(UpcomingTurn.FINDING, UpcomingTurn.NO_ROUTE, UpcomingTurn.NO_MAP, UpcomingTurn.TRACK_ONLY)) {
-            d.upcomingTurn(new UpcomingTurn(searching, null));
+        for (TurnState searching : List.of(TurnState.FINDING, TurnState.NO_ROUTE, TurnState.NO_MAP, TurnState.TRACK_ONLY)) {
+            d.upcomingTurn(new UpcomingTurn(searching));
             s = d.nextFrame(NOON);
-            check(s.getTurnCard() != null && s.getTurnCard().getDistance() == null && searching.equals(s.getTurnCard().getLine()),
+            check(s.getTurnCard() != null && s.getTurnCard().getDistance() == null && words(searching).equals(s.getTurnCard().getLine()),
                 "no route yet: the card says " + searching);
             check(s.getTrip() != null && s.getTrip().getSearching() && !s.getTrip().getRerouting()
                 && s.getTrip().getArrival() == null && s.getTrip().getRemaining() == null && s.getTrip().getLater().isEmpty(),
                 "and the panel keeps End route with no figures");
-            check(s.getTrip().getNoMap() == searching.equals(UpcomingTurn.NO_MAP)
-                && s.getTrip().getTrackOnly() == searching.equals(UpcomingTurn.TRACK_ONLY),
+            check(s.getTrip().getNoMap() == (searching == TurnState.NO_MAP)
+                && s.getTrip().getTrackOnly() == (searching == TurnState.TRACK_ONLY),
                 "the panel tells no map and track only from a search still going on: " + searching);
         }
-        check(UpcomingTurn.TRACK_ONLY.length() <= UpcomingTurn.NO_MAP.length(), "the track text is no longer than the no-map one the cards fit");
-        check(UpcomingTurn.Companion.searching(UpcomingTurn.FINDING) && UpcomingTurn.Companion.searching(UpcomingTurn.NO_ROUTE)
-            && UpcomingTurn.Companion.searching(UpcomingTurn.NO_MAP) && UpcomingTurn.Companion.searching(UpcomingTurn.TRACK_ONLY)
-            && !UpcomingTurn.Companion.searching(UpcomingTurn.REROUTING) && !UpcomingTurn.Companion.searching(UpcomingTurn.WAITING),
-            "only the four no-route texts are searching");
+        check(words(TurnState.TRACK_ONLY).length() <= words(TurnState.NO_MAP).length(), "the track text is no longer than the no-map one the cards fit");
+        check(TurnState.FINDING.getSearching() && TurnState.NO_ROUTE.getSearching()
+            && TurnState.NO_MAP.getSearching() && TurnState.TRACK_ONLY.getSearching()
+            && !TurnState.REROUTING.getSearching() && !TurnState.WAITING.getSearching(),
+            "only the four no-route states are searching");
 
         d.upcomingTurn(null);
         s = d.nextFrame(NOON);
         check(s.getTurnCard() == null && s.getTrip() == null, "the card and the panel go with the route");
 
-        Dashboard metric = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "t", ZoneId.of("UTC"), SpeedUnit.KMH);
+        Dashboard metric = new Dashboard(new DashboardLayout(0, 0, 1920, 1080, true), "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.KMH);
         metric.upcomingTurn(guiding("Main Street", 4023.0, 600));
         check("500 m".equals(metric.nextFrame(NOON).getTurnCard().getDistance()) && "4.0 km".equals(metric.nextFrame(NOON).getTrip().getDistance()),
             "in the driver's own units");
@@ -365,7 +374,7 @@ public final class DashboardTripTest {
     private static void endRouteIsAPressAndRelease() {
         for (DashboardLayout layout : layouts()) {
             String at = size(layout) + ": ";
-            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
             Box end = layout.getEndRoute();
             tap(d, end.getCenterX(), end.getCenterY());
             check(!d.takeEndRoute(), at + "no route, no End route");
@@ -394,7 +403,7 @@ public final class DashboardTripTest {
 
     private static void theFavouritesComeBackWhereTheyWere() {
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         List<Favorite> places = new ArrayList<>();
         for (int i = 0; i < 8; i++) places.add(new Favorite("Place " + i, 30.2 + i * 0.01, -97.7));
         d.favorites(places);
@@ -429,7 +438,7 @@ public final class DashboardTripTest {
     private static void theMarkerMovesDownUnderTheCard() {
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
         Box pane = layout.getMap();
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.27, -97.74, null, null, null, true));
         d.mapCamera();
         Dashboard.Snapshot s = d.nextFrame(NOON);
@@ -443,7 +452,7 @@ public final class DashboardTripTest {
             "with the card, the marker is half a card lower: " + s.getMapMarker());
         check(camera.getLatitude() > 30.27, "so the camera looks north of the vehicle, north up");
         // A route with no fix yet has no card, so nothing moves.
-        d.upcomingTurn(new UpcomingTurn(UpcomingTurn.WAITING, null));
+        d.upcomingTurn(new UpcomingTurn(TurnState.WAITING));
         d.mapCamera();
         check(d.nextFrame(NOON).getMapMarker().getSecond() == pane.getCenterY(), "no card, no offset");
 
@@ -479,7 +488,7 @@ public final class DashboardTripTest {
         for (int[] size : new int[][] {{1920, 1080}, {726, 480}, {800, 480}}) {
             DashboardLayout layout = new DashboardLayout(0, 0, size[0], size[1], true);
             Box pane = layout.getMap();
-            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
             d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.27, -97.74, null, null, null, true));
             d.mapCamera();
             d.nextFrame(NOON);
@@ -544,7 +553,7 @@ public final class DashboardTripTest {
             "both still leave the followed route at the exit");
 
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         // The vehicle between the two bubbles, so both are on the pane at any tile size.
         d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.273, -97.7325, null, null, null, true));
         d.mapCamera();
@@ -564,7 +573,7 @@ public final class DashboardTripTest {
 
     private static void aFingerOnTheCardDoesNotPanTheMap() {
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.27, -97.74, null, null, null, true));
         d.mapCamera();
         d.upcomingTurn(guiding("Main Street", 4023.0, 600));
@@ -593,7 +602,7 @@ public final class DashboardTripTest {
 
     private static void theIdlePaneListsPlayersAndResumes() {
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+        Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
         d.players(players(3));
         Dashboard.Snapshot s = d.nextFrame(NOON);
         check(s.getMediaIdle(), "nothing ever played: the pane lists players");
@@ -734,7 +743,7 @@ public final class DashboardTripTest {
     private static void theVoiceToggleIsAPressAndRelease() {
         for (DashboardLayout layout : everyDisplay()) {
             String at = size(layout) + ": ";
-            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
             Box voice = layout.getVoiceToggle();
             Box end = layout.getEndRoute();
             tap(d, voice.getCenterX(), voice.getCenterY());
@@ -783,7 +792,7 @@ public final class DashboardTripTest {
 
     private static void theVoiceToggleStartsAsSavedAndWarns() {
         DashboardLayout layout = new DashboardLayout(0, 0, 1920, 1080, true);
-        Dashboard muted = new Dashboard(layout, "t", ZoneId.of("UTC"), SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
+        Dashboard muted = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE,
             new DashboardChoices(MarkerColour.BLUE, DayNightMode.AUTO, false, false, null, false));
         muted.upcomingTurn(guiding("Main Street", 4023.0, 600));
         check(!muted.nextFrame(NOON).getTrip().getVoiceOn(), "a route started muted stays muted");
@@ -827,7 +836,7 @@ public final class DashboardTripTest {
     private static void routesFramesTheAlternativesAndClosesOnAChoice() {
         for (DashboardLayout layout : layouts()) {
             String at = size(layout) + ": ";
-            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"));
+            Dashboard d = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS);
             d.phone(new PhoneSnapshot(60, false, 3, "wifi", 30.27, -97.74, null, null, null, true));
             Box button = layout.getRoutesButton();
             tap(d, button.getCenterX(), button.getCenterY());
@@ -851,7 +860,7 @@ public final class DashboardTripTest {
             MapCamera framed = d.mapCamera();
             Dashboard.Snapshot s = d.nextFrame(NOON);
             check(!s.getMapFollowing() && framed.getScale() < following.getScale(), at + "the map zooms out of following: " + framed.getScale());
-            check(s.getTrip().getRoutesOpen() && TripPanel.ROUTES_FINDING.equals(s.getTrip().getRoutesStatus()),
+            check(s.getTrip().getRoutesOpen() && "Finding routes\u2026".equals(s.getTrip().getRoutesStatus()),
                 at + "and says it is finding them at once");
             int[] end = mapPoint(d, 30.40, -97.74);
             check(onView(end, layout), at + "the route's far end is on the view under the turn card: " + end[0] + "," + end[1]);
@@ -862,7 +871,7 @@ public final class DashboardTripTest {
             check(both.getScale() < framed.getScale(), at + "the alternative is framed too: " + both.getScale());
             int[] far = mapPoint(d, 30.33, -97.50);
             check(onView(far, layout), at + "its furthest point is on the view: " + far[0] + "," + far[1]);
-            check(TripPanel.ROUTES_PICK.equals(s.getTrip().getRoutesStatus()), at + "and the panel says to tap a time");
+            check("Tap a time to take it".equals(s.getTrip().getRoutesStatus()), at + "and the panel says to tap a time");
             check(s.getAlternativeBubbles().size() == 1, at + "its bubble is on the pane");
             Box bubble = s.getAlternativeBubbles().get(0).getBox();
 
@@ -876,7 +885,7 @@ public final class DashboardTripTest {
             // None found: says so. A second press closes it.
             tap(d, button.getCenterX(), button.getCenterY());
             d.alternatives(List.of(), false);
-            check(TripPanel.ROUTES_NONE.equals(d.nextFrame(NOON).getTrip().getRoutesStatus()), at + "none found says so");
+            check("No other routes".equals(d.nextFrame(NOON).getTrip().getRoutesStatus()), at + "none found says so");
             tap(d, button.getCenterX(), button.getCenterY());
             check(!d.routesOpen() && d.nextFrame(NOON).getMapFollowing() && d.mapCamera().getScale() == following.getScale(),
                 at + "a second press closes it");
@@ -950,7 +959,7 @@ public final class DashboardTripTest {
     // --- helpers ---------------------------------------------------------------------
 
     private static Dashboard dashboard(int width, int height) {
-        return new Dashboard(new DashboardLayout(0, 0, width, height, true), "t", ZoneId.of("UTC"));
+        return new Dashboard(new DashboardLayout(0, 0, width, height, true), "t", ZoneId.of("UTC"), Wording.WORDS);
     }
 
     private static void tap(Dashboard d, int x, int y) {

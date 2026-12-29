@@ -529,11 +529,11 @@ class ProjectionService : Service() {
                     session.ahead?.pressed(kind, on)
                 }
                 pipeline.takePoiAction()?.let { action ->
-                    SessionController.note("dashboard poi ${action.primary.lowercase()} pressed")
+                    SessionController.note("dashboard poi ${action.primary.label} pressed")
                     when (action.tag) {
                         PoiCardContent.TAG_MAP -> {
                             val poi = action.entry.poi
-                            Navigation.set(this, Destination(poi.latitude, poi.longitude, PoiRules.title(poi)), DestinationSource.MAP_POI)
+                            Navigation.set(this, Destination(poi.latitude, poi.longitude, PoiRules.drawnTitle(poi, pipeline.words)), DestinationSource.MAP_POI)
                         }
                         PoiCardContent.TAG_AHEAD -> session.ahead?.addStop(action.entry)
                     }
@@ -711,7 +711,7 @@ class ProjectionService : Service() {
         val saved = AppSettings.load(this)
         val dashboardScene = session.attempt.settings.scene == SessionSettings.SCENE_DASHBOARD
         val pipeline = ProjectionPipeline(
-            session.handle, params, session.attempt.sessionUuid, session.attempt.settings.softwareEncoder,
+            session.handle, params, dashboardWords(resources), session.attempt.sessionUuid, session.attempt.settings.softwareEncoder,
             session.attempt.settings.encoderFps, session.attempt.settings.sceneArea,
             // Never with voice input on: the conversation panel draws message drafts and
             // contact names into the frames a capture would keep in files/video/.
@@ -773,7 +773,7 @@ class ProjectionService : Service() {
                 pipeline.dashboard?.roadLimit = it::limit
                 it.show(saved.speedLimit.shown)
             }
-            session.ahead = AheadSearcher(app, executor, session.attempt.settings.speedUnit, { pipeline.poiFeed }, { pipeline.dashboard })
+            session.ahead = AheadSearcher(app, executor, session.attempt.settings.speedUnit, pipeline.words, { pipeline.poiFeed }, { pipeline.dashboard })
             // Voice input's assistant, for the length of the projection; its panel is drawn
             // over the media pane and stopped in stopProjection before speech is released.
             if (VoiceInputPrefs.enabled(this)) {
@@ -807,7 +807,7 @@ class ProjectionService : Service() {
         // The live alternatives' bubbles, starting with any already found, and whether those
         // Routes asked for are still being looked for.
         LiveAlternatives.listener = { list, finding ->
-            pipeline.alternatives(list.map { AlternativeMark(it.id, it.labelLat, it.labelLon, it.label, it.route) }, finding)
+            pipeline.alternatives(list.map { AlternativeMark(it.id, it.labelLat, it.labelLon, it.drawnLabel(pipeline.words), it.route) }, finding)
         }
         LiveAlternatives.listener?.invoke(LiveAlternatives.shown, false)
         // P9.3, P9.4, P9.6: live traffic's colours, delay and offer, starting with what the

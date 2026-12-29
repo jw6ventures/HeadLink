@@ -750,22 +750,22 @@ class TrafficFeed(private val host: TrafficHost) {
     }
 
     /**
-     * Why, in words: what is ahead on the followed route past where the way round
+     * Why: what is ahead on the followed route past where the way round
      * leaves it. A closure first, else the heaviest jam. The road is named from the map
      * ([Route.roadAt], [StreetNames]), not from HERE's `description`, which is as often an
      * exit or a cross street as the road (docs/navigation.md, "Live traffic (HERE)").
      */
-    private fun reason(followed: Route, held: RouteTraffic, splitM: Double): String {
+    private fun reason(followed: Route, held: RouteTraffic, splitM: Double): OfferReason? {
         val from = max(splitM, alongM)
         val ahead = held.runs.filter { it.toM > from }
         fun road(run: TrafficRun): String? = followed.roadAt((run.fromIndex + run.toIndex) / 2)?.takeIf { it.isNotBlank() }
         ahead.firstOrNull { it.closes }?.let { closed ->
-            return road(closed)?.let { "Closed: $it" } ?: GENERIC_REASON
+            return road(closed)?.let { OfferReason(OfferCause.CLOSED, it) }
         }
         val worst = ahead.filter { it.congestion == Congestion.SLOW || it.congestion == Congestion.QUEUING }
-            .maxByOrNull { it.delaySeconds } ?: return GENERIC_REASON
-        val name = road(worst) ?: return GENERIC_REASON
-        return if (worst.congestion == Congestion.QUEUING) "Queue on $name" else "Traffic on $name"
+            .maxByOrNull { it.delaySeconds } ?: return null
+        val name = road(worst) ?: return null
+        return OfferReason(if (worst.congestion == Congestion.QUEUING) OfferCause.QUEUE else OfferCause.TRAFFIC, name)
     }
 
     // ---- bookkeeping ------------------------------------------------------------------
@@ -870,9 +870,6 @@ class TrafficFeed(private val host: TrafficHost) {
          */
         fun worthOffering(saving: Int, aheadDelay: Double, ownDelay: Double, splitM: Double, vehicleM: Double): Boolean =
             splitM > vehicleM + LiveAlternatives.PASSED_M && minOf(saving.toDouble(), aheadDelay - ownDelay) >= OFFER_SAVING_S
-
-        /** The reason when the map names no road there. */
-        const val GENERIC_REASON = "Traffic ahead"
 
         /** A fix older than this does not keep a route followed: nothing is fetched for it. */
         const val FIX_FRESH_MS = 2 * 60_000L
