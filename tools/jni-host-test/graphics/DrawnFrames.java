@@ -251,9 +251,11 @@ final class DrawnFrames {
         return Collections.nCopies(count, new VoiceRow("Highway Travel Center and Grill", "Gas station · 1.2 mi · Northwest Loop 1604"));
     }
 
-    private static WeatherPanel weather(WeatherStrip strip, String text, boolean rain, String place) {
+    private static WeatherPanel weather(WeatherStrip strip, String text, boolean rain, String place) { return weather(strip, text, rain, place, true); }
+
+    static WeatherPanel weather(WeatherStrip strip, String text, boolean rain, String place, boolean known) {
         List<WeatherHourCell> hours = new ArrayList<>();
-        for (String hour : List.of("10 AM", "11 AM", "12 PM", "1 PM")) hours.add(new WeatherHourCell(hour, WeatherCode.RAIN, false, "104°", rain ? "100%" : null));
+        if (known) for (String hour : List.of("10 AM", "11 AM", "12 PM", "1 PM")) hours.add(new WeatherHourCell(hour, WeatherCode.RAIN, false, "104°", rain ? "100%" : null));
         return new WeatherPanel(null, WeatherCode.RAIN, false, "104°F", text, "Feels 109° · H 105° L 78°", hours, strip, place, false, false);
     }
 

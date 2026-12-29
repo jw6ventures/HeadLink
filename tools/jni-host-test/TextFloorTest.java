@@ -112,7 +112,7 @@ public final class TextFloorTest {
     }
 
     private static void theWeatherGivesThingsUpInOrder() {
-        WeatherParts all = new WeatherParts(false, 2, true, true, 2, 16);
+        WeatherParts all = new WeatherParts(false, 2, true, true, 2, 16, 33);
         DashboardLayout layout = new DashboardLayout(0, 0, 800, 480, true, com.jw6ventures.headlink.OfferLayout.values()[0],
             new com.jw6ventures.headlink.Arrangement(), false, TextFloor.LARGE);
         int before = 4;

@@ -350,9 +350,10 @@ object DashboardDrawing {
         val charging = snapshot.phone.charging
         val colour = if (level in 0..15 && !charging) palette.warning else palette.text
 
-        // The glyph gives way where "100%" at the floor needs the room, whatever the level is now.
+        // The glyph gives way where "100%" at the floor needs the room, whatever the level is now, and a
+        // pixel more: cut to the exact width, rounding could make it "10…".
         paint.use(layout.text.of(h * 0.28f))
-        val figureRoom = box.width - h * 0.1f - paint.measureText(snapshot.words.format(DashboardWord.PERCENT, 100))
+        val figureRoom = box.width - h * 0.1f - paint.measureText(snapshot.words.format(DashboardWord.PERCENT, 100)) - 1f
         val bodyWidth = if (layout.text.raises(h * 0.28f)) minOf(h * 0.42f, figureRoom) else h * 0.42f
         val bodyHeight = h * 0.22f
         val left = box.x.toFloat()

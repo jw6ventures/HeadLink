@@ -96,12 +96,13 @@ object WeatherDrawing {
             WeatherParts(
                 strip = view.strip != null, lines = lines.size, hours = view.hours.isNotEmpty(),
                 rain = view.hours.any { it.rain != null }, placeLines = place?.first?.size ?: 0, placeSize = place?.second?.px ?: 0f,
+                placeDesigned = view.place?.let { placeDesigned(paint, layout.text, it, w, placeSize) } ?: 0f,
             ),
         )
         if (view.place != null && place != null && place.first.size > space.placeLines) {
             place = placeLayout(paint, layout.text, view.place, w, placeSize, twoLines = false).takeIf { space.placeLines > 0 }
         }
-        place?.let { (text, size) -> drawPlace(canvas, paint, text, size, x, box.bottom.toFloat(), palette.dim) }
+        place?.let { (text, size) -> drawPlace(canvas, paint, text, size, x, box.bottom.toFloat(), palette.dim, space.pitch, space.placeDescent) }
         if (space.hours) drawHours(canvas, paint, layout.text, view, x, w, box.y.toFloat(), space, ground, main, palette)
         view.strip?.let { drawStrip(canvas, paint, x, box.y.toFloat(), w, space, it) }
 
@@ -120,13 +121,16 @@ object WeatherDrawing {
             y += nowH
         }
         paint.use(space.lineSize)
-        // The last of them are kept: the glyph says what the condition does.
-        for ((text, colour) in lines.takeLast(space.lines)) {
+        for ((text, colour) in if (space.lines == 1) oneLine(lines) else lines.take(space.lines)) {
             y += space.lineStep
             paint.color = colour
             canvas.drawText(fit(paint, text, w), x, y - space.lineSize.px * 0.2f, paint)
         }
     }
+
+    /** [lines] on one, to be cut where it is too long: it has the first one's colour. */
+    private fun oneLine(lines: List<Pair<String, Int>>): List<Pair<String, Int>> =
+        listOf(lines.joinToString(WeatherText.PLACE_SEPARATOR) { it.first } to lines.first().second)
 
     /**
      * The next hours in equal cells across [w], between [top] and [bottom]: the hour over
@@ -150,15 +154,11 @@ object WeatherDrawing {
     ) {
         val bottom = origin + space.hoursBottom
         val top = origin + space.hoursTop
-        val hourSize = space.hourSize.px
-        val tempSize = space.hourTemperatureSize.px
-        val rainSize = space.rainSize.px
-        val rainH = if (view.hours.any { it.rain != null }) rainSize * 1.1f else 0f
         val cells = hourCells(paint, text, view.hours, w, space)
         val cellW = w / cells
-        val tempBaseline = bottom - rainH - tempSize * 0.22f
-        val glyphTop = top + hourSize * 1.2f
-        val glyphBottom = tempBaseline - tempSize * 0.98f
+        val tempBaseline = bottom - space.rainHeight - space.hourTemperatureDescent
+        val glyphTop = top + space.hourHeight
+        val glyphBottom = tempBaseline - space.hourTemperatureAscent
         val glyphSide = minOf(cellW * 0.7f, glyphBottom - glyphTop)
         paint.textAlign = Paint.Align.CENTER
         view.hours.take(cells).forEachIndexed { index, cell ->
@@ -166,7 +166,7 @@ object WeatherDrawing {
             paint.style = Paint.Style.FILL
             paint.color = palette.dim
             paint.use(space.hourSize)
-            canvas.drawText(fit(paint, cell.hour, cellW), cx, top + hourSize * 0.95f, paint)
+            canvas.drawText(fit(paint, cell.hour, cellW), cx, top + space.hourBaseline, paint)
             if (glyphSide > 2f) {
                 glyph(canvas, paint, cell.code, cell.night, cx, (glyphTop + glyphBottom) / 2f, glyphSide, ground, palette, view.dim)
             }
@@ -174,10 +174,10 @@ object WeatherDrawing {
             paint.color = main
             paint.use(space.hourTemperatureSize)
             canvas.drawText(fit(paint, cell.temperature, cellW), cx, tempBaseline, paint)
-            cell.rain?.let {
+            cell.rain?.takeIf { space.rain }?.let {
                 paint.color = palette.accent
                 paint.use(space.rainSize)
-                canvas.drawText(fit(paint, it, cellW), cx, bottom - rainSize * 0.2f, paint)
+                canvas.drawText(fit(paint, it, cellW), cx, bottom - space.rainDescent, paint)
             }
         }
         paint.textAlign = Paint.Align.LEFT
@@ -226,17 +226,40 @@ object WeatherDrawing {
         return lines to size
     }
 
+    /** The height [placeLayout] would give [text] at [wanted] with no floor, measured at a size there is. */
+    private fun placeDesigned(paint: Paint, sizes: TextSize.Scale, text: String, width: Float, wanted: Float): Float {
+        paint.typeface = Typeface.DEFAULT
+        val size = sizes.of(wanted)
+        paint.use(size)
+        val measured = paint.measureText(text) * wanted / size.px
+        return wanted * when {
+            measured <= width -> 1.3f
+            measured * 0.85f <= width -> 1.3f * 0.85f
+            else -> 2.5f
+        }
+    }
+
     /** [lines] of the place line in [colour], the last one's baseline just above [bottom]. */
-    private fun drawPlace(canvas: Canvas, paint: Paint, lines: List<String>, textSize: TextSize, x: Float, bottom: Float, colour: Int) {
+    private fun drawPlace(
+        canvas: Canvas,
+        paint: Paint,
+        lines: List<String>,
+        textSize: TextSize,
+        x: Float,
+        bottom: Float,
+        colour: Int,
+        pitch: Float = 1.2f,
+        descent: Float = 0.3f,
+    ) {
         val size = textSize.px
         paint.style = Paint.Style.FILL
         paint.typeface = Typeface.DEFAULT
         paint.color = colour
         paint.use(textSize)
-        var y = bottom - size * 0.3f - size * 1.2f * (lines.size - 1)
+        var y = bottom - size * descent - size * pitch * (lines.size - 1)
         for (line in lines) {
             canvas.drawText(line, x, y, paint)
-            y += size * 1.2f
+            y += size * pitch
         }
     }
 

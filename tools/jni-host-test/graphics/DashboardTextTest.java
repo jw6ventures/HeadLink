@@ -152,7 +152,7 @@ public final class DashboardTextTest {
         return texts;
     }
 
-    private static int everyTextIsReadable(Canvas canvas, float least, String at) {
+    static int everyTextIsReadable(Canvas canvas, float least, String at) {
         List<Canvas.Text> texts = canvas.texts;
         for (int i = 0; i < texts.size(); i++) {
             Canvas.Text text = texts.get(i);

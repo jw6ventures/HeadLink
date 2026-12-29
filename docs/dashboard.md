@@ -234,8 +234,13 @@ on the phone:
   Hang up and Couldn't resume go on two lines), else the text ends in "…".
 - **Too tall at the floor:** a list shows fewer, taller rows. A card of three places shows two at
   every step at 480 lines, and at 1080 in a tile of the usual height
-  (`DashboardLayout.poiPlacesShown`). The weather view gives up, in this order, the place's second
-  line, the condition (its glyph says it), then the hours.
+  (`DashboardLayout.poiPlacesShown`).
+- **The weather view** (`WeatherSpace`) keeps its temperature at the designed size. The lines raised
+  under it first close up. Then the place goes on one line, and the condition and the feels-like
+  line share one, cut where it is too long. After those the rain line goes, the temperature
+  shrinks, and last the hours go. Only the short tile beside a strip of media gets that far, at Large
+  and Larger, and the rain line alone at 1080 lines and Larger, with an alert over an old reading's
+  long place. Fewer hours are shown where a raised one is too wide.
 - **Exempt, and nothing else** (`ExemptText`): the map's credit, the traffic provider's credit, and
   SPEED and LIMIT on the US sign, whose number is not exempt. Labels on the map itself are the map
   engine's and are not covered, nor are the phone's own screens.
@@ -246,7 +251,8 @@ A drawing asks `layout.text` for a size and gives it to the paint with `Paint.us
 
 Verified: host tests. `DashboardTextTest` runs this drawing code on stand-ins for
 `android.graphics` in every arrangement, at three displays, on both sides and at every step: every
-text is at the floor, inside its tile and clear of the others. `TextFloorTest` covers the model.
+text is at the floor, inside its tile and clear of the others. `WeatherTextTest` holds the weather
+view's temperature to its designed size and its hours to being there. `TextFloorTest` covers the model.
 The stand-ins measure in Roboto's widths; a phone with another system font is not covered. The
 `settings` lab run picks each step while projecting ([verification.md](verification.md)). Not yet
 seen on the truck.
