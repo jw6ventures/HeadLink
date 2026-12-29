@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import com.jw6ventures.headlink.Arrangement;
@@ -33,11 +34,16 @@ public final class DashboardTextTest {
         "© OpenStreetMap contributors (ODbL)", DrawnFrames.TRAFFIC_CREDIT,
         DrawnFrames.word(DashboardWord.SIGN_SPEED), DrawnFrames.word(DashboardWord.SIGN_LIMIT));
 
-    /** A paint's size set by hand. A phone view's takes a unit as well, so it is not one. */
-    private static final Pattern SIZE_SET = Pattern.compile("\\btextSize\\s*[-+*/]?=(?!=)|\\bsetTextSize\\((?!TypedValue)");
+    /** A paint's size set by hand, or a reference to what sets it. A phone view's takes a unit as well, so it is not one. */
+    private static final Pattern SIZE_SET = Pattern.compile(
+        "\\btextSize\\s*[-+*/%]?=(?!=)|\\bsetTextSize\\s*\\((?!\\s*TypedValue\\b)|::\\s*(textSize|setTextSize)\\b");
 
-    /** Where that is right: the one way to a TextSize, the phone's own screens, and the test scene. */
-    private static final Set<String> SIZE_SETTERS = Set.of("TextDrawing.kt", "ConnectionActivity.kt", "SceneRenderer.kt");
+    /** The one way to a TextSize, whole: anything else in its file is held to the rule as well. */
+    private static final String SETTER_FILE = "TextDrawing.kt";
+    private static final String SETTER = "internal fun Paint.use(size: TextSize) {\n    textSize = size.px\n}\n";
+
+    /** Not the dashboard: the phone's own screens, and the test scene. */
+    private static final Set<String> NOT_DASHBOARD = Set.of("ConnectionActivity.kt", "SceneRenderer.kt");
 
     private static final Path SOURCES = Path.of("app/src/main/kotlin");
 
@@ -60,24 +66,41 @@ public final class DashboardTextTest {
     }
 
     private static void everySizeComesFromTheModel() throws IOException {
-        for (String set : List.of("paint.textSize = 9f", "textSize *= 0.9f", "it.textSize=h", "paint.setTextSize(9f)")) {
-            check(SIZE_SET.matcher(set).find(), "a size set by hand is seen: " + set);
-        }
-        for (String not : List.of("if (paint.textSize == h)", "val size = paint.textSize", "setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)")) {
-            check(!SIZE_SET.matcher(not).find(), "and nothing else is: " + not);
-        }
+        theScanSeesASizeSetByHand();
         List<Path> sources;
         try (Stream<Path> files = Files.walk(SOURCES)) {
             sources = files.filter(f -> f.toString().endsWith(".kt")).toList();
         }
-        check(sources.stream().filter(f -> SIZE_SETTERS.contains(f.getFileName().toString())).count() == SIZE_SETTERS.size(), "the app's sources are here");
+        List<String> names = sources.stream().map(f -> f.getFileName().toString()).toList();
+        check(names.contains(SETTER_FILE) && names.containsAll(NOT_DASHBOARD), "the app's sources are here");
         for (Path source : sources) {
-            if (SIZE_SETTERS.contains(source.getFileName().toString())) continue;
-            List<String> lines = Files.readAllLines(source);
-            for (int i = 0; i < lines.size(); i++) {
-                check(!SIZE_SET.matcher(lines.get(i)).find(), source.getFileName() + ":" + (i + 1) + " sets a text size; use a TextSize from the layout's scale");
-            }
+            List<String> set = sizesSet(source.getFileName().toString(), Files.readString(source));
+            check(set.isEmpty(), set + " set a text size; use a TextSize from the layout's scale");
         }
+    }
+
+    private static void theScanSeesASizeSetByHand() {
+        for (String set : List.of("paint.textSize = 9f", "textSize *= 0.9f", "it.textSize=h", "paint.textSize\n    = 9f",
+            "paint.setTextSize(9f)", "paint.setTextSize (42f)", "paint.setTextSize\t( 42f )", "sizes.forEach(paint::setTextSize)")) {
+            check(sizesSet("DashboardDrawing.kt", "\n" + set).equals(List.of("DashboardDrawing.kt:2")), "a size set by hand is seen: " + set);
+            check(sizesSet(SETTER_FILE, SETTER + "fun Paint.title() { " + set + " }").equals(List.of(SETTER_FILE + ":4")), "beside the helper as well: " + set);
+        }
+        for (String not : List.of("if (paint.textSize == h)", "val size = paint.textSize", "setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)",
+            "setTextSize ( TypedValue.COMPLEX_UNIT_SP, 17f)")) {
+            check(sizesSet("DashboardDrawing.kt", not).isEmpty(), "and nothing else is: " + not);
+        }
+        check(sizesSet(SETTER_FILE, SETTER).isEmpty(), "the helper may");
+        check(!sizesSet(SETTER_FILE, SETTER + SETTER).isEmpty(), "once");
+        check(!sizesSet("DashboardDrawing.kt", SETTER).isEmpty(), "and only in its file");
+    }
+
+    /** Where the Kotlin {@code source} of the file {@code name} sets a text size it may not, as file:line. */
+    private static List<String> sizesSet(String name, String source) {
+        if (NOT_DASHBOARD.contains(name)) return List.of();
+        int helper = name.equals(SETTER_FILE) ? source.indexOf(SETTER) : -1;
+        return SIZE_SET.matcher(source).results().map(MatchResult::start)
+            .filter(at -> helper < 0 || at < helper || at >= helper + SETTER.length())
+            .map(at -> name + ":" + (source.substring(0, at).chars().filter(c -> c == '\n').count() + 1)).toList();
     }
 
     /** The four the rule was asked for, by what they say, wherever they are on show. */
