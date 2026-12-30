@@ -136,6 +136,8 @@ Incomplete from a previous run: %3$s</string>
     <string name="marker_colour_label">Car marker colour</string>
     <string name="clock_format_label">Clock</string>
     <string name="clock_format_help">12- or 24-hour times on the dashboard (clock, arrival, weather) and in the route line here.</string>
+    <string name="minimum_text_label">Minimum text size</string>
+    <string name="minimum_text_help">The smallest text on the dashboard. Smaller text is raised to it; larger text stays as it is. Text that no longer fits is cut short, and a list may show fewer rows. The size in pixels is for the screen last projected to.</string>
     <string name="speed_limit_label">Show speed limit</string>
     <string name="speed_limit_help">The map shows the speed limit of the road you are on, where the map has one, and the speed at the top changes colour when you are over it by more than the margin below. With no route, no limit is shown while the app is not sure which road you are on. The limit is the map\'s and can be out of date: the sign on the road is the one that counts.</string>
     <string name="over_limit_margin_label">Over-limit margin</string>

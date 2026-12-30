@@ -98,7 +98,12 @@ class DashboardLayout @JvmOverloads constructor(
     val arrangement: Arrangement = Arrangement(),
     /** Whether the turn card has its lane row, which makes it taller ([laneRowHeight]). */
     val laneRow: Boolean = false,
+    /** The smallest text drawn in it, as a share of [height]. Moves no pane and no target. */
+    val textFloor: TextFloor = TextFloor.DEFAULT,
 ) {
+    /** Every size the drawing gives its text, held to [textFloor]. */
+    val text: TextSize.Scale = TextSize.Scale(height, textFloor)
+
     val margin: Int = maxOf(2, width / 96)
 
     /** Tall enough for two lines of status at 1080p, and proportional below that. */
@@ -1271,6 +1276,16 @@ class DashboardLayout @JvmOverloads constructor(
         return Box(poiCardList.x, poiCardList.y + index * h, poiCardList.width, h)
     }
 
+    /**
+     * How many of [count] places the card shows: as many as have both their lines at the
+     * smallest text size with a line's height of air between one place and the next, so two
+     * at 480 lines. The first places are the ones kept.
+     */
+    fun poiPlacesShown(count: Int): Int {
+        val room = ((poiCardList.height / text.least + 1) / POI_LINES_A_PLACE).toInt()
+        return minOf(count, maxOf(1, room))
+    }
+
     /** The card button at a point, [POI_CARD_ACTIONS], or null. */
     fun hitPoiCardButton(px: Int, py: Int): String? =
         POI_CARD_ACTIONS.indices.firstOrNull { poiCardButton(it).contains(px, py) }?.let { POI_CARD_ACTIONS[it] }
@@ -1292,15 +1307,26 @@ class DashboardLayout @JvmOverloads constructor(
 
     /** The same rectangle with its panes as [next] has them. */
     fun arranged(next: Arrangement): DashboardLayout =
-        if (next == arrangement) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, next, laneRow)
+        if (next == arrangement) this else rebuilt(arrangement = next)
 
     /** The same panes, with the map on the left or on the right. */
     fun withMapSide(left: Boolean): DashboardLayout =
-        if (left == mapOnLeft) this else DashboardLayout(x, y, width, height, left, offerLayout, arrangement, laneRow)
+        if (left == mapOnLeft) this else rebuilt(mapOnLeft = left)
 
     /** The same panes, with the turn card's lane row [shown] or not. */
     fun withLaneRow(shown: Boolean): DashboardLayout =
-        if (shown == laneRow) this else DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, arrangement, shown)
+        if (shown == laneRow) this else rebuilt(laneRow = shown)
+
+    /** The same panes, with no text smaller than [floor]. */
+    fun withTextFloor(floor: TextFloor): DashboardLayout =
+        if (floor == textFloor) this else rebuilt(textFloor = floor)
+
+    private fun rebuilt(
+        mapOnLeft: Boolean = this.mapOnLeft,
+        arrangement: Arrangement = this.arrangement,
+        laneRow: Boolean = this.laneRow,
+        textFloor: TextFloor = this.textFloor,
+    ) = DashboardLayout(x, y, width, height, mapOnLeft, offerLayout, arrangement, laneRow, textFloor)
 
     override fun toString(): String =
         "content=$x,$y+${width}x$height header=$header margin=$margin map_on_left=$mapOnLeft " +
@@ -1372,6 +1398,9 @@ class DashboardLayout @JvmOverloads constructor(
 
         /** The fewest slots the pick list's body is divided into, however few rows it has. */
         const val VOICE_PANEL_MIN_SLOTS = 3
+
+        /** A place on the POI card is its name, its detail and the air under them. */
+        private const val POI_LINES_A_PLACE = 3
 
         /** The longest traffic credit (P9.3), which its box is sized for; [TrafficDisplay.LONGEST_ATTRIBUTION]. */
         const val TRAFFIC_ATTRIBUTION = TrafficDisplay.LONGEST_ATTRIBUTION
@@ -1673,6 +1702,8 @@ data class DashboardChoices @JvmOverloads constructor(
     val pressGuardMillis: Long = 0,
     /** Show lane guidance: the turn card's lane row near a maneuver that has lanes. */
     val laneGuidance: Boolean = true,
+    /** The smallest text the dashboard draws. */
+    val textFloor: TextFloor = TextFloor.DEFAULT,
 )
 
 /**
@@ -1721,6 +1752,9 @@ class Dashboard @JvmOverloads constructor(
     private var mapOnLeft = layout.mapOnLeft
     private var laneGuidanceWanted = choices.laneGuidance
 
+    /** The smallest text size the driver wants; in force from the next [settle] as well. */
+    private var textFloor = choices.textFloor
+
     /** [laneGuidanceWanted] as last settled, so a row on show keeps its lanes while a finger holds it. */
     private var laneGuidance = laneGuidanceWanted
 
@@ -1729,18 +1763,22 @@ class Dashboard @JvmOverloads constructor(
      * ([settle]); a frame's own copy is [Snapshot.layout], which is what it is drawn with.
      */
     @Volatile
-    var layout: DashboardLayout = layout.arranged(PaneRules.arrange(PaneState(panes)))
+    var layout: DashboardLayout = layout.withTextFloor(choices.textFloor).arranged(PaneRules.arrange(PaneState(panes)))
         private set
 
     /** The head unit moved the content rectangle: the same panes in the new one, on the same sides, at once. */
     @Synchronized
     fun relayout(x: Int, y: Int, width: Int, height: Int) {
-        adopt(DashboardLayout(x, y, width, height, layout.mapOnLeft).arranged(layout.arrangement).withLaneRow(layout.laneRow))
+        adopt(
+            DashboardLayout(x, y, width, height, layout.mapOnLeft, textFloor = layout.textFloor)
+                .arranged(layout.arrangement).withLaneRow(layout.laneRow),
+        )
     }
 
     /**
      * Display settings changed on the phone, in force from the next frame. What moves the
-     * layout, the map's side and the lane row, waits for [settle], so never under a finger.
+     * layout, the map's side, the lane row and the text size (which can change how many
+     * places a card shows), waits for [settle], so never under a finger.
      * Day/night is as ☀/☾ would leave it, but neither saved again nor counted as a press.
      */
     @Synchronized
@@ -1752,6 +1790,7 @@ class Dashboard @JvmOverloads constructor(
         change.adaptiveZoom?.let(adaptiveZoom::change)
         change.speedLimit?.let { speedLimitSettings = it }
         change.laneGuidance?.let { laneGuidanceWanted = it }
+        change.textFloor?.let { textFloor = it }
         change.dayNight?.let {
             dayNight = it
             noteResolved()
@@ -2464,7 +2503,7 @@ class Dashboard @JvmOverloads constructor(
     /**
      * Opens the flex tile's POI card on [card], replacing any card, with its first place
      * chosen (P11.5a's hook for its list of stops with "Add stop"). At most
-     * [PoiCardContent.MAX_ENTRIES] places are shown; an empty list closes the card. Closes
+     * [PoiCardContent.MAX_ENTRIES] places are kept, and [DashboardLayout.poiPlacesShown] of them shown; an empty list closes the card. Closes
      * the weather view, as opening the weather view closes this.
      */
     @Synchronized
@@ -2530,7 +2569,7 @@ class Dashboard @JvmOverloads constructor(
     private fun poiCardView(nowMillis: Long): PoiCardView? {
         val card = poiCard ?: return null
         val from = followPosition() ?: mapControl.lastCamera()?.let { it.latitude to it.longitude }
-        val rows = card.entries.map { entry ->
+        val rows = card.entries.take(layout.poiPlacesShown(card.entries.size)).map { entry ->
             val poi = entry.poi
             val detail = entry.detail?.invoke(speedUnit) ?: buildString {
                 append(PoiRules.drawnKind(poi, words))
@@ -3337,7 +3376,7 @@ class Dashboard @JvmOverloads constructor(
                     if (flex == FlexSource.POI && card != null) {
                         // A notice has Close alone: the primary's place is not a button.
                         pressedPoiCardButton = layout.hitPoiCardButton(px, py)?.takeUnless { it == "primary" && card.notice }
-                        pressedPoiRow = if (pressedPoiCardButton == null) layout.hitPoiCardRow(px, py, card.entries.size) else -1
+                        pressedPoiRow = if (pressedPoiCardButton == null) layout.hitPoiCardRow(px, py, layout.poiPlacesShown(card.entries.size)) else -1
                         if (layout.flexTile.contains(px, py)) poiCardOpenedAt = nowMillis
                     } else {
                         pressedPoiCardButton = null
@@ -3612,7 +3651,7 @@ class Dashboard @JvmOverloads constructor(
         // expanded it only waits, for its own time.
         if (next.expanded == null && !next.shows(TileView.NOTIFICATION_CARD)) notificationCard.close()
         if (next != layout.arrangement) paneChanges++
-        val arranged = layout.arranged(next).withMapSide(mapOnLeft)
+        val arranged = layout.arranged(next).withMapSide(mapOnLeft).withTextFloor(textFloor)
         val updated = arranged.withLaneRow(lanesFitting(arranged) != null)
         if (updated !== layout) adopt(updated)
         offerWaited?.let(::beginOffer)
@@ -3624,6 +3663,7 @@ class Dashboard @JvmOverloads constructor(
         // A framed map is framed under the turn card, so a taller card moves it as well.
         val mapMoved = updated.map != layout.map || updated.laneRow != layout.laneRow
         layout = updated
+        poiCard?.let { poiSelected = minOf(poiSelected, maxOf(0, updated.poiPlacesShown(it.entries.size) - 1)) }
         favoriteList.replaced(updated.favoritesMaxScroll(favorites.size))
         notificationList.replaced(updated.notificationsMaxScroll(notifications.size))
         playerList.replaced(updated.playersMaxScroll(mediaIdle(), players.size))
@@ -3964,7 +4004,7 @@ class Dashboard @JvmOverloads constructor(
             }
             return
         }
-        val row = layout.hitPoiCardRow(px, py, card.entries.size)
+        val row = layout.hitPoiCardRow(px, py, layout.poiPlacesShown(card.entries.size))
         if (row >= 0 && row == wasRow) {
             poiRowPicks++
             poiSelected = row
@@ -4376,7 +4416,7 @@ class Dashboard @JvmOverloads constructor(
             "dashboard_day_night_presses=$dayNightPresses\n" +
             // P7.2, P7.3: the display choices, and the pause. Counts and names of
             // settings only.
-            "dashboard_marker=${markerColour.key} dashboard_clock=${clockFormat.key} dashboard_diagnostics=$diagnostics " +
+            "dashboard_marker=${markerColour.key} dashboard_clock=${clockFormat.key} dashboard_text=${layout.textFloor.key} dashboard_diagnostics=$diagnostics " +
             "dashboard_notifications_paused=$notificationsPaused " +
             "dashboard_pause_presses=$pausePresses dashboard_players=${players.size}\n" +
             "dashboard_map_view=${mapControl.report()}\n" +

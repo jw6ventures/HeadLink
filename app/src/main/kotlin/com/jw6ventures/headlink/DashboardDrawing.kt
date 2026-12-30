@@ -75,14 +75,16 @@ object DashboardDrawing {
         val small = layout.header * 0.24f
         // With no debug line under it, the one line of text sits in the middle of the
         // header rather than leaving a gap where the second line used to be.
-        val baseline = layout.y + layout.header * (if (snapshot.diagnostics) 0.62f else 0.68f)
+        val alone = layout.y + layout.header * 0.68f
+        val rows = if (snapshot.diagnostics) headerRows(layout, big, small) else null
+        val baseline = rows?.first()?.baseline ?: alone
         // P10: short of the weather item while it is shown, else as far as Ⓟ.
         // And short of the Home Assistant button while it is in the header.
         val textRight = layout.headerTextRight(snapshot.weatherHeader != null, snapshot.homeAssistant != null).toFloat()
         var cursor = (layout.x + layout.margin).toFloat()
 
         paint.color = palette.text
-        paint.textSize = big
+        paint.use(layout.text.of(big))
         canvas.drawText(snapshot.clock, cursor, baseline, paint)
         cursor += paint.measureText(snapshot.clock) + layout.margin * 2
 
@@ -91,7 +93,7 @@ object DashboardDrawing {
         // these has been confirmed against a moving vehicle. Which unit is the
         // operator's choice, and the snapshot carries it so this stays a drawing.
         val speed = snapshot.speedUnit.format(snapshot.speed, snapshot.words)
-        paint.textSize = big
+        paint.use(layout.text.of(big))
         paint.color = if (snapshot.overLimit) palette.warning else palette.text
         canvas.drawText(speed, cursor, baseline, paint)
         cursor += paint.measureText(speed) + layout.margin * 2
@@ -102,9 +104,10 @@ object DashboardDrawing {
         if (bearing != null) {
             drawCompass(canvas, paint, cursor + big * 0.4f, baseline - big * 0.3f, big * 0.4f, bearing, palette)
             cursor += big
-            paint.textSize = small
+            paint.use(layout.text.of(small))
             paint.color = palette.text
-            val text = snapshot.words.format(DashboardWord.HEADING, snapshot.words[compassPoint(bearing)], Math.round(bearing))
+            val whole = snapshot.words.format(DashboardWord.HEADING, snapshot.words[compassPoint(bearing)], Math.round(bearing))
+            val text = if (layout.text.raises(small)) fit(paint, whole, textRight - cursor) else whole
             canvas.drawText(text, cursor, baseline, paint)
             cursor += paint.measureText(text) + layout.margin * 2
         }
@@ -112,18 +115,18 @@ object DashboardDrawing {
         // The upcoming turn used to fill the rest of this line; since P7.4 it is on the
         // turn card over the map, and the room it leaves stays empty.
 
-        if (snapshot.diagnostics) {
+        if (rows != null) {
             // The evidence a drive has to record, behind the Diagnostics switch.
             // "scale inferred" is back here, off the everyday header, for
             // any shown value whose divisor no drive has confirmed.
             paint.color = palette.dim
-            paint.textSize = small
+            paint.use(rows.last().size)
             val left = (layout.x + layout.margin).toFloat()
             val line = "gear ${snapshot.vehicle.gearName()}  ${snapshot.restriction}  " +
                 "sats ${snapshot.vehicle.satellitesUsed ?: "-"}/${snapshot.vehicle.satelliteCount ?: "-"}  " +
                 (if (snapshot.scaleInferred) "scale inferred  " else "") +
                 "src ${snapshot.source.label}"
-            canvas.drawText(fit(paint, line, textRight - left), left, baseline + small * 1.15f, paint)
+            canvas.drawText(fit(paint, line, textRight - left), left, rows.last().baseline, paint)
         }
 
         drawHeaderIcons(canvas, paint, layout, snapshot, palette)
@@ -133,9 +136,19 @@ object DashboardDrawing {
                 drawHomeAssistant(canvas, paint, box, it, palette, header = true)
             }
         }
-        snapshot.weatherHeader?.let { WeatherDrawing.drawHeaderItem(canvas, paint, layout, it, baseline, palette) }
+        snapshot.weatherHeader?.let { WeatherDrawing.drawHeaderItem(canvas, paint, layout, it, if (rows == null) alone else headerBaseline(layout), palette) }
         drawSignal(canvas, paint, layout, snapshot, palette)
         drawBattery(canvas, paint, layout, snapshot, palette)
+    }
+
+    /** Where the header's large line was designed to be over a line of diagnostics. */
+    private fun headerBaseline(layout: DashboardLayout): Float = layout.y + layout.header * 0.62f
+
+    /** The header's line of text and the debug line under it. */
+    private fun headerRows(layout: DashboardLayout, big: Float, small: Float): List<PlacedLine> {
+        val baseline = headerBaseline(layout)
+        val top = layout.y.toFloat()
+        return layout.text.stack(top, top + layout.header, TextLine(big, baseline), TextLine(small, baseline + small * 1.15f))
     }
 
     /**
@@ -165,9 +178,9 @@ object DashboardDrawing {
             val cy = box.centerY.toFloat()
             val radius = box.height * 0.28f
             when (action) {
-                "pause" -> drawPause(canvas, paint, cx, cy, radius, snapshot.notificationsPaused, palette)
+                "pause" -> drawPause(canvas, paint, layout.text, cx, cy, radius, snapshot.notificationsPaused, palette)
                 else -> drawDayNight(
-                    canvas, paint, cx, cy, radius, snapshot.night,
+                    canvas, paint, layout.text, cx, cy, radius, snapshot.night,
                     snapshot.dayNight == DayNightMode.AUTO, ground, palette,
                 )
             }
@@ -182,6 +195,7 @@ object DashboardDrawing {
     private fun drawPause(
         canvas: Canvas,
         paint: Paint,
+        text: TextSize.Scale,
         cx: Float,
         cy: Float,
         radius: Float,
@@ -196,7 +210,7 @@ object DashboardDrawing {
         val typeface = paint.typeface
         paint.typeface = if (paused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = radius * 1.25f
+        paint.use(text.of(radius * 1.25f))
         canvas.drawText("P", cx, cy + paint.textSize * 0.36f, paint)
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = typeface
@@ -209,6 +223,7 @@ object DashboardDrawing {
     private fun drawDayNight(
         canvas: Canvas,
         paint: Paint,
+        text: TextSize.Scale,
         cx: Float,
         cy: Float,
         radius: Float,
@@ -245,9 +260,11 @@ object DashboardDrawing {
             val typeface = paint.typeface
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.accent
-            paint.textSize = radius * 0.72f
+            paint.use(text.of(radius * 0.72f))
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText("A", cx + radius * 0.95f, cy + radius * 1.05f, paint)
+            // Clear of the sun's ray, which a letter raised to the floor would reach.
+            val x = cx + maxOf(radius * 0.95f, radius * 0.66f + paint.textSize * 0.36f)
+            canvas.drawText("A", x, cy + radius * 1.05f, paint)
             paint.textAlign = Paint.Align.LEFT
             paint.typeface = typeface
         }
@@ -290,7 +307,7 @@ object DashboardDrawing {
             else -> snapshot.phone.cellNetworkType
         }
         paint.color = palette.dim
-        paint.textSize = h * 0.24f
+        paint.use(layout.text.of(h * 0.24f))
         val labelX = box.x + barsWidth + h * 0.06f
         canvas.drawText(fit(paint, label, box.right - labelX), labelX, bottom, paint)
 
@@ -333,7 +350,11 @@ object DashboardDrawing {
         val charging = snapshot.phone.charging
         val colour = if (level in 0..15 && !charging) palette.warning else palette.text
 
-        val bodyWidth = h * 0.42f
+        // The glyph gives way where "100%" at the floor needs the room, whatever the level is now, and a
+        // pixel more: cut to the exact width, rounding could make it "10…".
+        paint.use(layout.text.of(h * 0.28f))
+        val figureRoom = box.width - h * 0.1f - paint.measureText(snapshot.words.format(DashboardWord.PERCENT, 100)) - 1f
+        val bodyWidth = if (layout.text.raises(h * 0.28f)) minOf(h * 0.42f, figureRoom) else h * 0.42f
         val bodyHeight = h * 0.22f
         val left = box.x.toFloat()
         val cy = box.y + h * 0.45f
@@ -384,7 +405,6 @@ object DashboardDrawing {
 
         val text = snapshot.words.format(DashboardWord.PERCENT, if (level < 0) snapshot.words[DashboardWord.NO_FIGURE] else level)
         paint.color = colour
-        paint.textSize = h * 0.28f
         val textX = left + bodyWidth + h * 0.1f
         canvas.drawText(fit(paint, text, box.right - textX), textX, box.y + h * 0.55f, paint)
     }
@@ -497,6 +517,9 @@ object DashboardDrawing {
         if (view == TileView.TRIP || view == TileView.FAVORITES) drawTripExpand(canvas, paint, layout, snapshot, view, tile, palette)
     }
 
+    /** The height the trip panel's expand mark is centred in, from the tile's top. */
+    private fun tripMarkRoom(layout: DashboardLayout): Float = layout.margin + layout.tripSummary.height * 0.2f
+
     /** The mark on the favourites' label strip, or in the trip panel's corner over the time remaining. */
     private fun drawTripExpand(
         canvas: Canvas,
@@ -507,8 +530,8 @@ object DashboardDrawing {
         tile: Box,
         palette: DashboardPalette,
     ) {
-        val room = if (view == TileView.TRIP) layout.margin + layout.tripSummary.height * 0.2f else layout.favoritesList.y - tile.y.toFloat()
-        val size = if (view == TileView.TRIP) room * 0.7f else room * 0.5f
+        val room = if (view == TileView.TRIP) tripMarkRoom(layout) else layout.favoritesList.y - tile.y.toFloat()
+        val size = room * (if (view == TileView.TRIP) TRIP_MARK else 0.5f)
         val colour = if (snapshot.pressedExpand == Pane.TRIP) palette.accent else palette.text
         drawExpandMark(
             canvas, paint, tile.right - layout.margin - size / 2f, tile.y + room / 2f, size,
@@ -553,12 +576,14 @@ object DashboardDrawing {
         val typeface = paint.typeface
         val strip = layout.tileTitleHeight(tile)
         paint.color = if (alert) palette.warning else palette.dim
-        paint.textSize = strip * 5 / 12f * (if (alert) 1.25f else 1f)
         if (alert) paint.typeface = Typeface.DEFAULT_BOLD
         // Labels are kept lowercase in the wording and drawn
         // in sentence case, like every other title on the dashboard.
         val shown = label.replaceFirstChar { it.titlecase(Locale.ROOT) }
-        canvas.drawText(shown, (tile.x + layout.margin).toFloat(), tile.y + strip * 0.76f, paint)
+        val top = tile.y.toFloat()
+        val line = layout.text.stack(top, top + strip, TextLine(strip * 5 / 12f * (if (alert) 1.25f else 1f), top + strip * 0.76f)).single()
+        paint.use(line.size)
+        canvas.drawText(fit(paint, shown, tile.width - 2f * layout.margin), (tile.x + layout.margin).toFloat(), line.baseline, paint)
         paint.typeface = typeface
     }
 
@@ -569,11 +594,10 @@ object DashboardDrawing {
         // Sized as the empty favourites are, so the two tiles' quiet states match,
         // and brought down if the real text would still overrun.
         paint.color = palette.dim
-        paint.textSize = layout.emptyFavoritesTextSize
-        val width = paint.measureText(text)
-        if (width > list.width) paint.textSize = paint.textSize * list.width / width * 0.95f
+        paint.use(layout.text.of(layout.emptyFavoritesTextSize))
+        paint.shrink(layout.text, text, list.width.toFloat())
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(text, list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
+        canvas.drawText(fit(paint, text, list.width.toFloat()), list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
         paint.textAlign = Paint.Align.LEFT
     }
 
@@ -598,21 +622,49 @@ object DashboardDrawing {
             } else {
                 RectF(box.x.toFloat(), box.y + index * h, box.right.toFloat(), box.y + (index + 1) * h)
             }
-            val ch = cell.height()
-            paint.color = palette.dim
-            paint.textSize = if (across) ch * 0.3f else minOf(ch * 0.42f, cell.width() / 11f)
-            val labelWidth = if (across) 0f else paint.measureText(label) + layout.margin
-            canvas.drawText(label, cell.left, cell.top + if (across) ch * 0.34f else ch * 0.66f, paint)
-            paint.typeface = Typeface.DEFAULT_BOLD
-            paint.color = palette.text
-            paint.textSize = if (across) ch * 0.46f else minOf(ch * 0.56f, cell.width() / 8f)
-            val room = cell.width() - labelWidth
-            val width = paint.measureText(figure)
-            if (width > room) paint.textSize = paint.textSize * room / width * 0.97f
-            val x = if (across) cell.left else cell.right - paint.measureText(figure)
-            canvas.drawText(figure, x, cell.top + if (across) ch * 0.82f else ch * 0.68f, paint)
+            if (across) {
+                drawDriveCell(canvas, paint, layout, cell, label, figure, palette)
+            } else {
+                drawDriveRow(canvas, paint, layout, cell, label, figure, palette)
+            }
             paint.typeface = typeface
         }
+    }
+
+    /** A drive detail as a row. Where both cannot be whole at the smallest text size, the label is cut: the figure is what is read. */
+    private fun drawDriveRow(canvas: Canvas, paint: Paint, layout: DashboardLayout, cell: RectF, label: String, figure: String, palette: DashboardPalette) {
+        val h = cell.height()
+        val labelSize = layout.text.of(minOf(h * 0.42f, cell.width() / 11f))
+        paint.use(labelSize)
+        val labelWidth = paint.measureText(label) + layout.margin
+        val plain = paint.typeface
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = palette.text
+        paint.use(layout.text.of(minOf(h * 0.56f, cell.width() / 8f)))
+        paint.shrink(layout.text, figure, maxOf(0f, cell.width() - labelWidth), slack = 0.97f)
+        val shown = fit(paint, figure, cell.width())
+        val x = cell.right - paint.measureText(shown)
+        canvas.drawText(shown, x, cell.top + h * 0.68f, paint)
+        paint.typeface = plain
+        paint.color = palette.dim
+        paint.use(labelSize)
+        canvas.drawText(fit(paint, label, x - layout.margin - cell.left), cell.left, cell.top + h * 0.66f, paint)
+    }
+
+    /** A drive detail with its label over its figure, one of three across. */
+    private fun drawDriveCell(canvas: Canvas, paint: Paint, layout: DashboardLayout, cell: RectF, label: String, figure: String, palette: DashboardPalette) {
+        val h = cell.height()
+        val lines = layout.text.stack(cell.top, cell.bottom, TextLine(h * 0.3f, cell.top + h * 0.34f), TextLine(h * 0.46f, cell.top + h * 0.82f))
+        paint.color = palette.dim
+        paint.use(lines.first().size)
+        paint.shrink(layout.text, label, cell.width(), slack = 1f)
+        canvas.drawText(fit(paint, label, cell.width()), cell.left, lines.first().baseline, paint)
+        if (lines.size < 2) return
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = palette.text
+        paint.use(lines.last().size)
+        paint.shrink(layout.text, figure, cell.width(), slack = 0.97f)
+        canvas.drawText(fit(paint, figure, cell.width()), cell.left, lines.last().baseline, paint)
     }
 
     /**
@@ -649,17 +701,22 @@ object DashboardDrawing {
             val item = rows[index]
             val x = (row.x + layout.margin).toFloat()
             val typeface = paint.typeface
+            val lines = layout.text.stack(
+                row.y.toFloat(), row.bottom.toFloat(),
+                TextLine(textHeight * 0.28f, row.y + rowHeight * 0.42f), TextLine(textHeight * 0.2f, row.y + rowHeight * 0.8f),
+            )
             // Line 1: who, bold and large, across the whole row. The app's name used to
             // share this line and a 455 px tile then read "Lab Play… Sender…", both cut.
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = textHeight * 0.28f
-            canvas.drawText(fit(paint, item.title, textWidth), x, row.y + rowHeight * 0.42f, paint)
+            paint.use(lines.first().size)
+            canvas.drawText(fit(paint, item.title, textWidth), x, lines.first().baseline, paint)
             paint.typeface = typeface
+            if (lines.size < 2) return@drawList
             // Line 2, small: "App · text", the app dimmed, then the text, cut at the end.
             // The app's name is left out when the row already fell back to it as the title.
-            paint.textSize = textHeight * 0.2f
-            val baseline = row.y + rowHeight * 0.8f
+            paint.use(lines.last().size)
+            val baseline = lines.last().baseline
             var cursor = x
             val app = if (item.title == item.appLabel) "" else item.appLabel
             if (app.isNotEmpty()) {
@@ -696,11 +753,11 @@ object DashboardDrawing {
         val rowHeight = layout.notificationTextHeight
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
-        paint.textSize = rowHeight * 0.25f
+        paint.use(layout.text.of(rowHeight * 0.25f))
         var y = box.y + paint.textSize
         canvas.drawText(fit(paint, item.title, width), box.x.toFloat(), y, paint)
         paint.typeface = typeface
-        paint.textSize = rowHeight * 0.18f
+        paint.use(layout.text.of(rowHeight * 0.18f))
         val step = paint.textSize * 1.2f
         // The app's name leads the text, as in the row: the lines are too few to give it one.
         // It is left out when the row already fell back to it as the title.
@@ -722,9 +779,10 @@ object DashboardDrawing {
         // one, "Dismiss" was too small to read at a glance on an 800x480 screen.
         val button = layout.callRowButton(0, card.actions.size)
         paint.typeface = Typeface.DEFAULT_BOLD
-        paint.textSize = minOf(button.width, button.height) * 0.26f
-        val widest = card.actions.maxOf { paint.measureText(words[cardWord(it)]) }
-        val labelSize = paint.textSize * minOf(1f, button.width * 0.94f / widest)
+        paint.use(layout.text.of(minOf(button.width, button.height) * 0.26f))
+        val longest = card.actions.map { words[cardWord(it)] }.maxBy(paint::measureText)
+        paint.shrink(layout.text, longest, button.width * 0.94f, slack = 1f)
+        val labelSize = paint.textSize
         paint.typeface = typeface
         card.actions.forEachIndexed { index, action ->
             val reply = action == FlexRules.CARD_REPLY
@@ -763,15 +821,22 @@ object DashboardDrawing {
         // The caller is drawn here and nowhere else: never logged, never in the report.
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
-        paint.textSize = name.height * 0.55f
-        canvas.drawText(fit(paint, call.caller, name.width.toFloat()), name.x.toFloat(), name.y + name.height * 0.7f, paint)
+        val duration = snapshot.callDuration.takeIf { snapshot.callActions != FlexRules.RING_ACTIONS }
+        val under = layout.callDuration
+        val caller = TextLine(name.height * 0.55f, name.y + name.height * 0.7f)
+        val lines = if (duration == null) {
+            layout.text.stack(name.y.toFloat(), name.bottom.toFloat(), caller)
+        } else {
+            val running = TextLine(under.height * 0.75f, under.y + under.height * 0.8f)
+            layout.text.stack(name.y.toFloat(), under.bottom + layout.margin / 2f, caller, running)
+        }
+        paint.use(lines.first().size)
+        canvas.drawText(fit(paint, call.caller, name.width.toFloat()), name.x.toFloat(), lines.first().baseline, paint)
         paint.typeface = typeface
-        val duration = snapshot.callDuration
-        if (duration != null && snapshot.callActions != FlexRules.RING_ACTIONS) {
-            val box = layout.callDuration
+        if (duration != null && lines.size > 1) {
             paint.color = palette.dim
-            paint.textSize = box.height * 0.75f
-            canvas.drawText(fit(paint, duration, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.8f, paint)
+            paint.use(lines.last().size)
+            canvas.drawText(fit(paint, duration, under.width.toFloat()), under.x.toFloat(), lines.last().baseline, paint)
         }
         snapshot.callActions.forEachIndexed { index, action ->
             val box = layout.callActionBox(snapshot.callActions, index)
@@ -843,20 +908,20 @@ object DashboardDrawing {
         val label = snapshot.words[FlexRules.label(FlexSource.CALL, call)].replaceFirstChar { it.titlecase(Locale.ROOT) }
         if (call.muted) paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = if (call.muted) palette.warning else palette.dim
-        paint.textSize = boxes.label.height * 0.42f
-        shrinkToFit(paint, label, boxes.label.width.toFloat())
+        paint.use(layout.text.of(boxes.label.height * 0.42f))
+        shrinkToFit(paint, layout.text, label, boxes.label.width.toFloat())
         canvas.drawText(fit(paint, label, boxes.label.width.toFloat()), boxes.label.x.toFloat(), boxes.label.centerY + paint.textSize * 0.36f, paint)
         // The caller is drawn here and on the card and nowhere else: never logged, never in the report.
         val name = boxes.caller
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
-        paint.textSize = name.height * 0.65f
-        shrinkToFit(paint, call.caller, name.width.toFloat())
+        paint.use(layout.text.of(name.height * 0.65f))
+        shrinkToFit(paint, layout.text, call.caller, name.width.toFloat())
         canvas.drawText(fit(paint, call.caller, name.width.toFloat()), name.x.toFloat(), name.y + name.height * 0.72f, paint)
         paint.typeface = typeface
         snapshot.callDuration?.let {
             paint.color = palette.dim
-            paint.textSize = boxes.duration.height * 0.75f
+            paint.use(layout.text.of(boxes.duration.height * 0.75f))
             canvas.drawText(it, boxes.duration.x.toFloat(), boxes.duration.y + boxes.duration.height * 0.75f, paint)
         }
         drawCallButton(
@@ -903,14 +968,32 @@ object DashboardDrawing {
         val typeface = paint.typeface
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = ink
-        paint.textSize = labelSize ?: (minOf(box.height, box.width) * textScale)
+        paint.use(layout.text.of(labelSize ?: (minOf(box.height, box.width) * textScale)))
         val room = box.width - if (labelSize == null) layout.margin.toFloat() else 0f
-        val width = paint.measureText(label)
-        if (width > room) paint.textSize = paint.textSize * room / width * 0.95f
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(fit(paint, label, room), box.centerX.toFloat(), box.centerY + paint.textSize * 0.36f, paint)
+        paint.shrink(layout.text, label, room)
+        drawButtonLabel(canvas, paint, box, label, room)
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = typeface
+    }
+
+    /**
+     * A button's [label] centred in [box] at the paint's size, which is as small as it may be.
+     * Too wide for [room] even so, it runs nearly to the button's edges; then two words go one
+     * over the other, as End route's do; then it is cut.
+     */
+    internal fun drawButtonLabel(canvas: Canvas, paint: Paint, box: Box, label: String, room: Float) {
+        paint.textAlign = Paint.Align.CENTER
+        val x = box.centerX.toFloat()
+        val middle = box.centerY + paint.textSize * 0.36f
+        val most = maxOf(room, box.width * 0.94f)
+        val words = label.split(' ', limit = 2)
+        if (paint.measureText(label) <= most || words.size < 2 || box.height < 2.2f * paint.textSize) {
+            canvas.drawText(fit(paint, label, most), x, middle, paint)
+            return
+        }
+        val gap = paint.textSize * 0.55f
+        canvas.drawText(fit(paint, words.first(), most), x, middle - gap, paint)
+        canvas.drawText(fit(paint, words.last(), most), x, middle + gap, paint)
     }
 
     /**
@@ -940,7 +1023,7 @@ object DashboardDrawing {
             canvas.drawRoundRect(rect(echo), CORNER, CORNER, paint)
             val typeface = paint.typeface
             paint.typeface = Typeface.MONOSPACE
-            paint.textSize = echo.height * 0.55f
+            paint.use(layout.text.of(echo.height * 0.55f))
             val room = echo.width - 2f * layout.margin
             val digits = snapshot.keypadEcho
             // The keypad hides the tile that says "Muted", and a forgotten mute is the
@@ -986,7 +1069,7 @@ object DashboardDrawing {
             val typeface = paint.typeface
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = box.height * 0.45f
+            paint.use(layout.text.of(box.height * 0.45f))
             paint.textAlign = Paint.Align.CENTER
             canvas.drawText(key.toString(), box.centerX.toFloat(), box.centerY + paint.textSize * 0.36f, paint)
             paint.textAlign = Paint.Align.LEFT
@@ -1012,49 +1095,7 @@ object DashboardDrawing {
         words: DashboardWords,
         palette: DashboardPalette,
     ) {
-        val summary = layout.tripSummary
-        if (summary.height > 0) {
-            val h = summary.height.toFloat()
-            val left = summary.x.toFloat()
-            paint.color = palette.dim
-            paint.textSize = h * 0.22f
-            // A panel with no room for the later maneuvers says here what Routes found.
-            val found = trip.routesStatus?.takeIf { layout.tripLaterCount == 0 }
-            val instead = when {
-                trip.arrived -> words[DashboardWord.TRIP_ENDED]
-                trip.rerouting -> words[DashboardWord.TRIP_REROUTING]
-                trip.noMap -> words[DashboardWord.TRIP_NO_MAP]
-                trip.trackOnly -> words[DashboardWord.TRIP_TRACK_ONLY]
-                trip.searching -> words[DashboardWord.TRIP_FINDING]
-                else -> found
-            }
-            val caption = instead ?: words[DashboardWord.TRIP_ARRIVE]
-            val traffic = trip.traffic?.takeIf { instead == null }
-            if (traffic == null) {
-                canvas.drawText(fit(paint, caption, summary.width.toFloat()), left, summary.y + h * 0.26f, paint)
-            } else {
-                drawTripTraffic(canvas, paint, layout, trip, traffic, words, palette)
-            }
-            val typeface = paint.typeface
-            paint.typeface = Typeface.DEFAULT_BOLD
-            paint.color = palette.text
-            paint.textSize = h * 0.52f
-            val big = if (trip.arrived) words[DashboardWord.TRIP_ARRIVED] else trip.arrival ?: words[DashboardWord.NO_FIGURE]
-            val bigRight = left + drawClock(canvas, paint, big, left, summary.y + h * 0.86f, h * 0.52f, h * 0.24f, summary.width.toFloat())
-            paint.typeface = typeface
-            if (!trip.arrived) {
-                // Right-aligned, so the two remaining figures line up under each other
-                // whatever their widths, and stay clear of the arrival time.
-                val room = summary.right - bigRight - layout.margin
-                paint.textSize = h * 0.3f
-                paint.textAlign = Paint.Align.RIGHT
-                paint.color = palette.text
-                canvas.drawText(fit(paint, trip.remaining ?: words[DashboardWord.NO_FIGURE], room), summary.right.toFloat(), summary.y + h * 0.48f, paint)
-                paint.color = palette.dim
-                canvas.drawText(fit(paint, trip.distance ?: "", room), summary.right.toFloat(), summary.y + h * 0.86f, paint)
-                paint.textAlign = Paint.Align.LEFT
-            }
-        }
+        if (layout.tripSummary.height > 0) drawTripSummary(canvas, paint, layout, trip, words, palette)
 
         val status = trip.routesStatus
         if (status != null) {
@@ -1064,9 +1105,8 @@ object DashboardDrawing {
             val row = Box(first.x, first.y, layout.tripSummary.width, first.height)
             if (row.height > 0 && row.width > 0) {
                 paint.color = if (trip.routesToPick) palette.accent else palette.dim
-                paint.textSize = row.height * 0.4f
-                val width = paint.measureText(status)
-                if (width > row.width) paint.textSize = maxOf(row.height * 0.28f, paint.textSize * row.width / width)
+                paint.use(layout.text.of(row.height * 0.4f))
+                paint.shrink(layout.text, status, row.width.toFloat(), slack = 1f, share = 0.7f)
                 canvas.drawText(fit(paint, status, row.width.toFloat()), row.x.toFloat(), row.y + row.height * 0.64f, paint)
             }
         } else {
@@ -1075,9 +1115,9 @@ object DashboardDrawing {
                 if (cell.height <= 0 || cell.width <= 0) return@forEachIndexed
                 // At 800x480 a cell is about 83 px wide: the icon takes a third, so the distance
                 // beside it is never cut short.
-                val side = minOf(cell.height * 3 / 4, cell.width / 3)
+                val side = laterIconSide(paint, layout, cell, step.distance)
                 val icon = Box(cell.x, cell.y + (cell.height - side) / 2, side, side)
-                drawManeuver(canvas, paint, Maneuvers.glyph(step.maneuver, step.exit), icon, palette.text, palette.dim, palette.tile)
+                drawManeuver(canvas, paint, layout.text, Maneuvers.glyph(step.maneuver, step.exit), icon, palette.text, palette.dim, palette.tile)
                 drawTripStepWords(canvas, paint, layout, step, cell, icon.right + layout.margin / 2f, words, palette)
             }
         }
@@ -1091,7 +1131,7 @@ object DashboardDrawing {
             paint.color = palette.text
             // Since Routes shares the row, "End" over "route" where that reads larger than
             // one line ([DashboardLayout.endRouteTextSize]).
-            paint.textSize = layout.endRouteTextSize
+            paint.use(layout.text.of(layout.endRouteTextSize))
             paint.textAlign = Paint.Align.CENTER
             val room = button.width - layout.margin.toFloat()
             if (layout.endRouteTwoLines) {
@@ -1106,6 +1146,97 @@ object DashboardDrawing {
         }
         drawRoutesButton(canvas, paint, layout.routesButton, trip, palette)
         drawVoiceToggle(canvas, paint, layout.voiceToggle, trip, palette)
+    }
+
+    /** The trip panel's top row: the caption over the arrival time, and the time and distance remaining at the right. */
+    private fun drawTripSummary(canvas: Canvas, paint: Paint, layout: DashboardLayout, trip: TripPanel, words: DashboardWords, palette: DashboardPalette) {
+        val summary = layout.tripSummary
+        val h = summary.height.toFloat()
+        val left = summary.x.toFloat()
+        // A panel with no room for the later maneuvers says here what Routes found.
+        val found = trip.routesStatus?.takeIf { layout.tripLaterCount == 0 }
+        val instead = tripState(trip, words) ?: found
+        val traffic = trip.traffic?.takeIf { instead == null }
+        val captionSize = if (traffic == null) h * 0.22f else layout.tripTrafficTextSize
+        val top = summary.y.toFloat()
+        val (captionLine, bigLine) = layout.text.stack(
+            top, summary.bottom.toFloat(), TextLine(captionSize, top + h * 0.26f), TextLine(h * 0.52f, top + h * 0.86f),
+        ).let { it.first() to it.last() }
+
+        val remaining = if (trip.arrived) "" else trip.remaining ?: words[DashboardWord.NO_FIGURE]
+        val distance = if (trip.arrived) "" else trip.distance ?: ""
+        val (figures, aside) = tripFigureLines(layout)
+        paint.use(figures.first().size)
+        val remainingWidth = paint.measureText(remaining) + aside
+        val figuresWidth = maxOf(remainingWidth, paint.measureText(distance))
+
+        // A caption raised to the floor reaches down to the time remaining, so it stops short of it.
+        val beside = summary.width - remainingWidth - layout.margin
+        if (traffic == null) {
+            paint.color = palette.dim
+            paint.use(captionLine.size)
+            val room = if (layout.text.raises(captionSize) && remaining.isNotEmpty()) beside else summary.width.toFloat()
+            canvas.drawText(fit(paint, instead ?: words[DashboardWord.TRIP_ARRIVE], room), left, captionLine.baseline, paint)
+        } else {
+            drawTripTraffic(canvas, paint, layout, captionLine, beside, traffic, words, palette)
+        }
+        val typeface = paint.typeface
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = palette.text
+        val big = if (trip.arrived) words[DashboardWord.TRIP_ARRIVED] else trip.arrival ?: words[DashboardWord.NO_FIGURE]
+        // Raised to the floor, AM/PM is the first thing to go where the figures need its room.
+        val markerRoom = if (layout.text.raises(h * 0.24f)) summary.width - figuresWidth - layout.margin else summary.width.toFloat()
+        val bigRight = left + drawClock(canvas, paint, layout.text, big, left, bigLine, h * 0.24f, summary.width.toFloat(), markerRoom)
+        paint.typeface = typeface
+        if (trip.arrived) return
+        // Right-aligned, so the two remaining figures line up under each other
+        // whatever their widths, and stay clear of the arrival time.
+        val room = summary.right - bigRight - layout.margin
+        val right = summary.right.toFloat()
+        paint.use(figures.first().size)
+        paint.textAlign = Paint.Align.RIGHT
+        paint.color = palette.text
+        canvas.drawText(fit(paint, remaining, room - aside), right - aside, figures.first().baseline, paint)
+        if (figures.size > 1) {
+            paint.color = palette.dim
+            canvas.drawText(fit(paint, distance, room), right, figures.last().baseline, paint)
+        }
+        paint.textAlign = Paint.Align.LEFT
+    }
+
+    /** What the caption says in place of "arrive" while the route is not simply being driven. */
+    private fun tripState(trip: TripPanel, words: DashboardWords): String? = when {
+        trip.arrived -> words[DashboardWord.TRIP_ENDED]
+        trip.rerouting -> words[DashboardWord.TRIP_REROUTING]
+        trip.noMap -> words[DashboardWord.TRIP_NO_MAP]
+        trip.trackOnly -> words[DashboardWord.TRIP_TRACK_ONLY]
+        trip.searching -> words[DashboardWord.TRIP_FINDING]
+        else -> null
+    }
+
+    /**
+     * The lines of the time and the distance remaining, and how far the time stops short of the
+     * right edge. The expand mark is over the time: raised figures go under it, or where the
+     * panel is too short for that, the time goes to its left.
+     */
+    private fun tripFigureLines(layout: DashboardLayout): Pair<List<PlacedLine>, Float> {
+        val h = layout.tripSummary.height.toFloat()
+        val top = layout.tripSummary.y.toFloat()
+        val bottom = layout.tripSummary.bottom.toFloat()
+        val designed = arrayOf(TextLine(h * 0.3f, top + h * 0.48f), TextLine(h * 0.3f, top + h * 0.86f))
+        val mark = tripMarkRoom(layout) * TRIP_MARK * 1.1f
+        val underMark = layout.text.stack(top - layout.margin + (tripMarkRoom(layout) + mark) / 2f, bottom, *designed)
+        if (underMark.size == designed.size) return underMark to 0f
+        return layout.text.stack(top, bottom, *designed) to mark
+    }
+
+    /** A later maneuver's icon: narrower, to two thirds, where a [distance] raised to the floor needs the room. */
+    private fun laterIconSide(paint: Paint, layout: DashboardLayout, cell: Box, distance: String): Int {
+        val side = minOf(cell.height * 3 / 4, cell.width / 3)
+        if (!layout.text.raises(cell.height * LATER_DISTANCE)) return side
+        paint.use(layout.text.of(cell.height * LATER_DISTANCE))
+        val left = cell.width - layout.margin / 2f - paint.measureText(distance)
+        return left.toInt().coerceIn(side * 2 / 3, side)
     }
 
     /**
@@ -1126,14 +1257,22 @@ object DashboardDrawing {
         val expanded = layout.arrangement.expanded == Pane.TRIP
         val under = expanded && layout.arrangement.stacked
         paint.color = palette.text
-        paint.textSize = cell.height * 0.36f
-        canvas.drawText(fit(paint, step.distance, cell.right - x), x, cell.y + cell.height * (if (under) 0.42f else 0.64f), paint)
-        if (!expanded) return
+        val top = cell.y.toFloat()
+        val distance = TextLine(cell.height * LATER_DISTANCE, top + cell.height * (if (under) 0.42f else 0.64f))
+        val instruction = TextLine(cell.height * 0.3f, top + cell.height * (if (under) 0.8f else 0.62f))
+        val lines = if (under) {
+            layout.text.stack(top, cell.bottom.toFloat(), distance, instruction)
+        } else {
+            listOf(distance, instruction).flatMap { layout.text.stack(top, cell.bottom.toFloat(), it) }
+        }
+        paint.use(lines.first().size)
+        canvas.drawText(fit(paint, step.distance, cell.right - x), x, lines.first().baseline, paint)
+        if (!expanded || lines.size < 2) return
         val left = if (under) x else x + paint.measureText(words.format(DashboardWord.DISTANCE_KILOMETRES, "00.0")) + layout.margin
         paint.color = palette.dim
-        paint.textSize = cell.height * 0.3f
-        shrinkToFit(paint, step.instruction, cell.right - left)
-        canvas.drawText(fit(paint, step.instruction, cell.right - left), left, cell.y + cell.height * (if (under) 0.8f else 0.62f), paint)
+        paint.use(lines.last().size)
+        shrinkToFit(paint, layout.text, step.instruction, cell.right - left)
+        canvas.drawText(fit(paint, step.instruction, cell.right - left), left, lines.last().baseline, paint)
     }
 
     /**
@@ -1183,38 +1322,34 @@ object DashboardDrawing {
      * colour, left of the time remaining, which already includes the delay. "arrive ·" stays
      * in front of it where both fit; where they do not, the label takes the caption's place,
      * since the big clock time under it reads as an arrival either way. Brought down to fit
-     * rather than cut, to three quarters of its size at most.
+     * rather than cut, to three quarters of its size at most and never under the floor.
      */
     private fun drawTripTraffic(
         canvas: Canvas,
         paint: Paint,
         layout: DashboardLayout,
-        trip: TripPanel,
+        line: PlacedLine,
+        /** What the time remaining leaves of the line. */
+        room: Float,
         label: String,
         words: DashboardWords,
         palette: DashboardPalette,
     ) {
         val summary = layout.tripSummary
-        val h = summary.height.toFloat()
-        paint.textSize = h * 0.3f
-        val remaining = paint.measureText(trip.remaining ?: words[DashboardWord.NO_FIGURE])
-        val room = summary.width - remaining - layout.margin
-        val size = layout.tripTrafficTextSize
-        paint.textSize = size
+        paint.use(line.size)
         // The caption's own words around the label, whichever side the wording puts them.
         val whole = words.format(DashboardWord.TRIP_ARRIVE_TRAFFIC, label)
         val lead = whole.substringBefore(label)
         val tail = whole.substringAfter(label)
         var x = summary.x.toFloat()
-        val baseline = summary.y + h * 0.26f
+        val baseline = line.baseline
         val fits = paint.measureText(whole) <= room
         if (fits) {
             paint.color = palette.dim
             canvas.drawText(lead, x, baseline, paint)
             x += paint.measureText(lead)
         } else {
-            val width = paint.measureText(label)
-            if (width > room) paint.textSize = maxOf(size * 0.75f, size * room / width * 0.95f)
+            paint.shrink(layout.text, label, room, share = 0.75f)
         }
         paint.color = palette.warning
         canvas.drawText(fit(paint, label, summary.x + room - x), x, baseline, paint)
@@ -1322,22 +1457,20 @@ object DashboardDrawing {
             // size is an estimate, so the real text is measured and the size brought down
             // further if either line would still overrun.
             paint.color = palette.dim
-            paint.textSize = layout.emptyFavoritesTextSize
+            paint.use(layout.text.of(layout.emptyFavoritesTextSize))
             val lines = listOf(snapshot.words[DashboardWord.FAVORITES_EMPTY], snapshot.words[DashboardWord.FAVORITES_EMPTY_HINT])
-            val widest = lines.maxOf { paint.measureText(it) }
-            if (widest > list.width) paint.textSize = paint.textSize * list.width / widest
+            paint.shrink(layout.text, lines.maxBy(paint::measureText), list.width.toFloat(), slack = 1f)
             paint.textAlign = Paint.Align.CENTER
             val gap = paint.textSize * 1.3f
             lines.forEachIndexed { line, text ->
                 val y = list.centerY + (line - (lines.size - 1) / 2f) * gap + paint.textSize * 0.36f
-                canvas.drawText(text, list.centerX.toFloat(), y, paint)
+                canvas.drawText(fit(paint, text, list.width.toFloat()), list.centerX.toFloat(), y, paint)
             }
             paint.textAlign = Paint.Align.LEFT
             return
         }
 
         val rowHeight = layout.favoriteRowHeight
-        paint.textSize = layout.favoriteTextHeight * 0.4f
         drawList(
             canvas, paint, layout, list, rowHeight, favorites.size, snapshot.favoritesScroll,
             snapshot.pressedFavorite, null, palette,
@@ -1353,6 +1486,7 @@ object DashboardDrawing {
                 width -= indent
             }
             paint.color = palette.text
+            paint.use(layout.text.of(layout.favoriteTextHeight * 0.4f))
             canvas.drawText(fit(paint, favorites[index].name, width), x, row.y + rowHeight * 0.64f, paint)
         }
     }
@@ -1432,9 +1566,7 @@ object DashboardDrawing {
                     CORNER, CORNER, paint,
                 )
             }
-            val size = paint.textSize
             drawRow(index, row, textWidth)
-            paint.textSize = size
             // A hairline under every row but the last, so rows read as rows.
             if (index < count - 1) {
                 paint.color = palette.header
@@ -1489,8 +1621,10 @@ object DashboardDrawing {
         val map = layout.map
         if (snapshot.mapStatus != "ok") {
             paint.color = palette.dim
-            paint.textSize = map.height / 22f
-            val text = "map: ${snapshot.mapStatus}"
+            paint.use(layout.text.of(map.height / 22f))
+            val status = "map: ${snapshot.mapStatus}"
+            paint.shrink(layout.text, status, map.width.toFloat(), slack = 1f)
+            val text = fit(paint, status, map.width.toFloat())
             canvas.drawText(text, map.centerX - paint.measureText(text) / 2f, map.centerY.toFloat(), paint)
         } else {
             // ODbL requires the source to be credited wherever the data is shown, and
@@ -1499,7 +1633,7 @@ object DashboardDrawing {
             // arbitrary colours underneath, and an attribution that disappears over a
             // dark forest or a light car park is not an attribution.
             // Sized and placed by the layout, which stacks the zoom bubbles above it.
-            paint.textSize = layout.attributionTextSize.toFloat()
+            paint.use(layout.text.exempt(ExemptText.MAP_CREDIT, layout.attributionTextSize.toFloat()))
             val width = paint.measureText(ATTRIBUTION)
             val textX = map.right - layout.margin - width
             val textY = (layout.attributionTop + layout.attributionTextSize).toFloat()
@@ -1514,8 +1648,8 @@ object DashboardDrawing {
             )
             paint.color = palette.attribution
             canvas.drawText(ATTRIBUTION, textX, textY, paint)
-            drawAlternativeBubbles(canvas, paint, map, snapshot, palette)
-            drawVoicePins(canvas, paint, map, snapshot, palette)
+            drawAlternativeBubbles(canvas, paint, layout, snapshot, palette)
+            drawVoicePins(canvas, paint, layout, snapshot, palette)
             drawVehicle(canvas, paint, map, snapshot, palette)
             drawMapControls(canvas, paint, layout, snapshot, palette)
             snapshot.poiButtons?.let { drawPoiButtons(canvas, paint, layout, it, palette) }
@@ -1541,7 +1675,7 @@ object DashboardDrawing {
         // The voice assistant's mic bubble, outside the `ok` branch for the same reason.
         snapshot.voiceButton?.let { drawVoiceBubble(canvas, paint, layout.voiceBubble, it, palette) }
         // The speed limit, outside the `ok` branch as well: it comes from the route.
-        snapshot.speedLimit?.let { SpeedLimitDrawing.draw(canvas, paint, it) }
+        snapshot.speedLimit?.let { SpeedLimitDrawing.draw(canvas, paint, layout.text, it) }
         // Outside the map's `ok` branch: guidance does not need a map, and a driver
         // following a route with no map data still needs to know the next turn.
         val offer = snapshot.offer
@@ -1612,7 +1746,7 @@ object DashboardDrawing {
         icon: Box,
         palette: DashboardPalette,
     ) {
-        drawManeuver(canvas, paint, Maneuvers.glyph(card.maneuver, card.exit), icon, palette.accent, palette.dim, palette.tile)
+        drawManeuver(canvas, paint, layout.text, Maneuvers.glyph(card.maneuver, card.exit), icon, palette.accent, palette.dim, palette.tile)
         val glyphDrawn = Maneuvers.glyph(card.maneuver, card.exit).shape != GlyphShape.NONE
         val textX = (if (glyphDrawn) icon.right else box.x) + layout.margin.toFloat()
         val room = box.right - layout.margin - textX
@@ -1622,15 +1756,20 @@ object DashboardDrawing {
             val typeface = paint.typeface
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = h * 0.4f
-            canvas.drawText(fit(paint, distance, room), textX, box.y + h * 0.5f, paint)
+            val lines = layout.text.stack(
+                box.y.toFloat(), box.bottom.toFloat(), TextLine(h * 0.4f, box.y + h * 0.5f), TextLine(h * 0.24f, box.y + h * 0.84f),
+            )
+            paint.use(lines.first().size)
+            canvas.drawText(fit(paint, distance, room), textX, lines.first().baseline, paint)
             paint.typeface = typeface
-            paint.textSize = h * 0.24f
-            canvas.drawText(fit(paint, card.line, room), textX, box.y + h * 0.84f, paint)
+            if (lines.size > 1) {
+                paint.use(lines.last().size)
+                canvas.drawText(fit(paint, card.line, room), textX, lines.last().baseline, paint)
+            }
         } else {
             // One line, centred in the card: re-routing or arrived.
             paint.color = if (card.rerouting) palette.warning else palette.text
-            paint.textSize = h * 0.3f
+            paint.use(layout.text.of(h * 0.3f))
             canvas.drawText(fit(paint, card.line, room), textX, box.centerY + paint.textSize * 0.36f, paint)
         }
     }
@@ -1679,15 +1818,19 @@ object DashboardDrawing {
             val typeface = paint.typeface
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = th * 0.4f
-            val labelWidth = paint.measureText(offer.label)
-            if (labelWidth > text.width) paint.textSize = maxOf(th * 0.18f, paint.textSize * text.width / labelWidth * 0.95f)
-            canvas.drawText(fit(paint, offer.label, text.width.toFloat()), text.x.toFloat(), text.y + th * 0.46f, paint)
+            val lines = layout.text.stack(
+                text.y.toFloat(), text.bottom.toFloat(), TextLine(th * 0.4f, text.y + th * 0.46f), TextLine(th * 0.28f, text.y + th * 0.86f),
+            )
+            paint.use(lines.first().size)
+            paint.shrink(layout.text, offer.label, text.width.toFloat(), share = 0.45f)
+            canvas.drawText(fit(paint, offer.label, text.width.toFloat()), text.x.toFloat(), lines.first().baseline, paint)
             paint.typeface = typeface
-            paint.color = palette.dim
-            paint.textSize = th * 0.28f
-            shrinkToFit(paint, offer.reason, text.width.toFloat())
-            canvas.drawText(fit(paint, offer.reason, text.width.toFloat()), text.x.toFloat(), text.y + th * 0.86f, paint)
+            if (lines.size > 1) {
+                paint.color = palette.dim
+                paint.use(lines.last().size)
+                shrinkToFit(paint, layout.text, offer.reason, text.width.toFloat())
+                canvas.drawText(fit(paint, offer.reason, text.width.toFloat()), text.x.toFloat(), lines.last().baseline, paint)
+            }
         }
         DashboardLayout.OFFER_ACTIONS.forEachIndexed { index, action ->
             val button = layout.offerButton(index)
@@ -1715,7 +1858,7 @@ object DashboardDrawing {
     ) {
         val part = layout.offerTurnWords
         val icon = layout.offerTurnIcon
-        drawManeuver(canvas, paint, Maneuvers.glyph(card.maneuver, card.exit), icon, palette.accent, palette.dim, palette.tile)
+        drawManeuver(canvas, paint, layout.text, Maneuvers.glyph(card.maneuver, card.exit), icon, palette.accent, palette.dim, palette.tile)
         val inset = maxOf(1, layout.margin / 2).toFloat()
         val room = part.width - 2 * inset
         val below = part.bottom - inset - icon.bottom
@@ -1726,12 +1869,11 @@ object DashboardDrawing {
         if (distance != null) {
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = below * 0.75f
-            val width = paint.measureText(distance)
-            if (width > room) paint.textSize = paint.textSize * room / width * 0.95f
+            paint.use(layout.text.of(below * 0.75f))
+            paint.shrink(layout.text, distance, room)
         } else {
             paint.color = if (card.rerouting) palette.warning else palette.text
-            paint.textSize = below * 0.45f
+            paint.use(layout.text.of(below * 0.45f))
         }
         val line = distance ?: card.line
         canvas.drawText(fit(paint, line, room), part.centerX.toFloat(), icon.bottom + below * 0.5f + paint.textSize * 0.36f, paint)
@@ -1745,7 +1887,7 @@ object DashboardDrawing {
      */
     private fun drawTrafficAttribution(canvas: Canvas, paint: Paint, layout: DashboardLayout, palette: DashboardPalette, text: String) {
         val box = layout.trafficAttribution
-        paint.textSize = layout.attributionTextSize.toFloat()
+        paint.use(layout.text.exempt(ExemptText.TRAFFIC_CREDIT, layout.attributionTextSize.toFloat()))
         val pad = paint.textSize * 0.3f
         val width = paint.measureText(text)
         val textX = box.right - pad - width
@@ -1767,6 +1909,7 @@ object DashboardDrawing {
     private fun drawManeuver(
         canvas: Canvas,
         paint: Paint,
+        text: TextSize.Scale,
         glyph: ManeuverGlyph,
         box: Box,
         colour: Int,
@@ -1828,28 +1971,7 @@ object DashboardDrawing {
                 stroke(path, colour)
                 arrowhead(canvas, paint, cx - side * r, cy + s * 0.1f, 0f, 1f, s, colour)
             }
-            GlyphShape.ROUNDABOUT -> {
-                val ringY = cy - s * 0.08f
-                val r = s * 0.2f
-                stroke(Path().apply { moveTo(cx, bottom); lineTo(cx, ringY + r) }, colour)
-                paint.style = Paint.Style.STROKE
-                paint.color = colour
-                canvas.drawCircle(cx, ringY, r, paint)
-                paint.style = Paint.Style.FILL
-                // Which way round: counter-clockwise (right-hand traffic) goes up the
-                // ring's right side, clockwise up its left.
-                val sideX = cx - glyph.degrees * r
-                arrowhead(canvas, paint, sideX, ringY + s * 0.02f, 0f, -1f, s * 0.7f, colour)
-                if (glyph.exit > 0) {
-                    val typeface = paint.typeface
-                    paint.typeface = Typeface.DEFAULT_BOLD
-                    paint.textAlign = Paint.Align.CENTER
-                    paint.textSize = s * 0.22f
-                    canvas.drawText(glyph.exit.toString(), cx, ringY + paint.textSize * 0.36f, paint)
-                    paint.textAlign = Paint.Align.LEFT
-                    paint.typeface = typeface
-                }
-            }
+            GlyphShape.ROUNDABOUT -> drawRoundabout(canvas, paint, text, glyph, box, colour)
             GlyphShape.DESTINATION -> {
                 // A map pin: a disc over a point, with a hole of the ground's colour.
                 paint.style = Paint.Style.FILL
@@ -1873,6 +1995,35 @@ object DashboardDrawing {
         paint.style = Paint.Style.FILL
         paint.strokeCap = Paint.Cap.BUTT
         paint.strokeJoin = Paint.Join.MITER
+    }
+
+    /** A ring over its stem, with the exit's number in it, or left of it where the ring is too small for the floor. */
+    private fun drawRoundabout(canvas: Canvas, paint: Paint, text: TextSize.Scale, glyph: ManeuverGlyph, box: Box, colour: Int) {
+        val s = minOf(box.width, box.height).toFloat()
+        val ringY = box.centerY - s * 0.08f
+        val r = s * 0.2f
+        val wanted = s * 0.22f
+        val beside = glyph.exit > 0 && text.raises(wanted) && text.of(wanted).px * TextSize.ASCENT > 2 * r - paint.strokeWidth
+        // The ring makes room for a number beside it. The arrowhead is wider than the ring, on its own side.
+        val cx = box.centerX + if (beside) s * (if (glyph.degrees < 0) 0.19f else 0.24f) else 0f
+        paint.color = colour
+        paint.style = Paint.Style.STROKE
+        canvas.drawPath(Path().apply { moveTo(cx, box.centerY + s * 0.42f); lineTo(cx, ringY + r) }, paint)
+        canvas.drawCircle(cx, ringY, r, paint)
+        paint.style = Paint.Style.FILL
+        // Which way round: counter-clockwise (right-hand traffic) goes up the
+        // ring's right side, clockwise up its left.
+        arrowhead(canvas, paint, cx - glyph.degrees * r, ringY + s * 0.02f, 0f, -1f, s * 0.7f, colour)
+        if (glyph.exit <= 0) return
+        val typeface = paint.typeface
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.use(text.of(wanted))
+        // Left, never right: the distance is drawn right of the icon, and "3" beside "1.4 km" would read as 31.4.
+        paint.textAlign = if (beside) Paint.Align.RIGHT else Paint.Align.CENTER
+        val x = if (beside) box.centerX - s * 0.09f else cx
+        canvas.drawText(glyph.exit.toString(), x, (if (beside) box.centerY.toFloat() else ringY) + paint.textSize * 0.36f, paint)
+        paint.textAlign = Paint.Align.LEFT
+        paint.typeface = typeface
     }
 
     /** A filled arrowhead with its base centred on ([x], [y]), pointing along ([dx], [dy]). */
@@ -2105,13 +2256,13 @@ object DashboardDrawing {
     private fun drawAlternativeBubbles(
         canvas: Canvas,
         paint: Paint,
-        map: Box,
+        layout: DashboardLayout,
         snapshot: Dashboard.Snapshot,
         palette: DashboardPalette,
     ) {
         if (snapshot.alternativeBubbles.isEmpty()) return
         canvas.save()
-        canvas.clipRect(rect(map))
+        canvas.clipRect(rect(layout.map))
         for (bubble in snapshot.alternativeBubbles) {
             val box = bubble.box
             val radius = box.height / 2f
@@ -2124,9 +2275,10 @@ object DashboardDrawing {
             canvas.drawRoundRect(rect(box), radius, radius, paint)
             paint.style = Paint.Style.FILL
             paint.color = palette.text
-            paint.textSize = box.height * 0.5f
-            val width = paint.measureText(bubble.label)
-            canvas.drawText(bubble.label, box.centerX - width / 2f, box.centerY + paint.textSize * 0.36f, paint)
+            paint.use(layout.text.of(box.height * 0.5f))
+            val label = fit(paint, bubble.label, box.width.toFloat())
+            val width = paint.measureText(label)
+            canvas.drawText(label, box.centerX - width / 2f, box.centerY + paint.textSize * 0.36f, paint)
         }
         canvas.restore()
     }
@@ -2139,13 +2291,13 @@ object DashboardDrawing {
     private fun drawVoicePins(
         canvas: Canvas,
         paint: Paint,
-        map: Box,
+        layout: DashboardLayout,
         snapshot: Dashboard.Snapshot,
         palette: DashboardPalette,
     ) {
         if (snapshot.voicePins.isEmpty()) return
         canvas.save()
-        canvas.clipRect(rect(map))
+        canvas.clipRect(rect(layout.map))
         val typeface = paint.typeface
         for (pin in snapshot.voicePins) {
             val box = pin.box
@@ -2160,7 +2312,7 @@ object DashboardDrawing {
             paint.style = Paint.Style.FILL
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = if (pin.pressed) palette.text else palette.onAction
-            paint.textSize = box.height * 0.6f
+            paint.use(layout.text.of(box.height * 0.6f))
             val width = paint.measureText(pin.label)
             canvas.drawText(pin.label, box.centerX - width / 2f, box.centerY + paint.textSize * 0.36f, paint)
         }
@@ -2222,23 +2374,23 @@ object DashboardDrawing {
         val title = layout.voicePanelTitle
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.color = palette.text
-        paint.textSize = title.height * 0.55f
-        shrinkToFit(paint, content.title, title.width.toFloat())
+        paint.use(layout.text.of(title.height * 0.55f))
+        shrinkToFit(paint, layout.text, content.title, title.width.toFloat())
         canvas.drawText(fit(paint, content.title, title.width.toFloat()), title.x.toFloat(), title.y + title.height * 0.72f, paint)
         paint.typeface = typeface
 
         content.status?.let { status ->
             val box = layout.voicePanelStatus
             paint.color = palette.accent
-            paint.textSize = box.height * 0.7f
-            shrinkToFit(paint, status, box.width.toFloat())
+            paint.use(layout.text.of(box.height * 0.7f))
+            shrinkToFit(paint, layout.text, status, box.width.toFloat())
             canvas.drawText(fit(paint, status, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.8f, paint)
         }
 
         val body = layout.voicePanelBody
         content.body?.let { text ->
             paint.color = palette.text
-            paint.textSize = panel.height / 14f
+            paint.use(layout.text.of(panel.height / 14f))
             val step = paint.textSize * 1.25f
             var y = body.y + paint.textSize
             val lines = (((body.height - paint.textSize) / step).toInt() + 1).coerceIn(1, 4)
@@ -2258,17 +2410,18 @@ object DashboardDrawing {
             }
             val left = (box.x + layout.margin / 2).toFloat()
             val width = (box.width - layout.margin).toFloat()
-            val h = box.height.toFloat()
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = h * 0.38f
-            shrinkToFit(paint, row.label, width)
-            canvas.drawText(fit(paint, row.label, width), left, box.y + h * 0.44f, paint)
+            val lines = placeRow(layout, box)
+            paint.use(lines.first().size)
+            shrinkToFit(paint, layout.text, row.label, width)
+            canvas.drawText(fit(paint, row.label, width), left, lines.first().baseline, paint)
             paint.typeface = typeface
-            paint.textSize = h * 0.28f
-            shrinkToFit(paint, row.detail, width)
+            if (lines.size < 2) continue
+            paint.use(lines.last().size)
+            shrinkToFit(paint, layout.text, row.detail, width)
             paint.color = palette.dim
-            canvas.drawText(fit(paint, row.detail, width), left, box.y + h * 0.86f, paint)
+            canvas.drawText(fit(paint, row.detail, width), left, lines.last().baseline, paint)
         }
         paint.typeface = typeface
 
@@ -2337,7 +2490,7 @@ object DashboardDrawing {
             // A notice (P11.5a: nothing ahead): its one line, and Close alone in its usual place.
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = palette.text
-            paint.textSize = minOf(list.height * 0.2f, list.width / 11f)
+            paint.use(layout.text.of(minOf(list.height * 0.2f, list.width / 11f)))
             val margin = maxOf(3f, layout.margin / 2f)
             canvas.drawText(fit(paint, message, list.width - 2 * margin), list.x + margin, list.y + list.height * 0.4f, paint)
             paint.typeface = typeface
@@ -2369,27 +2522,37 @@ object DashboardDrawing {
                 val h = box.height.toFloat()
                 paint.typeface = Typeface.DEFAULT_BOLD
                 paint.color = palette.text
-                paint.textSize = minOf(h * 0.26f, list.width / 9f)
-                canvas.drawText(fit(paint, row.name, width), left, box.y + h * 0.3f, paint)
+                val small = minOf(h * 0.19f, list.width / 12f)
+                val lines = layout.text.stack(
+                    box.y.toFloat(), box.bottom.toFloat(),
+                    TextLine(minOf(h * 0.26f, list.width / 9f), box.y + h * 0.3f), TextLine(small, box.y + h * 0.6f), TextLine(small, box.y + h * 0.88f),
+                )
+                paint.use(lines.first().size)
+                canvas.drawText(fit(paint, row.name, width), left, lines.first().baseline, paint)
                 paint.typeface = typeface
-                paint.textSize = minOf(h * 0.19f, list.width / 12f)
-                paint.color = palette.dim
-                canvas.drawText(fit(paint, row.detail, width), left, box.y + h * 0.6f, paint)
-                row.open?.let {
+                lines.getOrNull(1)?.let { line ->
+                    paint.use(line.size)
+                    paint.color = palette.dim
+                    canvas.drawText(fit(paint, row.detail, width), left, line.baseline, paint)
+                }
+                val open = lines.getOrNull(2)
+                if (row.open != null && open != null) {
                     paint.color = if (row.closed) palette.warning else palette.text
-                    canvas.drawText(fit(paint, it, width), left, box.y + h * 0.88f, paint)
+                    canvas.drawText(fit(paint, row.open, width), left, open.baseline, paint)
                 }
             } else {
-                val h = box.height.toFloat()
+                val lines = placeRow(layout, box)
                 paint.typeface = Typeface.DEFAULT_BOLD
                 paint.color = palette.text
-                paint.textSize = h * 0.38f
-                canvas.drawText(fit(paint, row.name, width), left, box.y + h * 0.44f, paint)
+                paint.use(lines.first().size)
+                canvas.drawText(fit(paint, row.name, width), left, lines.first().baseline, paint)
                 paint.typeface = typeface
-                paint.textSize = h * 0.28f
-                paint.color = palette.dim
-                val detail = if (row.open != null) "${row.detail} · ${row.open}" else row.detail
-                canvas.drawText(fit(paint, detail, width), left, box.y + h * 0.86f, paint)
+                if (lines.size > 1) {
+                    paint.use(lines.last().size)
+                    paint.color = palette.dim
+                    val detail = if (row.open != null) "${row.detail} · ${row.open}" else row.detail
+                    canvas.drawText(fit(paint, detail, width), left, lines.last().baseline, paint)
+                }
             }
         }
         paint.typeface = typeface
@@ -2400,6 +2563,14 @@ object DashboardDrawing {
         drawCallButton(
             canvas, paint, layout, layout.poiCardButton(1), words[DashboardWord.CLOSE], palette.button, palette.text,
             card.pressed == "close", palette, 0.42f,
+        )
+    }
+
+    /** A place's name over its detail, in a row of the POI card or of the voice panel's pick list. */
+    private fun placeRow(layout: DashboardLayout, box: Box): List<PlacedLine> {
+        val h = box.height.toFloat()
+        return layout.text.stack(
+            box.y.toFloat(), box.bottom.toFloat(), TextLine(h * 0.38f, box.y + h * 0.44f), TextLine(h * 0.28f, box.y + h * 0.86f),
         )
     }
 
@@ -2448,32 +2619,35 @@ object DashboardDrawing {
      * A clock time from [x] at [size], with a 12-hour time's AM/PM marker after it at
      * [markerSize] ([ClockFormat.split]), so "6:40 PM" takes little more room than
      * "18:40". Anything else is drawn whole at [size]. The digits are cut to [width]
-     * like any text, and the marker is left out rather than cut. Returns the width drawn.
+     * like any text, and the marker is left out rather than cut, or where the two would be
+     * wider than [markerRoom]. Returns the width drawn.
      */
     private fun drawClock(
         canvas: Canvas,
         paint: Paint,
+        sizes: TextSize.Scale,
         time: String,
         x: Float,
-        baseline: Float,
-        size: Float,
+        line: PlacedLine,
         markerSize: Float,
         width: Float,
+        markerRoom: Float,
     ): Float {
         val (digits, marker) = ClockFormat.split(time)
-        paint.textSize = size
+        val baseline = line.baseline
+        paint.use(line.size)
         val text = fit(paint, digits, width)
         canvas.drawText(text, x, baseline, paint)
         var drawn = paint.measureText(text)
         if (marker != null && text == digits) {
-            val gap = size * 0.12f
-            paint.textSize = markerSize
+            val gap = line.size.px * 0.12f
+            paint.use(sizes.of(markerSize))
             val markerWidth = paint.measureText(marker)
-            if (drawn + gap + markerWidth <= width) {
+            if (drawn + gap + markerWidth <= minOf(width, markerRoom)) {
                 canvas.drawText(marker, x + drawn + gap, baseline, paint)
                 drawn += gap + markerWidth
             }
-            paint.textSize = size
+            paint.use(line.size)
         }
         return drawn
     }
@@ -2492,14 +2666,10 @@ object DashboardDrawing {
 
     /**
      * Lowers [paint]'s text size until [text] fits [width], to no less than [MIN_SHRINK]
-     * of the size it had; [fit] ellipsizes whatever is still too long.
+     * of the size it had nor the floor; [fit] ellipsizes whatever is still too long.
      */
-    internal fun shrinkToFit(paint: Paint, text: String, width: Float) {
-        val measured = paint.measureText(text)
-        if (measured <= width || measured <= 0f) return
-        // A little under the ratio: a text's width does not scale quite linearly with its size.
-        paint.textSize *= maxOf(MIN_SHRINK, width / measured * 0.97f)
-    }
+    internal fun shrinkToFit(paint: Paint, sizes: TextSize.Scale, text: String, width: Float) =
+        paint.shrink(sizes, text, width, slack = 0.97f, share = MIN_SHRINK)
 
     /** The eight-point compass name for a bearing in degrees. */
     fun compassPoint(bearing: Double): DashboardWord {
@@ -2515,5 +2685,11 @@ object DashboardDrawing {
     internal const val CORNER = 12f
     private const val ELLIPSIS = "…"
     private const val MIN_SHRINK = 0.7f
+
+    /** The trip panel's expand mark, as a share of [tripMarkRoom]. */
+    private const val TRIP_MARK = 0.7f
+
+    /** A later maneuver's distance, as a share of its cell's height. */
+    private const val LATER_DISTANCE = 0.36f
     private const val ATTRIBUTION = "© OpenStreetMap contributors (ODbL)"
 }

@@ -529,7 +529,7 @@ public final class WeatherTest {
     }
 
     private static List<DashboardLayout> layouts() {
-        return List.of(
+        return EveryTextStep.of(
             new DashboardLayout(0, 0, 1920, 1080, true),
             new DashboardLayout(0, 0, 1920, 1080, false),
             new DashboardLayout(74, 0, 726, 480, true),

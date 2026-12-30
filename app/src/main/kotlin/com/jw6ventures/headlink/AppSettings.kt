@@ -108,6 +108,8 @@ data class SavedSettings(
     val panes: PaneSettings = PaneSettings(),
     /** Settings → Dashboard: Show lane guidance (docs/navigation.md, "Lane guidance"). */
     val laneGuidance: Boolean = true,
+    /** Settings → Dashboard: Minimum text size (docs/dashboard.md, "Minimum text size"). */
+    val textFloor: TextFloor = TextFloor.DEFAULT,
     /** Settings → Cluster: Send lanes to the cluster, an experiment (docs/navigation.md, "Lane guidance"). */
     val navigationLanes: Boolean = false,
     /**
@@ -276,6 +278,7 @@ data class SavedSettings(
             SPEED_LIMIT_SHOWN to s.speedLimit.shown,
             OVER_LIMIT_MARGIN to s.speedLimit.margin.key,
             LANE_GUIDANCE to s.laneGuidance,
+            MINIMUM_TEXT_SIZE to s.textFloor.key,
             TILE_LEFT to s.panes.left.key,
             TILE_RIGHT to s.panes.right.key,
             MAP_SHARE to s.panes.mapShare.key,
@@ -388,6 +391,7 @@ data class SavedSettings(
                     margin = SpeedLimitMargin.of(stored[OVER_LIMIT_MARGIN] as? String),
                 ),
                 laneGuidance = flag(LANE_GUIDANCE, d.laneGuidance),
+                textFloor = TextFloor.of(stored[MINIMUM_TEXT_SIZE] as? String),
                 panes = PaneSettings(
                     left = TileContent.of(stored[TILE_LEFT] as? String, d.panes.left),
                     right = TileContent.of(stored[TILE_RIGHT] as? String, d.panes.right),
@@ -434,6 +438,7 @@ data class SavedSettings(
         private const val DAY_NIGHT = "day_night"
         private const val SPEED_LIMIT_SHOWN = "speed_limit_shown"
         private const val LANE_GUIDANCE = "lane_guidance"
+        private const val MINIMUM_TEXT_SIZE = "minimum_text_size"
         private const val OVER_LIMIT_MARGIN = "over_limit_margin"
         private const val TILE_LEFT = "tile_left"
         private const val TILE_RIGHT = "tile_right"
@@ -651,6 +656,18 @@ object AppSettings {
     }
 
     /**
+     * The last screen the dashboard was projected to, or null before the first: what the
+     * settings screen gives [TextFloor]'s steps in pixels of. Observed and not chosen, so no
+     * [SavedSettings] field, as [lastNight] is not.
+     */
+    fun projectedScreen(context: Context): ProjectedScreen? = ProjectedScreen.of(prefs(context).getString(PROJECTED_SCREEN, null))
+
+    /** Records [projectedScreen]. */
+    fun saveProjectedScreen(context: Context, screen: ProjectedScreen) {
+        prefs(context).edit().putString(PROJECTED_SCREEN, screen.stored).apply()
+    }
+
+    /**
      * The Bluetooth address of the head unit Home's Connect wirelessly goes to, or null
      * before one has been chosen. Kept here, app-private, and never in a report (spec §10).
      * Not a [SavedSettings] field for the same reason as [lastNight]: no screen write
@@ -678,6 +695,7 @@ object AppSettings {
     private val LEGACY_KEYS = listOf("route_engine", "map_source", "route_osmand", "map_osmand")
 
     private const val LAST_NIGHT = "last_resolved_night"
+    private const val PROJECTED_SCREEN = "last_projected_screen"
     private const val WIRELESS_DEVICE = "wireless_device"
 
     private fun prefs(context: Context): SharedPreferences =

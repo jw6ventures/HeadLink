@@ -33,6 +33,7 @@ import com.jw6ventures.headlink.SpeedLimit;
 import com.jw6ventures.headlink.SpeedLimitMargin;
 import com.jw6ventures.headlink.SpeedLimitSettings;
 import com.jw6ventures.headlink.SpeedUnit;
+import com.jw6ventures.headlink.TextFloor;
 import com.jw6ventures.headlink.TileContent;
 import com.jw6ventures.headlink.MapShare;
 import com.jw6ventures.headlink.UpcomingTurn;
@@ -63,6 +64,8 @@ public final class LiveDisplayTest {
         aPannedMapStaysWhereItIs();
         theLaneRowGoesAndComesBack();
         theLaneRowWaitsForTheFinger();
+        theTextSizeChangesOnTheNextFrame();
+        theTextSizeWaitsForTheFinger();
         theLimitAndItsMarginAreTakenAtOnce();
         aNewLevelIsGlidedTo();
         zoomSwitchedOffStaysWhereItIs();
@@ -94,6 +97,7 @@ public final class LiveDisplayTest {
         check(between(d, saved("map_on_left", false)).equals(side(false)), "the side alone");
         check(between(d, saved("lane_guidance", false)).equals(lanes(false)), "the lanes alone");
         check(between(d, saved("day_night", "day")).equals(mode(DayNightMode.DAY)), "day/night alone");
+        check(between(d, saved("minimum_text_size", "large")).equals(text(TextFloor.LARGE)), "the text size alone");
         DisplayChange clock = between(d, saved("clock_format", ClockFormat.values()[1].getKey()));
         check(clock.getClockFormat() == ClockFormat.values()[1] && clock.getSpeedUnit() == null && clock.getMapOnLeft() == null,
             "the clock, with neither unit nor side: " + clock);
@@ -241,6 +245,34 @@ public final class LiveDisplayTest {
         check(!s.getLayout().getLaneRow() && s.getTurnCard().getLanes() == null, "and goes when it lifts");
     }
 
+    // --- the text size --------------------------------------------------------------------
+
+    private static void theTextSizeChangesOnTheNextFrame() {
+        Dashboard d = car(AdaptiveZoomSettings.Companion.getOFF(), true);
+        d.upcomingTurn(turn(LANES));
+        DashboardLayout was = at(d, NOON).getLayout();
+        check(was.getTextFloor() == TextFloor.STANDARD && d.report().contains("dashboard_text=standard "), "as it started");
+        d.displayChanged(text(TextFloor.LARGER));
+        DashboardLayout now = at(d, NOON + 33).getLayout();
+        check(now.getTextFloor() == TextFloor.LARGER && now.getText().getLeast() == 480f / 26, "larger on the next frame");
+        check(now.toString().equals(was.toString()), "with every pane where it was: " + now);
+        check(d.report().contains("dashboard_text=larger "), "and the report has it");
+        d.relayout(0, 0, 800, 470);
+        check(at(d, NOON + 66).getLayout().getTextFloor() == TextFloor.LARGER, "it outlives a relayout");
+        d.displayChanged(lanes(false));
+        check(at(d, NOON + 99).getLayout().getTextFloor() == TextFloor.LARGER, "and another setting's change");
+    }
+
+    private static void theTextSizeWaitsForTheFinger() {
+        Dashboard d = car(AdaptiveZoomSettings.Companion.getOFF(), true);
+        Box tile = at(d, NOON).getLayout().getMedia();
+        d.touch("down", tile.getCenterX(), tile.getCenterY(), NOON + SEEN);
+        d.displayChanged(text(TextFloor.LARGE));
+        check(at(d, NOON + SEEN + 33).getLayout().getTextFloor() == TextFloor.STANDARD, "a list's rows do not change under a finger");
+        d.touch("up", tile.getCenterX(), tile.getCenterY(), NOON + SEEN + 66);
+        check(at(d, NOON + SEEN + 99).getLayout().getTextFloor() == TextFloor.LARGE, "they do when it lifts");
+    }
+
     // --- the speed limit ------------------------------------------------------------------
 
     private static void theLimitAndItsMarginAreTakenAtOnce() {
@@ -359,6 +391,8 @@ public final class LiveDisplayTest {
 
     private static DisplayChange lanes(boolean on) { return new DisplayChange(null, null, null, null, null, null, on, null); }
 
+    private static DisplayChange text(TextFloor floor) { return new DisplayChange(null, null, null, null, null, null, null, null, floor); }
+
     private static DisplayChange mode(DayNightMode mode) { return new DisplayChange(null, null, null, null, null, null, null, mode); }
 
     /** Ford's 726x480, as the service builds it: the map on the left, mph, and the press guard on. */
@@ -367,7 +401,7 @@ public final class LiveDisplayTest {
         PaneSettings panes = new PaneSettings(TileContent.FAVORITES, TileContent.NOTIFICATIONS, MapShare.HALF, false, false, false, false);
         DashboardChoices choices = c.copy(c.getMarkerColour(), c.getDayNight(), c.getDiagnostics(), c.getNotificationsPaused(),
             c.getRememberedNight(), c.getVoiceGuidance(), c.getWeather(), c.getAlertLevel(), c.getClockFormat(), c.getHomeAssistant(),
-            zoom, c.getVoiceInput(), c.getSpeedLimit(), panes, PaneRules.PRESS_GUARD_MS, lanes);
+            zoom, c.getVoiceInput(), c.getSpeedLimit(), panes, PaneRules.PRESS_GUARD_MS, lanes, c.getTextFloor());
         Dashboard d = new Dashboard(new DashboardLayout(74, 0, 726, 480, true), "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH,
             MapOrientation.NORTH_UP, o -> kotlin.Unit.INSTANCE, choices,
             new DashboardSaves(mode -> { SAVED_MODES.add(mode); return kotlin.Unit.INSTANCE; }));

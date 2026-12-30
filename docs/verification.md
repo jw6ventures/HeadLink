@@ -81,6 +81,16 @@ something passes `Wording.WORDS`, and no test keeps an English table of its own.
 `DashboardWordsTest` fails when a key has no entry, when the file has an entry no key uses, and
 when the dashboard behaves differently with every word changed.
 
+**The dashboard's text.** `DashboardTextTest` runs the app's own drawing on stand-ins for
+`android.graphics` (`tools/jni-host-test/graphics/`) that record what is written and measure it in
+Roboto's widths. In every arrangement `PaneLayoutTest` covers, at 726x480, 800x480 and 1920x1080, on
+both sides and at every *Minimum text size*, it fails on a text under the minimum, over another or
+outside its tile, and on a box the setting moves. The texts that may be smaller are a list in the
+test. `WeatherTextTest` draws the weather view the same way, and holds its temperature to the size
+it had before the setting. `DashboardTextTest` also reads the app's sources and fails on a text size set by hand
+([dashboard.md](dashboard.md#minimum-text-size)). It cannot show how the text looks: that is for
+renders.
+
 `JniContractTest` runs under `-Xcheck:jni` against a host build of `libaap_jni`. Any
 `WARNING in native method` or `FATAL ERROR` fails the build.
 
@@ -316,6 +326,7 @@ Pixel lab. Most features also have host tests for their logic.
 | Header: compass, signal, battery | Lab | |
 | 12/24-hour clock | Host, Lab | 12-hour in the header and the trip panel in the `settings` lab run, 28 Dec 2026; weather times and Home's route line not seen |
 | Display settings changed while projecting | Host, Lab | `LiveDisplayTest`, `AdaptiveZoomTest`, `SpeedLimitLookupTest`, `VoicePromptsTest`, `VoiceDialogTest`; the `settings` lab script, 28 Dec 2026 (`20261228T220556Z`, `LAB_MARGINS=74x0`): each setting changed on the phone's screen, the report had each new value it carries. The script fails on a rebuilt encoder or a second video configuration; there was neither. Unit, clock, map side, marker, day/night and zoom level seen in the decoded frames. The vehicle was parked, so the limit badge, its margin and the lane row were switched but nothing showed; no speech was heard. Not yet on the truck |
+| Minimum text size | Host, Lab | `TextFloorTest`, `DashboardTextTest`, `WeatherTextTest` and the layout tests at each step; the `settings` lab script, 29 Dec 2026 (`20261229T214242Z`, `LAB_MARGINS=74x0`): Large and Larger picked on the phone's screen reached the running projection, with one video configuration. The weather view was not on show in it. The drawing at every step was also rendered with Android's own text on the emulator, at 726x480 and 1920x1080. Not yet on the truck |
 | Zoom buttons, marker colour | Lab | |
 | Turn card, trip panel, End route | Lab | how SYNC reacts to getting its cluster back mid-session is unseen |
 | Lanes on the turn card | Host | `OsmAndRoutingTest` (synthetic file), `LaneGuidanceTest`, `PaneLayoutTest`; still frames of the real drawing code on a desktop JVM at three displays, by day and night. 25 Dec 2026: with no lanes, or the setting off, 576 such frames (every map share, side and offer layout, offers under a finger included) were pixel for pixel those of the build before. Not on a real OsmAnd file, in the emulator lab or on the truck |

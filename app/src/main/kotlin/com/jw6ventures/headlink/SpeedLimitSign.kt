@@ -2,8 +2,11 @@ package com.jw6ventures.headlink
 
 import kotlin.math.hypot
 
-/** One line of a sign's black text, centred across it: its size and its baseline in frame coordinates. */
-data class SignLine(val text: String, val textSize: Float, val baseline: Float)
+/**
+ * One line of a sign's black text, centred across it: its size and its baseline in frame
+ * coordinates, and whether it is one of the sign's small words and not its number.
+ */
+data class SignLine(val text: String, val textSize: Float, val baseline: Float, val word: Boolean)
 
 /**
  * The speed limit badge on one frame: the number on it, whose [unit] gives it its shape, and
@@ -57,20 +60,20 @@ data class SpeedLimitSign(
         val gap = inner.height / 14f
         val wordSize = width / legend.maxOf(::ems)
         val wordHeight = DIGIT_HEIGHT * wordSize
-        val words = legend.mapIndexed { i, word -> SignLine(word, wordSize, inner.y + (i + 1) * (gap + wordHeight)) }
+        val words = legend.mapIndexed { i, word -> SignLine(word, wordSize, inner.y + (i + 1) * (gap + wordHeight), word = true) }
 
         val roomTop = words.last().baseline + gap
         val room = inner.bottom - gap - roomTop
         val number = limit.toString()
         val numberSize = minOf(width / ems(number), room / DIGIT_HEIGHT)
-        return words + SignLine(number, numberSize, roomTop + (room + DIGIT_HEIGHT * numberSize) / 2)
+        return words + SignLine(number, numberSize, roomTop + (room + DIGIT_HEIGHT * numberSize) / 2, word = false)
     }
 
     /** As large as fits inside the ring by the diagonal of the digits, whose corners reach it first. */
     private fun discLine(): SignLine {
         val number = limit.toString()
         val size = minOf(inner.width / hypot(ems(number), DIGIT_HEIGHT), box.height * 0.55f)
-        return SignLine(number, size, box.y + (box.height + DIGIT_HEIGHT * size) / 2f)
+        return SignLine(number, size, box.y + (box.height + DIGIT_HEIGHT * size) / 2f, word = false)
     }
 
     private fun ems(text: String): Float = DashboardLayout.EM_PER_CHARACTER * text.length

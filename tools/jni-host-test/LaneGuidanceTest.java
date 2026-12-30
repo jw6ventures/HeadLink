@@ -282,7 +282,7 @@ public final class LaneGuidanceTest {
         DashboardChoices d = new DashboardChoices();
         DashboardChoices choices = d.copy(d.getMarkerColour(), d.getDayNight(), d.getDiagnostics(), d.getNotificationsPaused(),
             d.getRememberedNight(), d.getVoiceGuidance(), d.getWeather(), d.getAlertLevel(), d.getClockFormat(), d.getHomeAssistant(),
-            d.getAdaptiveZoom(), d.getVoiceInput(), d.getSpeedLimit(), panes, d.getPressGuardMillis(), shown);
+            d.getAdaptiveZoom(), d.getVoiceInput(), d.getSpeedLimit(), panes, d.getPressGuardMillis(), shown, d.getTextFloor());
         Dashboard dashboard = new Dashboard(layout, "t", ZoneId.of("UTC"), Wording.WORDS, SpeedUnit.MPH, com.jw6ventures.headlink.MapOrientation.NORTH_UP,
             o -> kotlin.Unit.INSTANCE, choices);
         dashboard.phone(new PhoneSnapshot(-1, false, -1, "-", LAT, LON, 0.0, 10.0));

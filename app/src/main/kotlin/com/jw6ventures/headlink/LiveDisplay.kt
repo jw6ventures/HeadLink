@@ -7,7 +7,7 @@ package com.jw6ventures.headlink
  * A change rather than the settings whole, because a lab attempt projects with the speed unit
  * and map side of its own extras: changing the clock must not put the saved ones in their place.
  */
-data class DisplayChange(
+data class DisplayChange @JvmOverloads constructor(
     val speedUnit: SpeedUnit? = null,
     val clockFormat: ClockFormat? = null,
     val mapOnLeft: Boolean? = null,
@@ -16,6 +16,7 @@ data class DisplayChange(
     val speedLimit: SpeedLimitSettings? = null,
     val laneGuidance: Boolean? = null,
     val dayNight: DayNightMode? = null,
+    val textFloor: TextFloor? = null,
 ) {
     companion object {
         private val NOTHING = DisplayChange()
@@ -32,6 +33,7 @@ data class DisplayChange(
                 speedLimit = changed { it.speedLimit },
                 laneGuidance = changed { it.laneGuidance },
                 dayNight = changed { it.dayNight },
+                textFloor = changed { it.textFloor },
             ).takeIf { it != NOTHING }
         }
     }

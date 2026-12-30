@@ -16,6 +16,10 @@ import com.jw6ventures.headlink.DashboardDrawing.triangle
  * [MediaBoxes]' and [DashboardLayout]'s.
  */
 object MediaDrawing {
+    /** The idle pane's hint as a share of its box: as designed, and brought down to fit. */
+    private const val HINT_SIZE = 0.55f
+    private const val HINT_LEAST = 0.4f
+
     fun draw(
         canvas: Canvas,
         paint: Paint,
@@ -35,7 +39,7 @@ object MediaDrawing {
             form == MediaForm.EXPANDED -> {
                 paint.color = palette.dim
                 val list = layout.playersList(true)
-                paint.textSize = (list.y - pane.y) * 0.42f
+                paint.use(layout.text.of((list.y - pane.y) * 0.42f))
                 canvas.drawText(snapshot.words[DashboardWord.MEDIA_PLAYERS], (pane.x + layout.margin).toFloat(), pane.y + (list.y - pane.y) * 0.64f, paint)
                 drawPlayerList(canvas, paint, layout, snapshot, palette)
             }
@@ -64,7 +68,7 @@ object MediaDrawing {
             MediaForm.WHOLE, MediaForm.EXPANDED -> drawLargeText(canvas, paint, layout, snapshot, palette)
             else -> drawText(canvas, paint, layout, snapshot, palette)
         }
-        snapshot.mediaProgress?.let { drawProgress(canvas, paint, layout.mediaProgress, it, palette) }
+        snapshot.mediaProgress?.let { drawProgress(canvas, paint, layout, it, palette) }
         drawTransport(canvas, paint, layout, snapshot, palette)
         if (layout.arrangement.media == MediaForm.EXPANDED) drawPlayerList(canvas, paint, layout, snapshot, palette)
     }
@@ -78,21 +82,30 @@ object MediaDrawing {
      * With neither of the last two the first two are drawn larger, as they were before.
      */
     private fun drawText(canvas: Canvas, paint: Paint, layout: DashboardLayout, snapshot: Dashboard.Snapshot, palette: DashboardPalette) {
-        val h = layout.media.height
-        val y = layout.media.y
+        val h = layout.media.height.toFloat()
+        val y = layout.media.y.toFloat()
         val more = snapshot.album != null || snapshot.playerApp != null
         val x = layout.mediaText.x.toFloat()
         val width = layout.mediaText.width.toFloat()
+        val designed = if (more) {
+            arrayOf(TextLine(h / 7.8f, y + h * 0.165f), TextLine(h / 11f, y + h * 0.275f), TextLine(h / 13f, y + h * 0.37f))
+        } else {
+            arrayOf(TextLine(h / 7f, y + h * 0.25f), TextLine(h / 10f, y + h * 0.38f))
+        }
+        val lines = layout.text.stack(y, layout.mediaText.bottom.toFloat(), *designed)
         paint.color = palette.text
-        paint.textSize = h / (if (more) 7.8f else 7f)
-        if (layout.arrangement.stacked) shrinkToFit(paint, title(snapshot), width)
-        canvas.drawText(fit(paint, title(snapshot), width), x, y + h * (if (more) 0.165f else 0.25f), paint)
+        paint.use(lines.first().size)
+        if (layout.arrangement.stacked) shrinkToFit(paint, layout.text, title(snapshot), width)
+        canvas.drawText(fit(paint, title(snapshot), width), x, lines.first().baseline, paint)
         paint.color = palette.dim
-        paint.textSize = h / (if (more) 11f else 10f)
-        canvas.drawText(fit(paint, artist(snapshot), width), x, y + h * (if (more) 0.275f else 0.38f), paint)
-        if (!more) return
-        paint.textSize = h / 13f
-        canvas.drawText(albumAndPlayer(paint, snapshot, width), x, y + h * 0.37f, paint)
+        lines.getOrNull(1)?.let { line ->
+            paint.use(line.size)
+            canvas.drawText(fit(paint, artist(snapshot), width), x, line.baseline, paint)
+        }
+        lines.getOrNull(2)?.let { line ->
+            paint.use(line.size)
+            canvas.drawText(albumAndPlayer(paint, snapshot, width), x, line.baseline, paint)
+        }
     }
 
     /** "Album · Player", the album cut first: which app is playing is the shorter and the one to act on. */
@@ -107,13 +120,19 @@ object MediaDrawing {
     /** Two lines, the second with everything but the title: what a narrow side beside two tiles leaves. */
     private fun drawCompactText(canvas: Canvas, paint: Paint, layout: DashboardLayout, snapshot: Dashboard.Snapshot, palette: DashboardPalette) {
         val box = layout.mediaText
+        // Raised to the floor, the two lines have everything over the buttons to themselves.
+        val lines = layout.text.stack(
+            layout.media.y.toFloat(), layout.mediaButton(0).y.toFloat(),
+            TextLine(box.height * 0.52f, box.y + box.height * 0.45f), TextLine(box.height * 0.38f, box.y + box.height * 0.92f),
+        )
         paint.color = palette.text
-        paint.textSize = box.height * 0.52f
-        canvas.drawText(fit(paint, title(snapshot), box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.45f, paint)
+        paint.use(lines.first().size)
+        canvas.drawText(fit(paint, title(snapshot), box.width.toFloat()), box.x.toFloat(), lines.first().baseline, paint)
+        if (lines.size < 2) return
         paint.color = palette.dim
-        paint.textSize = box.height * 0.38f
+        paint.use(lines.last().size)
         val rest = listOfNotNull(snapshot.artist, snapshot.album, snapshot.playerApp).joinToString(" · ")
-        canvas.drawText(fit(paint, rest, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.92f, paint)
+        canvas.drawText(fit(paint, rest, box.width.toFloat()), box.x.toFloat(), lines.last().baseline, paint)
     }
 
     /**
@@ -122,18 +141,21 @@ object MediaDrawing {
      */
     private fun drawLargeText(canvas: Canvas, paint: Paint, layout: DashboardLayout, snapshot: Dashboard.Snapshot, palette: DashboardPalette) {
         val box = layout.mediaText
-        val lines = listOfNotNull(title(snapshot), snapshot.artist, snapshot.album, snapshot.playerApp)
         val step = minOf(box.height / 4.4f, layout.tileLineHeight)
         val width = box.width.toFloat()
-        paint.textSize = step * 0.66f
-        lines.drop(1).maxByOrNull { paint.measureText(it) }?.let { shrinkToFit(paint, it, width) }
+        paint.use(layout.text.of(step * 0.66f))
+        // As many as have their lines clear of each other at the smallest text size, the title first.
+        val lineHeight = TextSize.heightOf(layout.text.of(step * 0.66f))
+        val room = if (lineHeight <= step) 4 else maxOf(1, (box.height / lineHeight).toInt())
+        val lines = listOfNotNull(title(snapshot), snapshot.artist, snapshot.album, snapshot.playerApp).take(room)
+        lines.drop(1).maxByOrNull { paint.measureText(it) }?.let { shrinkToFit(paint, layout.text, it, width) }
         val small = paint.textSize
         var y = box.y + (box.height - lines.size * step) / 2f
         lines.forEachIndexed { index, line ->
             y += step
             paint.color = if (index == 0) palette.text else palette.dim
-            paint.textSize = if (index == 0) step * 0.85f else small
-            if (index == 0) shrinkToFit(paint, line, width)
+            paint.use(layout.text.of(if (index == 0) step * 0.85f else small))
+            if (index == 0) shrinkToFit(paint, layout.text, line, width)
             canvas.drawText(fit(paint, line, width), box.x.toFloat(), y - step * 0.22f, paint)
         }
     }
@@ -177,16 +199,18 @@ object MediaDrawing {
     private fun drawProgress(
         canvas: Canvas,
         paint: Paint,
-        box: Box,
+        layout: DashboardLayout,
         progress: MediaProgress,
         palette: DashboardPalette,
     ) {
+        val box = layout.mediaProgress
         if (box.width <= 0 || box.height <= 0) return
         val elapsed = progress.elapsed
         val duration = progress.duration
-        paint.textSize = box.height * 0.8f
+        paint.use(layout.text.of(box.height * 0.8f))
         paint.color = palette.dim
-        val baseline = box.y + box.height * 0.8f
+        // Raised to the floor, the digits are centred on the bar, over and under which they may reach.
+        val baseline = box.y + if (layout.text.raises(box.height * 0.8f)) box.height * 0.5f + paint.textSize * 0.36f else box.height * 0.8f
         val gap = box.height * 0.5f
         val elapsedWidth = paint.measureText(elapsed)
         val durationWidth = paint.measureText(duration)
@@ -227,7 +251,7 @@ object MediaDrawing {
     private fun drawStripText(canvas: Canvas, paint: Paint, layout: DashboardLayout, text: String, colour: Int) {
         val area = layout.stripResume
         paint.color = colour
-        paint.textSize = area.height * 0.36f
+        paint.use(layout.text.of(area.height * 0.36f))
         val x = (area.x + layout.margin).toFloat()
         canvas.drawText(fit(paint, text, area.right - x), x, area.centerY + paint.textSize * 0.36f, paint)
     }
@@ -239,9 +263,9 @@ object MediaDrawing {
         val players = snapshot.players
         if (players.isEmpty()) {
             paint.color = palette.dim
-            paint.textSize = minOf(list.height * 0.2f, list.width / 14f)
+            paint.use(layout.text.of(minOf(list.height * 0.2f, list.width / 14f)))
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(snapshot.words[DashboardWord.MEDIA_PLAYERS_EMPTY], list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
+            canvas.drawText(fit(paint, snapshot.words[DashboardWord.MEDIA_PLAYERS_EMPTY], list.width.toFloat()), list.centerX.toFloat(), list.centerY + paint.textSize * 0.36f, paint)
             paint.textAlign = Paint.Align.LEFT
             return
         }
@@ -276,7 +300,7 @@ object MediaDrawing {
         val pending = snapshot.resumePending == player.key
         val failed = !pending && snapshot.resumeFailed == player.key
         paint.color = if (pending) palette.dim else palette.text
-        paint.textSize = row.height * scale
+        paint.use(layout.text.of(row.height * scale))
         val nameX = row.x + layout.margin.toFloat()
         canvas.drawText(
             fit(paint, player.label, button.x - layout.margin - nameX), nameX, row.centerY + paint.textSize * 0.36f, paint,
@@ -299,7 +323,7 @@ object MediaDrawing {
             pending -> palette.dim
             else -> palette.text
         }
-        paint.textSize = button.height * scale * 0.8f
+        paint.use(layout.text.of(button.height * scale * 0.8f))
         val room = button.width - 2f * layout.margin
         val plain = !pending && !failed
         // A play triangle before the word, the transport buttons' own shape, so
@@ -310,8 +334,13 @@ object MediaDrawing {
         // whole words a little smaller.
         // A little under the exact ratio: text width does not scale quite linearly
         // with size, and the first lab frame came out one pixel over and ellipsized.
-        val wanted = paint.measureText(label) + lead * paint.textSize
-        if (wanted > room) paint.textSize = paint.textSize * room / wanted * 0.95f
+        paint.shrink(layout.text, label, room)
+        if (paint.measureText(label) > room) {
+            // At the floor already.
+            DashboardDrawing.drawButtonLabel(canvas, paint, button, label, room)
+            paint.textAlign = Paint.Align.LEFT
+            return
+        }
         val size = paint.textSize * 0.42f
         val start = button.centerX - (paint.measureText(label) + lead * size * 2.4f) / 2f
         if (lead > 0f) triangle(canvas, paint, start, button.centerY.toFloat(), size, true)
@@ -331,7 +360,7 @@ object MediaDrawing {
         if (players.isEmpty()) {
             val area = layout.playerRow(0, hint)
             paint.color = palette.dim
-            paint.textSize = area.height * 0.26f
+            paint.use(layout.text.of(area.height * 0.26f))
             paint.textAlign = Paint.Align.CENTER
             val text = fit(paint, snapshot.words[DashboardWord.MEDIA_PLAYERS_EMPTY], layout.media.width - 2f * layout.margin)
             val middle = (layout.media.y + (if (hint) layout.playerHint.y else layout.media.bottom)) / 2f
@@ -353,11 +382,13 @@ object MediaDrawing {
             // service are listed without access, live sessions only with it.
             val box = layout.playerHint
             paint.color = palette.dim
-            paint.textSize = box.height * 0.55f
+            val line = layout.text.stack(
+                box.y.toFloat(), layout.media.bottom.toFloat(), TextLine(box.height * HINT_SIZE, box.y + box.height * 0.7f),
+            ).single()
+            paint.use(line.size)
             val text = snapshot.words[DashboardWord.MEDIA_PLAYERS_HINT]
-            val width = paint.measureText(text)
-            if (width > box.width) paint.textSize = maxOf(box.height * 0.4f, paint.textSize * box.width / width)
-            canvas.drawText(fit(paint, text, box.width.toFloat()), box.x.toFloat(), box.y + box.height * 0.7f, paint)
+            paint.shrink(layout.text, text, box.width.toFloat(), slack = 1f, share = HINT_LEAST / HINT_SIZE)
+            canvas.drawText(fit(paint, text, box.width.toFloat()), box.x.toFloat(), line.baseline, paint)
         }
     }
 
