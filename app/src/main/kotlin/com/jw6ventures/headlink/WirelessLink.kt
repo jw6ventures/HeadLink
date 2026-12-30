@@ -201,9 +201,10 @@ object WirelessLink {
     /**
      * The projection session [generation] has ended (ProjectionService), from any thread.
      * Only the link that started it is touched: it may already have moved on to standing by.
+     * [why] is logged and saved; [shown] is what the progress line says instead.
      */
-    fun sessionEnded(generation: Long, why: String, operator: Boolean) {
-        main.post { link?.takeIf { it.generation == generation }?.finish(why, operator) }
+    fun sessionEnded(generation: Long, why: String, operator: Boolean, shown: String = why) {
+        main.post { link?.takeIf { it.generation == generation }?.finish(why, operator, shown = shown) }
     }
 
     /** Main thread: ends a link that is standing by, at once, so another can start. */
@@ -1037,9 +1038,9 @@ object WirelessLink {
          * Main thread. Closes everything, in the order that lets the head unit see it; a
          * standby link whose truck is still connected closes only the projection ([rearm]).
          * [operator] when the operator stopped or cancelled it from the phone; [final] to
-         * end even a standby link.
+         * end even a standby link. [shown] is [why] as the progress line puts it.
          */
-        fun finish(why: String, operator: Boolean = false, final: Boolean = false) {
+        fun finish(why: String, operator: Boolean = false, final: Boolean = false, shown: String = why) {
             if (ended.get()) return
             if (operator) WirelessAuto.operatorStopped = true
             val address = device?.address
@@ -1067,7 +1068,7 @@ object WirelessLink {
             thread.quitSafely()
             save()
             if (link === this) link = null
-            status(app.getString(R.string.wireless_link_ended, EverydayText.of(outcome ?: "ended"), EverydayText.of(why)))
+            status(app.getString(R.string.wireless_link_ended, EverydayText.of(outcome ?: "ended"), EverydayText.of(shown)))
         }
 
         /**

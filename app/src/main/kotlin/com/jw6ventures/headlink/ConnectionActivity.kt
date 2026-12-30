@@ -299,6 +299,11 @@ class ConnectionActivity : Activity() {
     private lateinit var statusSentence: TextView
     private lateinit var identityWarningText: TextView
     private lateinit var statusActionButton: Button
+    /** Show details / Hide details, on a failure ([Status.rawName]), and the category it shows. */
+    private lateinit var statusDetailsButton: Button
+    private lateinit var statusRawName: TextView
+    /** The attempt whose ending has its details open; the next ending starts closed. */
+    private var detailsOpenFor: Long? = null
     private lateinit var primaryButton: Button
     private var primaryAction = StatusAction.CONNECT
     /** Home's Connect wirelessly (W2 from the main screen), and its progress line under it. */
@@ -1757,9 +1762,10 @@ class ConnectionActivity : Activity() {
 
     /**
      * Home: the status in words, the one large button, the route in words and the
-     * favorites. The status card's own button carries only the actions the large button
+     * favorites. The status card's action button carries only the actions the large button
      * does not: the large one is Connect (or Try again, or Trust and connect with no head
-     * unit trusted yet) while idle and Stop otherwise.
+     * unit trusted yet) while idle and Stop otherwise. A failure has Show details under it
+     * ([renderDetails]).
      */
     private fun renderHome(stage: Stage, attempt: Attempt?, pins: Int) {
         val status = StatusText.of(
@@ -1797,6 +1803,7 @@ class ConnectionActivity : Activity() {
         }
         statusActionButton.visibility = if (cardAction == StatusAction.NONE) View.GONE else View.VISIBLE
         statusActionButton.text = cardAction.label
+        renderDetails(status.rawName, open = attempt != null && attempt.generation == detailsOpenFor)
         primaryAction = if (stage == Stage.IDLE) status.largeButton else StatusAction.STOP
         primaryButton.text = when (primaryAction) {
             StatusAction.STOP -> getString(R.string.stop)
@@ -1876,6 +1883,24 @@ class ConnectionActivity : Activity() {
             favoritesList.addView(ui.caption().apply { setText(R.string.favorites_none) })
         }
         favorites.forEach { favoritesList.addView(favoriteRow(it)) }
+    }
+
+    /** The status card's details control, and [rawName] under it while [open]; neither without one. */
+    private fun renderDetails(rawName: String?, open: Boolean) {
+        statusDetailsButton.visibility = if (rawName != null) View.VISIBLE else View.GONE
+        // Every session event renders, and a set text or state is announced again.
+        val label = getString(if (open) R.string.status_details_hide else R.string.status_details_show)
+        if (statusDetailsButton.text.toString() != label) statusDetailsButton.text = label
+        val state = getString(if (open) R.string.status_details_expanded else R.string.status_details_collapsed)
+        if (statusDetailsButton.stateDescription != state) statusDetailsButton.stateDescription = state
+        statusRawName.visibility = if (rawName != null && open) View.VISIBLE else View.GONE
+        if (statusRawName.text.toString() != rawName.orEmpty()) statusRawName.text = rawName
+    }
+
+    private fun toggleDetails() {
+        val shown = SessionController.attempt?.generation
+        detailsOpenFor = if (detailsOpenFor == shown) null else shown
+        renderState()
     }
 
     /**
@@ -3092,13 +3117,20 @@ class ConnectionActivity : Activity() {
         }
         identityWarningText = ui.primary(TextView(this))
         statusActionButton = Button(this).apply { setOnClickListener { onCardAction() } }
+        statusDetailsButton = Button(this).apply { setOnClickListener { toggleDetails() } }
+        statusRawName = ui.body(selectable = true, monospace = true)
         statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.status_background)
             setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(16))
             addView(statusSentence)
             addView(identityWarningText)
-            addView(statusActionButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            // One under the other, so neither label is squeezed at a large font size, and the
+            // raw name last, where TalkBack goes next from the control that opened it.
+            for (control in listOf(statusActionButton, statusDetailsButton)) {
+                addView(control, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            addView(statusRawName)
         }
         primaryButton = ui.primaryButton { onPrimary() }
         wirelessButton = button(R.string.home_wireless_connect) { connectWirelessly() }.apply {
